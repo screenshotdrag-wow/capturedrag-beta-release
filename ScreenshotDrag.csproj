@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <AssemblyTitle>ScreenshotDrag</AssemblyTitle>
+    <AssemblyDescription>Skip Ctrl C + V. Just drag it.</AssemblyDescription>
+    <AssemblyCompany>ScreenshotDrag</AssemblyCompany>
+    <AssemblyProduct>ScreenshotDrag</AssemblyProduct>
+    <AssemblyCopyright>Copyright © ScreenshotDrag</AssemblyCopyright>
+    <AssemblyVersion>1.0.0.0</AssemblyVersion>
+    <FileVersion>1.0.0.0</FileVersion>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="System.Drawing.Common" Version="8.0.0" />
+    <PackageReference Include="System.Windows.Forms" Version="4.0.0" />
+  </ItemGroup>
+
+</Project>
