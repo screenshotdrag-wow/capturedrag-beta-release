@@ -62,7 +62,7 @@ dotnet publish -c Release -r win-x64 --self-contained true -p:PublishSingleFile=
 
 ```
 ScreenshotDrag/
-├── App.xaml                 # 애플리케이션 진입점
+├── App.xaml                 # 애플리케이션 진입점 (브랜드 컬러 테마 포함)
 ├── App.xaml.cs              # 글로벌 핫키, Mutex, AppUserModelID
 ├── Windows/
 │   ├── MainWindow.xaml      # 메인 UI (460x240)
@@ -74,9 +74,38 @@ ScreenshotDrag/
 ├── Services/
 │   ├── ThumbnailManager.cs  # 썸네일 표시 및 드래그 앤 드롭
 │   └── TrayIcon.cs          # 시스템 트레이 아이콘
+├── assets/                  # 디자인 에셋
+│   ├── icon-master.svg      # 마스터 아이콘 (1024x1024)
+│   ├── icon-*.svg           # 다양한 크기의 아이콘
+│   ├── og-image.svg         # 소셜 미디어 이미지
+│   ├── generate_icons.py    # PNG/ICO 변환 스크립트
+│   └── README.md            # 디자인 가이드
 ├── app.manifest             # DPI 인식 설정
+├── app.ico                  # Windows 앱 아이콘 (자동 생성)
+├── index.html               # 프로젝트 웹사이트
 └── ScreenshotDrag.csproj    # 프로젝트 파일
 ```
+
+## 🎨 디자인 시스템
+
+ScreenshotDrag는 **Tailwind CSS Sky/Blue** 팔레트 기반의 모던한 디자인 시스템을 사용합니다.
+
+### 브랜드 컬러
+- **Primary**: `#0EA5E9` (Sky-500) - 주요 버튼, 강조
+- **Primary Hover**: `#0284C7` (Sky-600)
+- **Secondary**: `#2563EB` (Blue-600) - 보조 요소
+- **Background**: `#F8FAFC` (Slate-50) - 배경
+
+### 아이콘 생성
+```bash
+# Python 패키지 설치
+python -m pip install cairosvg pillow
+
+# PNG/ICO 파일 생성
+python assets/generate_icons.py
+```
+
+자세한 디자인 가이드는 [`assets/README.md`](assets/README.md)를 참조하세요.
 
 ## 기술 스택
 

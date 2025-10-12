@@ -1,0 +1,105 @@
+<svg width="1200" height="630" viewBox="0 0 1200 630" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <!-- 그라디언트 배경 -->
+  <defs>
+    <linearGradient id="bgGradient" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" style="stop-color:#f8fafc;stop-opacity:1" />
+      <stop offset="100%" style="stop-color:#e2e8f0;stop-opacity:1" />
+    </linearGradient>
+    <linearGradient id="iconGradient" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" style="stop-color:#0EA5E9;stop-opacity:1" />
+      <stop offset="100%" style="stop-color:#2563EB;stop-opacity:1" />
+    </linearGradient>
+  </defs>
+  
+  <!-- 배경 -->
+  <rect width="1200" height="630" fill="url(#bgGradient)"/>
+  
+  <!-- 데코레이션 원들 -->
+  <circle cx="100" cy="100" r="150" fill="#0EA5E9" opacity="0.05"/>
+  <circle cx="1100" cy="530" r="200" fill="#2563EB" opacity="0.05"/>
+  
+  <!-- 왼쪽: 아이콘 -->
+  <g transform="translate(150, 165)">
+    <!-- 배경 원 -->
+    <circle cx="150" cy="150" r="140" fill="url(#iconGradient)"/>
+    
+    <!-- 점선 사각형 -->
+    <rect x="75" y="85" width="110" height="90" 
+          fill="none" stroke="white" stroke-width="5" 
+          stroke-dasharray="12 10" stroke-linecap="round" rx="8"/>
+    
+    <!-- 코너 핸들 -->
+    <circle cx="75" cy="85" r="8" fill="white" opacity="0.9"/>
+    <circle cx="185" cy="85" r="8" fill="white" opacity="0.9"/>
+    <circle cx="75" cy="175" r="8" fill="white" opacity="0.9"/>
+    <circle cx="185" cy="175" r="8" fill="white" opacity="0.9"/>
+    
+    <!-- 드래그 화살표 -->
+    <path d="M 158 145 L 210 185" stroke="white" stroke-width="8" stroke-linecap="round" opacity="0.95"/>
+    <path d="M 210 185 L 195 180 M 210 185 L 205 170" stroke="white" stroke-width="8" stroke-linecap="round" opacity="0.95"/>
+    
+    <!-- 궤적 -->
+    <path d="M 165 150 L 205 180" stroke="white" stroke-width="3" stroke-dasharray="6 6" opacity="0.4"/>
+  </g>
+  
+  <!-- 오른쪽: 텍스트 -->
+  <g transform="translate(500, 315)">
+    <!-- 타이틀 -->
+    <text x="0" y="0" 
+          font-family="'Inter', 'Segoe UI', system-ui, sans-serif" 
+          font-size="72" 
+          font-weight="700" 
+          fill="url(#iconGradient)">
+      ScreenshotDrag
+    </text>
+    
+    <!-- 슬로건 1 -->
+    <text x="0" y="80" 
+          font-family="'Inter', 'Segoe UI', system-ui, sans-serif" 
+          font-size="48" 
+          font-weight="300" 
+          fill="#334155">
+      Skip Ctrl C + V.
+    </text>
+    
+    <!-- 슬로건 2 -->
+    <text x="0" y="140" 
+          font-family="'Inter', 'Segoe UI', system-ui, sans-serif" 
+          font-size="52" 
+          font-weight="500" 
+          fill="#0EA5E9">
+      Just drag it.
+    </text>
+  </g>
+  
+  <!-- 하단: 작은 기능 아이콘들 -->
+  <g transform="translate(500, 500)">
+    <!-- 핫키 -->
+    <rect x="0" y="0" width="38" height="38" rx="6" fill="#64748b" opacity="0.15"/>
+    <text x="19" y="26" text-anchor="middle" 
+          font-family="'Inter', sans-serif" font-size="18" font-weight="600" fill="#475569">⌨️</text>
+    <text x="60" y="26" 
+          font-family="'Inter', sans-serif" font-size="20" font-weight="400" fill="#64748b">
+      Ctrl+Shift+S
+    </text>
+    
+    <!-- 드래그 -->
+    <rect x="260" y="0" width="38" height="38" rx="6" fill="#64748b" opacity="0.15"/>
+    <text x="279" y="26" text-anchor="middle" 
+          font-family="'Inter', sans-serif" font-size="18" font-weight="600" fill="#475569">🖱️</text>
+    <text x="320" y="26" 
+          font-family="'Inter', sans-serif" font-size="20" font-weight="400" fill="#64748b">
+      Drag & Drop
+    </text>
+    
+    <!-- Windows -->
+    <rect x="500" y="0" width="38" height="38" rx="6" fill="#64748b" opacity="0.15"/>
+    <text x="519" y="26" text-anchor="middle" 
+          font-family="'Inter', sans-serif" font-size="18" font-weight="600" fill="#475569">🪟</text>
+    <text x="560" y="26" 
+          font-family="'Inter', sans-serif" font-size="20" font-weight="400" fill="#64748b">
+      Windows 10/11
+    </text>
+  </g>
+</svg>
+
