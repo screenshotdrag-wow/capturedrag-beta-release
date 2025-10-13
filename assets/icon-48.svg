@@ -1,53 +1,8 @@
-<svg width="48" height="48" viewBox="0 0 48 48" xmlns="http://www.w3.org/2000/svg">
-  <defs>
-    <linearGradient id="bgGradient" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" style="stop-color:#667eea;stop-opacity:1" />
-      <stop offset="100%" style="stop-color:#764ba2;stop-opacity:1" />
-    </linearGradient>
-    
-    <linearGradient id="captureGradient" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" style="stop-color:#ff6b6b;stop-opacity:0.9" />
-      <stop offset="100%" style="stop-color:#ee5a24;stop-opacity:0.9" />
-    </linearGradient>
-    
-    <linearGradient id="windowGradient" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" style="stop-color:#ffffff;stop-opacity:0.95" />
-      <stop offset="100%" style="stop-color:#f8f9fa;stop-opacity:0.95" />
-    </linearGradient>
-  </defs>
-  
-  <circle cx="24" cy="24" r="22" fill="url(#bgGradient)" opacity="0.9"/>
-  <rect x="6" y="9" width="36" height="27" rx="2" ry="2" 
-        fill="url(#windowGradient)" 
-        stroke="#e0e0e0" 
-        stroke-width="1"/>
-  
-  <rect x="6" y="9" width="36" height="6" rx="2" ry="2" fill="#f0f0f0"/>
-  
-  <circle cx="10" cy="12" r="1" fill="#ff5f56"/>
-  <circle cx="13" cy="12" r="1" fill="#ffbd2e"/>
-  <circle cx="16" cy="12" r="1" fill="#27ca3f"/>
-  
-  <rect x="12" y="18" width="24" height="15" 
-        fill="url(#captureGradient)" 
-        stroke="#ffffff" 
-        stroke-width="1"
-        stroke-dasharray="2,1"
-        opacity="0.8"/>
-  
-  <circle cx="12" cy="18" r="1" fill="#ffffff" stroke="#ff6b6b" stroke-width="0.5"/>
-  <circle cx="36" cy="18" r="1" fill="#ffffff" stroke="#ff6b6b" stroke-width="0.5"/>
-  <circle cx="12" cy="33" r="1" fill="#ffffff" stroke="#ff6b6b" stroke-width="0.5"/>
-  <circle cx="36" cy="33" r="1" fill="#ffffff" stroke="#ff6b6b" stroke-width="0.5"/>
-  
-  <g transform="translate(24, 25)">
-    <rect x="-3" y="-2" width="6" height="3" rx="1" fill="#ffffff" opacity="0.9"/>
-    <circle cx="0" cy="0" r="2" fill="#333333"/>
-    <circle cx="0" cy="0" r="1" fill="#666666"/>
-  </g>
-  
-  <g stroke="#ffffff" stroke-width="0.5" opacity="0.7">
-    <line x1="12" y1="25" x2="36" y2="25"/>
-    <line x1="24" y1="18" x2="24" y2="33"/>
+<svg width="1024" height="1024" viewBox="0 0 1024 1024" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <!-- Minimal screenshot icon - Git style -->
+  <g id="screenshot-minimal">
+    <!-- Selection corners only (like selecting area) -->
+    <path fill-rule="evenodd" clip-rule="evenodd" d="M192 128C156.654 128 128 156.654 128 192V384H192V192H384V128H192ZM640 128V192H832V384H896V192C896 156.654 867.346 128 832 128H640ZM128 640V832C128 867.346 156.654 896 192 896H384V832H192V640H128ZM896 640H832V832H640V896H832C867.346 896 896 867.346 896 832V640Z" fill="#0EA5E9"/>
   </g>
 </svg>
+

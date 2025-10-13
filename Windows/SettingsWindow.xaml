@@ -2,77 +2,45 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="Settings" 
-        Width="400" Height="300"
-        WindowStartupLocation="CenterOwner"
+        Width="420" Height="450"
+        WindowStartupLocation="Manual"
         ResizeMode="NoResize">
     
     <Grid Margin="20">
         <Grid.RowDefinitions>
-            <RowDefinition Height="Auto"/>
-            <RowDefinition Height="Auto"/>
-            <RowDefinition Height="Auto"/>
-            <RowDefinition Height="Auto"/>
             <RowDefinition Height="*"/>
             <RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
+        
+        <!-- Scrollable Content -->
+        <ScrollViewer Grid.Row="0" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+            <StackPanel>
+                <!-- Title -->
+                <TextBlock Text="ScreenshotDrag Settings" 
+                           FontSize="18" 
+                           FontWeight="Bold" 
+                           Margin="0,0,0,20"/>
 
-        <!-- Title -->
-        <TextBlock Grid.Row="0" 
-                   Text="ScreenshotDrag Settings" 
-                   FontSize="18" 
-                   FontWeight="Bold" 
-                   Margin="0,0,0,20"/>
-
-        <!-- Hotkey Settings -->
-        <GroupBox Grid.Row="1" Header="Hotkey Settings" Margin="0,0,0,10">
-            <StackPanel Margin="10">
-                <TextBlock Text="Capture Hotkey:" Margin="0,0,0,5"/>
-                <TextBlock Text="Ctrl + Shift + S" FontWeight="Bold" Foreground="Blue"/>
-                <TextBlock Text="(This hotkey cannot be changed in this version)" 
-                           FontSize="10" 
-                           Foreground="Gray" 
-                           Margin="0,5,0,0"/>
-            </StackPanel>
-        </GroupBox>
-
-        <!-- Thumbnail Settings -->
-        <GroupBox Grid.Row="2" Header="Thumbnail Settings" Margin="0,0,0,10">
-            <StackPanel Margin="10">
-                <CheckBox Name="AutoHideCheckBox" 
-                          Content="Auto-hide thumbnail after 10 seconds" 
-                          IsChecked="True"/>
-                <TextBlock Text="Thumbnail size: 160x160 pixels" 
-                           FontSize="10" 
-                           Foreground="Gray" 
-                           Margin="0,5,0,0"/>
-            </StackPanel>
-        </GroupBox>
-
-        <!-- Screenshot Settings -->
-        <GroupBox Grid.Row="3" Header="Screenshot Settings" Margin="0,0,0,10">
+                <!-- Screenshot Settings -->
+                <GroupBox Header="Screenshot Settings" Margin="0,0,0,10" MinHeight="120">
             <StackPanel Margin="10">
                 <CheckBox Name="SaveToLocalFolderCheckBox" 
-                          Content="Save screenshots to local computer folder"
+                          Content="Save automatically to folder"
+                          IsChecked="False"
                           Margin="0,0,0,5"/>
                 <TextBlock Name="FolderPathTextBlock"
-                           Text="Folder: Documents\ScreenshotDrag"
+                           Text="📁 Folder: Documents\ScreenshotDrag"
                            FontSize="10" 
                            Foreground="Gray" 
-                           Margin="20,0,0,5"
-                           Visibility="Collapsed"/>
-                <Button Name="OpenFolderButton"
-                        Content="📁 Open Folder"
-                        Width="100"
-                        Height="25"
-                        FontSize="10"
-                        Margin="20,0,0,0"
-                        Click="OpenFolderButton_Click"
-                        Visibility="Collapsed"/>
+                           Margin="20,0,0,0"
+                           Visibility="Collapsed"
+                           MouseLeftButtonDown="FolderPathTextBlock_MouseLeftButtonDown"
+                           Cursor="Hand"/>
             </StackPanel>
         </GroupBox>
 
-        <!-- Startup Settings -->
-        <GroupBox Grid.Row="4" Header="Startup Settings" Margin="0,0,0,10">
+                <!-- Startup Settings -->
+                <GroupBox Header="Startup Settings" Margin="0,0,0,10">
             <StackPanel Margin="10">
                 <CheckBox Name="StartWithWindowsCheckBox" 
                           Content="Start with Windows"/>
@@ -82,13 +50,34 @@
             </StackPanel>
         </GroupBox>
 
-        <!-- Spacer -->
-        <Grid Grid.Row="5"/>
+                <!-- Capture Settings -->
+                <GroupBox Header="Capture Settings" Margin="0,10,0,0">
+            <StackPanel>
+                <TextBlock Text="Standard resolution for saved images:" 
+                           Margin="0,0,0,5"/>
+                <ComboBox Name="ResolutionComboBox" 
+                          Width="200" 
+                          HorizontalAlignment="Left">
+                    <ComboBoxItem Content="Original Size (No Resize)" Tag="original"/>
+                    <ComboBoxItem Content="1920x1080 (Full HD)" Tag="1920x1080"/>
+                    <ComboBoxItem Content="2560x1440 (2K)" Tag="2560x1440"/>
+                    <ComboBoxItem Content="3840x2160 (4K)" Tag="3840x2160"/>
+                </ComboBox>
+                <TextBlock Text="Note: Larger images will be resized to fit within the selected resolution while maintaining aspect ratio." 
+                           FontSize="10" 
+                           Foreground="Gray" 
+                           Margin="0,5,0,0" 
+                           TextWrapping="Wrap"/>
+            </StackPanel>
+        </GroupBox>
+            </StackPanel>
+        </ScrollViewer>
 
         <!-- Buttons -->
-        <StackPanel Grid.Row="6" 
+        <StackPanel Grid.Row="1" 
                     Orientation="Horizontal" 
-                    HorizontalAlignment="Right">
+                    HorizontalAlignment="Right"
+                    Margin="0,10,0,0">
             <Button Content="OK" 
                     Width="80" 
                     Margin="0,0,10,0"

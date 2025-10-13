@@ -22,6 +22,9 @@ namespace ScreenshotDrag.Windows
         private System.Drawing.Bitmap _screenCapture;
 
         public event EventHandler<Bitmap>? CaptureCompleted;
+        public event EventHandler? CaptureCancelled;
+        
+        public bool IsContinuousMode { get; set; } = false;
 
         public SelectionOverlayWindow()
         {
@@ -43,7 +46,7 @@ namespace ScreenshotDrag.Windows
             CaptureFullScreen();
             SetFrozenScreenBackground();
             
-            // Focus the window
+            // Focus the window but don't steal focus from main window
             this.Focus();
             this.Activate();
         }
@@ -124,6 +127,11 @@ namespace ScreenshotDrag.Windows
         {
             if (e.Key == Key.Escape)
             {
+                // 연속 캡처 모드인 경우 취소 이벤트 발생
+                if (IsContinuousMode)
+                {
+                    CaptureCancelled?.Invoke(this, EventArgs.Empty);
+                }
                 this.Close();
             }
             else if (e.Key == Key.Enter)
@@ -134,6 +142,15 @@ namespace ScreenshotDrag.Windows
 
         private void Overlay_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
         {
+            // 더블클릭 감지 (연속 캡처 모드에서 취소)
+            if (e.ClickCount == 2 && IsContinuousMode)
+            {
+                System.Diagnostics.Debug.WriteLine("🔄 Double-click detected in continuous mode - cancelling");
+                CaptureCancelled?.Invoke(this, EventArgs.Empty);
+                this.Close();
+                return;
+            }
+            
             _isSelecting = true;
             _startPoint = e.GetPosition(this);
             _endPoint = _startPoint;
@@ -263,6 +280,11 @@ namespace ScreenshotDrag.Windows
             }
             else
             {
+                // 작은 영역 선택시 연속 캡처 모드도 취소
+                if (IsContinuousMode)
+                {
+                    CaptureCancelled?.Invoke(this, EventArgs.Empty);
+                }
                 this.Close();
             }
         }
@@ -291,16 +313,21 @@ namespace ScreenshotDrag.Windows
                         if (width > 0 && height > 0)
                         {
                             // Direct screen capture
-                            var bitmap = new Bitmap(width, height, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
-                            using (var graphics = Graphics.FromImage(bitmap))
+                            var originalBitmap = new Bitmap(width, height, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+                            using (var graphics = Graphics.FromImage(originalBitmap))
                             {
                                 graphics.CopyFromScreen(screenX, screenY, 0, 0, new System.Drawing.Size(width, height));
                             }
                             
-                            System.Diagnostics.Debug.WriteLine($"✅ Captured: {bitmap.Width}x{bitmap.Height}");
+                            System.Diagnostics.Debug.WriteLine($"✅ Original captured: {originalBitmap.Width}x{originalBitmap.Height}");
                             
-                            // Invoke event
-                            CaptureCompleted?.Invoke(this, bitmap);
+                            // Temporarily disable resize to test basic capture
+                            // var resizedBitmap = ResizeToStandardResolution(originalBitmap);
+                            // originalBitmap.Dispose();
+                            // CaptureCompleted?.Invoke(this, resizedBitmap);
+                            
+                            // Use original bitmap directly for now
+                            CaptureCompleted?.Invoke(this, originalBitmap);
                         }
                     }
                     catch (Exception ex)
@@ -324,6 +351,76 @@ namespace ScreenshotDrag.Windows
             finally
             {
                 this.Close();
+            }
+        }
+
+        private Bitmap ResizeToStandardResolution(Bitmap originalBitmap)
+        {
+            try
+            {
+                // Validate input bitmap
+                if (originalBitmap == null || originalBitmap.Width <= 0 || originalBitmap.Height <= 0)
+                {
+                    System.Diagnostics.Debug.WriteLine("❌ Invalid original bitmap");
+                    return originalBitmap;
+                }
+
+                // Get resolution setting from SettingsWindow
+                var resolutionSetting = SettingsWindow.StandardResolution;
+                
+                // If "original" is selected, don't resize
+                if (resolutionSetting == "original")
+                {
+                    return originalBitmap;
+                }
+                
+                // Parse resolution (e.g., "1920x1080")
+                var parts = resolutionSetting.Split('x');
+                if (parts.Length != 2 || 
+                    !int.TryParse(parts[0], out int standardWidth) || 
+                    !int.TryParse(parts[1], out int standardHeight) ||
+                    standardWidth <= 0 || standardHeight <= 0)
+                {
+                    // Fallback to default if parsing fails
+                    standardWidth = 1920;
+                    standardHeight = 1080;
+                }
+                
+                // If already at standard resolution or smaller, return original
+                if (originalBitmap.Width <= standardWidth && originalBitmap.Height <= standardHeight)
+                {
+                    return originalBitmap;
+                }
+                
+                // Calculate scaling factor to fit within standard resolution while maintaining aspect ratio
+                double scaleX = (double)standardWidth / originalBitmap.Width;
+                double scaleY = (double)standardHeight / originalBitmap.Height;
+                double scale = Math.Min(scaleX, scaleY);
+                
+                int newWidth = Math.Max(1, (int)(originalBitmap.Width * scale));
+                int newHeight = Math.Max(1, (int)(originalBitmap.Height * scale));
+                
+                System.Diagnostics.Debug.WriteLine($"🔄 Resizing from {originalBitmap.Width}x{originalBitmap.Height} to {newWidth}x{newHeight}");
+                
+                // Create resized bitmap with high quality interpolation
+                var resizedBitmap = new Bitmap(newWidth, newHeight, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+                using (var graphics = Graphics.FromImage(resizedBitmap))
+                {
+                    graphics.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.HighQualityBicubic;
+                    graphics.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.HighQuality;
+                    graphics.PixelOffsetMode = System.Drawing.Drawing2D.PixelOffsetMode.HighQuality;
+                    graphics.CompositingQuality = System.Drawing.Drawing2D.CompositingQuality.HighQuality;
+                    
+                    graphics.DrawImage(originalBitmap, 0, 0, newWidth, newHeight);
+                }
+                
+                return resizedBitmap;
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"❌ Resize failed: {ex.Message}");
+                // Return original if resize fails
+                return originalBitmap;
             }
         }
 

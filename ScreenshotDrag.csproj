@@ -8,16 +8,29 @@
     <AssemblyDescription>Skip Ctrl C + V. Just drag it.</AssemblyDescription>
     <AssemblyCompany>ScreenshotDrag</AssemblyCompany>
     <AssemblyProduct>ScreenshotDrag</AssemblyProduct>
-    <AssemblyCopyright>Copyright © ScreenshotDrag</AssemblyCopyright>
+    <AssemblyCopyright>Copyright © ScreenshotDrag 2025</AssemblyCopyright>
     <AssemblyVersion>1.0.0.0</AssemblyVersion>
     <FileVersion>1.0.0.0</FileVersion>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>app.ico</ApplicationIcon>
+    
+    <!-- Publishing Settings -->
+    <PublishSingleFile>true</PublishSingleFile>
+    <SelfContained>false</SelfContained>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+    <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
+    
+    <!-- Optimization -->
+    <DebugType>embedded</DebugType>
+    <DebugSymbols>true</DebugSymbols>
   </PropertyGroup>
   
   <ItemGroup>
-    <!-- App Icon -->
-    <None Include="app.ico" />
+    <!-- App Icon - Copy to output directory -->
+    <Content Include="app.ico">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
     <!-- Design Assets -->
     <None Include="assets\**\*" />
   </ItemGroup>
