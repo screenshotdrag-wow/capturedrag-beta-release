@@ -1,8 +1,3 @@
-C:\Users\USER\Desktop\screenshotdrag\bin\Debug\net8.0-windows\ScreenshotDrag.exe
-C:\Users\USER\Desktop\screenshotdrag\bin\Debug\net8.0-windows\ScreenshotDrag.deps.json
-C:\Users\USER\Desktop\screenshotdrag\bin\Debug\net8.0-windows\ScreenshotDrag.runtimeconfig.json
-C:\Users\USER\Desktop\screenshotdrag\bin\Debug\net8.0-windows\ScreenshotDrag.dll
-C:\Users\USER\Desktop\screenshotdrag\bin\Debug\net8.0-windows\ScreenshotDrag.pdb
 C:\Users\USER\Desktop\screenshotdrag\obj\Debug\net8.0-windows\ScreenshotDrag.csproj.AssemblyReference.cache
 C:\Users\USER\Desktop\screenshotdrag\obj\Debug\net8.0-windows\Windows\MainWindow.baml
 C:\Users\USER\Desktop\screenshotdrag\obj\Debug\net8.0-windows\Windows\SelectionOverlayWindow.baml
@@ -18,6 +13,12 @@ C:\Users\USER\Desktop\screenshotdrag\obj\Debug\net8.0-windows\ScreenshotDrag.Gen
 C:\Users\USER\Desktop\screenshotdrag\obj\Debug\net8.0-windows\ScreenshotDrag.AssemblyInfoInputs.cache
 C:\Users\USER\Desktop\screenshotdrag\obj\Debug\net8.0-windows\ScreenshotDrag.AssemblyInfo.cs
 C:\Users\USER\Desktop\screenshotdrag\obj\Debug\net8.0-windows\ScreenshotDrag.csproj.CoreCompileInputs.cache
+C:\Users\USER\Desktop\screenshotdrag\obj\Debug\net8.0-windows\ScreenshotDrag.sourcelink.json
+C:\Users\USER\Desktop\screenshotdrag\bin\Debug\net8.0-windows\ScreenshotDrag.exe
+C:\Users\USER\Desktop\screenshotdrag\bin\Debug\net8.0-windows\ScreenshotDrag.deps.json
+C:\Users\USER\Desktop\screenshotdrag\bin\Debug\net8.0-windows\ScreenshotDrag.runtimeconfig.json
+C:\Users\USER\Desktop\screenshotdrag\bin\Debug\net8.0-windows\ScreenshotDrag.dll
+C:\Users\USER\Desktop\screenshotdrag\bin\Debug\net8.0-windows\ScreenshotDrag.pdb
 C:\Users\USER\Desktop\screenshotdrag\obj\Debug\net8.0-windows\ScreenshotDrag.dll
 C:\Users\USER\Desktop\screenshotdrag\obj\Debug\net8.0-windows\refint\ScreenshotDrag.dll
 C:\Users\USER\Desktop\screenshotdrag\obj\Debug\net8.0-windows\ScreenshotDrag.pdb

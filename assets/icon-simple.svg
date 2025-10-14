@@ -1,0 +1,22 @@
+<svg width="1024" height="1024" viewBox="0 0 1024 1024" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <!-- Simple camera/screenshot icon in Git icon style -->
+  <g id="screenshot-icon">
+    <!-- Main rectangle (screen) -->
+    <path d="M128 192C128 156.654 156.654 128 192 128H832C867.346 128 896 156.654 896 192V832C896 867.346 867.346 896 832 896H192C156.654 896 128 867.346 128 832V192Z" fill="#0EA5E9"/>
+    
+    <!-- Corner brackets (screenshot selection) -->
+    <!-- Top-left corner -->
+    <path d="M256 256H320V288H288V352H256V256Z" fill="white"/>
+    <!-- Top-right corner -->
+    <path d="M768 256V352H736V288H704V256H768Z" fill="white"/>
+    <!-- Bottom-left corner -->
+    <path d="M256 672V768H320V736H288V672H256Z" fill="white"/>
+    <!-- Bottom-right corner -->
+    <path d="M768 672H736V736H704V768H768V672Z" fill="white"/>
+    
+    <!-- Center capture icon (camera shutter/crosshair) -->
+    <circle cx="512" cy="512" r="80" fill="white" opacity="0.3"/>
+    <circle cx="512" cy="512" r="40" fill="white"/>
+  </g>
+</svg>
+

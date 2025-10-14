@@ -23,8 +23,10 @@ namespace ScreenshotDrag.Windows
 
         public event EventHandler<Bitmap>? CaptureCompleted;
         public event EventHandler? CaptureCancelled;
+        public event EventHandler? FirstClickDetected;
         
         public bool IsContinuousMode { get; set; } = false;
+        private bool _isFirstClick = true;
 
         public SelectionOverlayWindow()
         {
@@ -149,6 +151,14 @@ namespace ScreenshotDrag.Windows
                 CaptureCancelled?.Invoke(this, EventArgs.Empty);
                 this.Close();
                 return;
+            }
+            
+            // Notify first click to hide toolbar
+            if (_isFirstClick)
+            {
+                _isFirstClick = false;
+                FirstClickDetected?.Invoke(this, EventArgs.Empty);
+                System.Diagnostics.Debug.WriteLine("👆 First click detected - toolbar should hide now");
             }
             
             _isSelecting = true;

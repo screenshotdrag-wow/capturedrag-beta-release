@@ -1,0 +1,8 @@
+<svg width="1024" height="1024" viewBox="0 0 1024 1024" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <!-- Minimal screenshot icon - Git style -->
+  <g id="screenshot-minimal">
+    <!-- Selection corners only (like selecting area) -->
+    <path fill-rule="evenodd" clip-rule="evenodd" d="M192 128C156.654 128 128 156.654 128 192V384H192V192H384V128H192ZM640 128V192H832V384H896V192C896 156.654 867.346 128 832 128H640ZM128 640V832C128 867.346 156.654 896 192 896H384V832H192V640H128ZM896 640H832V832H640V896H832C867.346 896 896 867.346 896 832V640Z" fill="#0EA5E9"/>
+  </g>
+</svg>
+

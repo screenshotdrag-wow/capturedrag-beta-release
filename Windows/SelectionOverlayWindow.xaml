@@ -40,21 +40,5 @@
                        IsHitTestVisible="False"/>
         </Canvas>
         
-        <!-- Instructions -->
-        <StackPanel HorizontalAlignment="Center" 
-                    VerticalAlignment="Top" 
-                    Margin="0,50,0,0"
-                    Background="#E0000000"
-                    Opacity="0.8">
-            <TextBlock Text="Drag to select area" 
-                       Foreground="White" 
-                       FontSize="16" 
-                       FontWeight="Bold"
-                       HorizontalAlignment="Center"/>
-            <TextBlock Text="Press ESC to cancel, Enter to confirm" 
-                       Foreground="White" 
-                       FontSize="12"
-                       HorizontalAlignment="Center"/>
-        </StackPanel>
     </Grid>
 </Window>
