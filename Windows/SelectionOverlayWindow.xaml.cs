@@ -27,6 +27,7 @@ namespace ScreenshotDrag.Windows
         
         public bool IsContinuousMode { get; set; } = false;
         private bool _isFirstClick = true;
+        private System.Windows.Rect _toolbarRect = System.Windows.Rect.Empty;
 
         public SelectionOverlayWindow()
         {
@@ -51,6 +52,12 @@ namespace ScreenshotDrag.Windows
             // Focus the window but don't steal focus from main window
             this.Focus();
             this.Activate();
+        }
+
+        public void SetToolbarBounds(System.Windows.Rect toolbarRect)
+        {
+            _toolbarRect = toolbarRect;
+            System.Diagnostics.Debug.WriteLine($"🎯 Toolbar bounds set: {toolbarRect}");
         }
 
         private void SetupMultiMonitorWindow()
@@ -172,6 +179,17 @@ namespace ScreenshotDrag.Windows
 
         private void Overlay_MouseMove(object sender, MouseEventArgs e)
         {
+            // Check if mouse is over toolbar area and change cursor accordingly
+            var mousePos = e.GetPosition(this);
+            if (!_toolbarRect.IsEmpty && _toolbarRect.Contains(mousePos))
+            {
+                this.Cursor = Cursors.Arrow;
+            }
+            else
+            {
+                this.Cursor = Cursors.Cross;
+            }
+            
             // Only update if left button is pressed
             if (e.LeftButton != MouseButtonState.Pressed || !_isSelecting)
             {

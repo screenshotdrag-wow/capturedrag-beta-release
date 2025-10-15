@@ -145,6 +145,49 @@ namespace ScreenshotDrag.Windows
             }
         }
 
+        private void CloseButton_Click(object sender, MouseButtonEventArgs e)
+        {
+            System.Diagnostics.Debug.WriteLine("❌ Close button clicked - exiting capture mode");
+            
+            if (_mainWindow != null)
+            {
+                // Hide the capture toolbar and return to main window
+                _mainWindow.HideCaptureToolbar();
+            }
+            
+            // Close this toolbar window
+            this.Close();
+        }
+
+        private void Window_MouseEnter(object sender, MouseEventArgs e)
+        {
+            // Force cursor to be normal arrow when mouse enters the toolbar window
+            this.Cursor = Cursors.Arrow;
+            Mouse.OverrideCursor = Cursors.Arrow;
+            System.Diagnostics.Debug.WriteLine("🖱️ Mouse entered toolbar window - setting Arrow cursor");
+        }
+
+        private void Window_MouseLeave(object sender, MouseEventArgs e)
+        {
+            // Restore cursor to default when mouse leaves the toolbar window
+            Mouse.OverrideCursor = null;
+            System.Diagnostics.Debug.WriteLine("🖱️ Mouse left toolbar window - restoring cursor");
+        }
+
+        private void Toolbar_MouseEnter(object sender, MouseEventArgs e)
+        {
+            // Force cursor to be normal arrow when mouse enters the toolbar border
+            Mouse.OverrideCursor = Cursors.Arrow;
+            System.Diagnostics.Debug.WriteLine("🖱️ Mouse entered toolbar border - forcing Arrow cursor");
+        }
+
+        private void Toolbar_MouseLeave(object sender, MouseEventArgs e)
+        {
+            // Restore to cross cursor when mouse leaves the toolbar
+            Mouse.OverrideCursor = Cursors.Cross;
+            System.Diagnostics.Debug.WriteLine("🖱️ Mouse left toolbar border - restoring Cross cursor");
+        }
+
         private int _totalCaptureCount = 0; // Track total captures, not just visible previews
         
         public void AddImagePreview(System.Drawing.Bitmap bitmap)

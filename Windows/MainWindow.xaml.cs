@@ -1,10 +1,13 @@
 using System;
 using System.Collections.Generic;
 using System.Drawing;
+using System.Drawing.Imaging;
 using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
 using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media.Imaging;
 using System.Windows.Shell;
 
 namespace ScreenshotDrag.Windows
@@ -22,6 +25,9 @@ namespace ScreenshotDrag.Windows
         
         // Capture toolbar window
         private CaptureToolbarWindow? _captureToolbar = null;
+        
+        // Current active selection window
+        private SelectionOverlayWindow? _currentSelectionWindow = null;
         
         // Thumbnail selection
         private int _selectedThumbnailIndex = -1;
@@ -44,22 +50,18 @@ namespace ScreenshotDrag.Windows
         
         // Prevent duplicate image display
         private bool _isDisplayingImage = false;
+        
+        // Editor Window
+        private EditorWindow? _editorWindow = null;
+        
 
-        private void UpdateStatusMessage(bool showMessage = true)
-        {
-            // Advertisement banner is always visible - no need to update
-            // This method is kept for compatibility but does nothing
-        }
 
         public MainWindow()
         {
             InitializeComponent();
             
-            // Set window position to center-left-top
-            SetWindowPositionToCenterLeftTop();
-            
-            // Initialize status message (always visible to prevent layout shifts)
-            UpdateStatusMessage(true);
+            // 화면 크기에 맞게 창 위치 계산 (두 창을 중앙에 배치)
+            CalculateAndSetWindowPositions();
             
             // Ensure window shows in taskbar
             this.ShowInTaskbar = true;
@@ -106,6 +108,10 @@ namespace ScreenshotDrag.Windows
             this.KeyDown += MainWindow_KeyDown;
             this.Focusable = true;
             
+            // Add edit mode checkbox changed event
+            EditModeCheckBox.Checked += EditModeCheckBox_Changed;
+            EditModeCheckBox.Unchecked += EditModeCheckBox_Changed;
+            
             // Add mouse events to ScrollViewer for range selection (using Preview events for higher priority)
             CapturesScrollViewer.PreviewMouseLeftButtonDown += CapturedImagesPanel_MouseLeftButtonDown;
             CapturesScrollViewer.PreviewMouseMove += CapturedImagesPanel_MouseMove;
@@ -115,6 +121,18 @@ namespace ScreenshotDrag.Windows
             // Update Canvas size when ScrollViewer size changes
             CapturesScrollViewer.SizeChanged += (s, e) => {
                 UpdateThumbnailPositions();
+            };
+            
+            // 창 크기 변경 시 레이아웃 업데이트
+            this.StateChanged += (s, e) =>
+            {
+                // 창 상태가 변경되면 썸네일 위치 업데이트
+                System.Threading.Tasks.Task.Delay(100).ContinueWith(_ => 
+                {
+                    this.Dispatcher.Invoke(() => {
+                        UpdateThumbnailPositions();
+                    });
+                });
             };
             
             // Pre-warm JIT for SelectionOverlayWindow to avoid first-capture lag
@@ -160,28 +178,77 @@ namespace ScreenshotDrag.Windows
             }
         }
 
+        // 썸네일 크기 계산을 위한 헬퍼 구조체
+        private struct ThumbnailSizeInfo
+        {
+            public double ItemsPerRow;
+            public double ThumbnailWidth;
+            public double ThumbnailHeight;
+            public double Spacing;
+            public double Padding;
+        }
+
+        // 썸네일 크기를 계산하는 공통 함수
+        private ThumbnailSizeInfo CalculateThumbnailSize()
+        {
+            var spacing = 8.0;
+            var padding = 25.0;
+            var availableWidth = Math.Max(600, CapturesScrollViewer.ActualWidth - 50);
+            
+            // 창 상태에 따라 열 수 결정
+            double itemsPerRow;
+            double thumbnailWidth;
+            if (this.WindowState == System.Windows.WindowState.Maximized)
+            {
+                itemsPerRow = 10; // 전체창: 10열
+                // 동적 계산
+                var availableWidthForThumbnails = availableWidth - padding;
+                thumbnailWidth = Math.Max(40, (availableWidthForThumbnails - (itemsPerRow - 1) * spacing) / itemsPerRow);
+            }
+            else
+            {
+                itemsPerRow = 3; // 기본창: 3열
+                // 기본창에서는 고정 크기 (메인창 너비 480px 기준)
+                thumbnailWidth = 100; // 100px로 고정하여 3개가 확실히 들어가도록
+            }
+            
+            var thumbnailHeight = thumbnailWidth * 0.75; // 4:3 비율 유지
+            
+            return new ThumbnailSizeInfo
+            {
+                ItemsPerRow = itemsPerRow,
+                ThumbnailWidth = thumbnailWidth,
+                ThumbnailHeight = thumbnailHeight,
+                Spacing = spacing,
+                Padding = padding
+            };
+        }
+
         private void UpdateThumbnailSizes()
         {
-            var availableWidth = CapturesScrollViewer.ActualWidth - 20;
-            
-            // 고정된 썸네일 크기로 안정적인 표시 및 드래그 기능 향상
-            double itemsPerRow = availableWidth > 450 ? 4 : 3;
-            var thumbnailWidth = 180; // 더 큰 크기로 드래그 타겟 개선
-            var thumbnailHeight = 140; // 더 큰 크기로 드래그 타겟 개선
-            
-            // 최소 클릭 가능 크기 보장
-            const double MIN_CLICKABLE_WIDTH = 120;
-            const double MIN_CLICKABLE_HEIGHT = 100;
+            var sizeInfo = CalculateThumbnailSize();
             
             // Batch update for performance
             foreach (System.Windows.Controls.Border border in CapturedImagesPanel.Children)
             {
-                if (border.Child is System.Windows.Controls.Image image)
+                if (border.Child is System.Windows.Controls.Grid grid)
                 {
-                    image.Width = thumbnailWidth;
-                    image.Height = thumbnailHeight;
+                    // Update grid size
+                    grid.Width = sizeInfo.ThumbnailWidth;
+                    grid.Height = sizeInfo.ThumbnailHeight;
+                    
+                    // Update image size within grid
+                    var image = grid.Children.OfType<System.Windows.Controls.Image>().FirstOrDefault();
+                    if (image != null)
+                    {
+                        image.Width = sizeInfo.ThumbnailWidth - 10;  // 버튼을 위한 공간 확보
+                        image.Height = sizeInfo.ThumbnailHeight - 10;
+                    }
                 }
             }
+            
+            // Update thumbnail positions after size change
+            UpdateThumbnailPositions();
         }
 
         private const int HOTKEY_ID = 9000;
@@ -277,15 +344,22 @@ namespace ScreenshotDrag.Windows
 
         private void NewCaptureButton_Click(object sender, RoutedEventArgs e)
         {
-            // Show capture mode message immediately when button is clicked
+            // Single capture mode
             _isContinuousCaptureMode = false;
-            UpdateStatusMessage(true);
             
-            // Show toolbar first
+            // Hide editor window and minimize main window immediately
+            if (_editorWindow != null)
+            {
+                _editorWindow.Hide();
+                System.Diagnostics.Debug.WriteLine("🎨 Editor window hidden immediately for capture");
+            }
+            this.WindowState = WindowState.Minimized;
+            
+            // Show toolbar
             ShowCaptureToolbar();
             
-            // Start capture immediately - toolbar will hide on first click
-            System.Threading.Tasks.Task.Delay(300).ContinueWith(_ =>
+            // Start capture with minimal delay
+            System.Threading.Tasks.Task.Delay(50).ContinueWith(_ =>
             {
                 Dispatcher.Invoke(() =>
                 {
@@ -296,15 +370,22 @@ namespace ScreenshotDrag.Windows
 
         private void ContinuousCaptureButton_Click(object sender, RoutedEventArgs e)
         {
-            // Switch to continuous capture mode and update message
+            // Switch to continuous capture mode
             _isContinuousCaptureMode = true;
-            UpdateStatusMessage(true);
             
-            // Show toolbar first
+            // Hide editor window and minimize main window immediately
+            if (_editorWindow != null)
+            {
+                _editorWindow.Hide();
+                System.Diagnostics.Debug.WriteLine("🎨 Editor window hidden immediately for continuous capture");
+            }
+            this.WindowState = WindowState.Minimized;
+            
+            // Show toolbar
             ShowCaptureToolbar();
             
-            // Start capture immediately - toolbar will hide on first click
-            System.Threading.Tasks.Task.Delay(300).ContinueWith(_ =>
+            // Start capture with minimal delay
+            System.Threading.Tasks.Task.Delay(50).ContinueWith(_ =>
             {
                 Dispatcher.Invoke(() =>
                 {
@@ -357,7 +438,7 @@ namespace ScreenshotDrag.Windows
         [System.Runtime.InteropServices.DllImport("user32.dll")]
         private static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter, int X, int Y, int cx, int cy, uint uFlags);
 
-        private void HideCaptureToolbar()
+        public void HideCaptureToolbar()
         {
             if (_captureToolbar != null)
             {
@@ -371,39 +452,108 @@ namespace ScreenshotDrag.Windows
             this.Activate();
             
             System.Diagnostics.Debug.WriteLine($"🔧 Capture toolbar hidden, main window restored, previews cleared");
+            
+            // Show editor window after main window is fully restored (1 second delay)
+            // This applies to BOTH single and continuous capture when toolbar is hidden
+            if (_editorWindow != null && EditModeCheckBox.IsChecked == true)
+            {
+                System.Threading.Tasks.Task.Delay(1000).ContinueWith(_ =>
+                {
+                    Dispatcher.Invoke(() =>
+                    {
+                        _editorWindow.Show();
+                        _editorWindow.Activate();
+                        System.Diagnostics.Debug.WriteLine("🎨 Editor window restored 1 second after main window");
+                    });
+                });
+            }
+        }
+
+        private System.Windows.Rect GetToolbarBounds()
+        {
+            if (_captureToolbar != null && _captureToolbar.IsVisible)
+            {
+                // Get toolbar position and size in screen coordinates
+                var toolbarRect = new System.Windows.Rect(
+                    _captureToolbar.Left,
+                    _captureToolbar.Top,
+                    _captureToolbar.Width,
+                    _captureToolbar.Height
+                );
+                System.Diagnostics.Debug.WriteLine($"📏 Toolbar bounds: {toolbarRect}");
+                return toolbarRect;
+            }
+            return System.Windows.Rect.Empty;
         }
 
         public void SwitchToSingleCaptureMode()
         {
             _isContinuousCaptureMode = false;
-            UpdateStatusMessage(true);
-            StartCapture();
+            System.Diagnostics.Debug.WriteLine("📷 Switched to Single Capture mode");
+            
+            // Update current selection window if it exists
+            if (_currentSelectionWindow != null)
+            {
+                _currentSelectionWindow.IsContinuousMode = false;
+                System.Diagnostics.Debug.WriteLine("✅ Updated current selection window to Single mode");
+            }
+            else
+            {
+                // No active capture - start new single capture
+                System.Diagnostics.Debug.WriteLine("🚀 Starting new single capture");
+                StartCapture();
+            }
         }
 
         public void SwitchToMultiCaptureMode()
         {
             _isContinuousCaptureMode = true;
-            UpdateStatusMessage(true);
-            StartContinuousCapture();
+            System.Diagnostics.Debug.WriteLine("🔄 Switched to Multi Capture mode");
+            
+            // Update current selection window if it exists
+            if (_currentSelectionWindow != null)
+            {
+                _currentSelectionWindow.IsContinuousMode = true;
+                System.Diagnostics.Debug.WriteLine("✅ Updated current selection window to Multi mode");
+            }
+            else
+            {
+                // No active capture - start new multi capture
+                System.Diagnostics.Debug.WriteLine("🚀 Starting new multi capture");
+                StartContinuousCapture();
+            }
         }
 
         public void StartCapture()
         {
             // Don't hide toolbar here - it will hide on first click via FirstClickDetected event
             
-            // Minimize main window immediately
-            this.WindowState = WindowState.Minimized;
+            // Hide editor window during capture (backup check)
+            if (_editorWindow != null && _editorWindow.IsVisible)
+            {
+                _editorWindow.Hide();
+                System.Diagnostics.Debug.WriteLine("🎨 Editor window hidden for capture (backup)");
+            }
+            
+            // Ensure main window is minimized
+            if (this.WindowState != WindowState.Minimized)
+            {
+                this.WindowState = WindowState.Minimized;
+            }
             
             // 잠시 대기 후 캡처 창 열기
-            System.Threading.Tasks.Task.Delay(100).ContinueWith(_ =>
+            System.Threading.Tasks.Task.Delay(50).ContinueWith(_ =>
             {
                 Dispatcher.Invoke(() =>
                 {
-                    var selectionWindow = new SelectionOverlayWindow();
-                    selectionWindow.CaptureCompleted += OnCaptureCompleted;
-                    selectionWindow.CaptureCancelled += OnCaptureCancelled;
-                    selectionWindow.FirstClickDetected += OnFirstClickDetected;
-                    selectionWindow.Show();
+                    _currentSelectionWindow = new SelectionOverlayWindow();
+                    _currentSelectionWindow.IsContinuousMode = _isContinuousCaptureMode; // Use current mode
+                    _currentSelectionWindow.CaptureCompleted += OnCaptureCompleted;
+                    _currentSelectionWindow.CaptureCancelled += OnCaptureCancelled;
+                    _currentSelectionWindow.FirstClickDetected += OnFirstClickDetected;
+                    _currentSelectionWindow.SetToolbarBounds(GetToolbarBounds());
+                    _currentSelectionWindow.Show();
+                    System.Diagnostics.Debug.WriteLine($"🪟 Created SelectionWindow with IsContinuousMode={_isContinuousCaptureMode}");
                     
                     // 메인 창을 더 오래 최상위로 유지
                     this.Topmost = true;
@@ -434,12 +584,13 @@ namespace ScreenshotDrag.Windows
             {
                 Dispatcher.Invoke(() =>
                 {
-                    var selectionWindow = new SelectionOverlayWindow();
-                    selectionWindow.IsContinuousMode = true;
-                    selectionWindow.CaptureCompleted += OnCaptureCompleted;
-                    selectionWindow.CaptureCancelled += OnCaptureCancelled;
-                    selectionWindow.FirstClickDetected += OnFirstClickDetected;
-                    selectionWindow.Show();
+                    _currentSelectionWindow = new SelectionOverlayWindow();
+                    _currentSelectionWindow.IsContinuousMode = true;
+                    _currentSelectionWindow.CaptureCompleted += OnCaptureCompleted;
+                    _currentSelectionWindow.CaptureCancelled += OnCaptureCancelled;
+                    _currentSelectionWindow.FirstClickDetected += OnFirstClickDetected;
+                    _currentSelectionWindow.SetToolbarBounds(GetToolbarBounds());
+                    _currentSelectionWindow.Show();
                     
                     // 메인 창을 더 오래 최상위로 유지
                     this.Topmost = true;
@@ -485,24 +636,26 @@ namespace ScreenshotDrag.Windows
 
         private void OnCaptureCancelled(object? sender, EventArgs e)
         {
+            // Clear current selection window reference
+            _currentSelectionWindow = null;
+            
             // End continuous capture mode
             if (_isContinuousCaptureMode)
             {
                 _isContinuousCaptureMode = false;
                 Dispatcher.Invoke(() =>
                 {
-                    UpdateStatusMessage(false);
-                    HideCaptureToolbar();
+                    HideCaptureToolbar(); // This will restore editor window after 1 second
                 });
                 System.Diagnostics.Debug.WriteLine("🔄 Continuous capture mode ended (ESC)");
             }
             else
             {
-                // 일반 캡처 취소시에도 메시지 숨기기
+                // 일반 캡처 취소시 처리
                 Dispatcher.Invoke(() =>
                 {
-                    UpdateStatusMessage(false);
-                    HideCaptureToolbar();
+                    HideCaptureToolbar(); // This will restore editor window after 1 second
+                    
                     // Return to main window
                     this.WindowState = WindowState.Normal;
                     this.Topmost = true;
@@ -566,34 +719,84 @@ namespace ScreenshotDrag.Windows
                                     // Keep main window minimized
                                     this.WindowState = WindowState.Minimized;
                                     
-                                    var selectionWindow = new SelectionOverlayWindow();
-                                    selectionWindow.IsContinuousMode = true;
-                                    selectionWindow.CaptureCompleted += OnCaptureCompleted;
-                                    selectionWindow.CaptureCancelled += OnCaptureCancelled;
-                                    selectionWindow.FirstClickDetected += OnFirstClickDetected;
-                                    selectionWindow.Show();
+                                    _currentSelectionWindow = new SelectionOverlayWindow();
+                                    _currentSelectionWindow.IsContinuousMode = true;
+                                    _currentSelectionWindow.CaptureCompleted += OnCaptureCompleted;
+                                    _currentSelectionWindow.CaptureCancelled += OnCaptureCancelled;
+                                    _currentSelectionWindow.FirstClickDetected += OnFirstClickDetected;
+                                    _currentSelectionWindow.SetToolbarBounds(GetToolbarBounds());
+                                    _currentSelectionWindow.Show();
                                 }
                             });
                         });
                     }
                     else
                     {
-                        // Single capture mode: hide toolbar and return to main window
-                        HideCaptureToolbar();
-                        this.WindowState = WindowState.Normal;
-                        this.Topmost = true;
-                        this.Activate();
-                        this.Focus();
+                        // Single capture mode: keep toolbar visible for next capture
+                        // User can click Single again or switch to Multi
+                        ShowCaptureToolbar();
+                        
+                        // Clear current selection window reference
+                        _currentSelectionWindow = null;
+                        
+                        System.Diagnostics.Debug.WriteLine("📷 Single capture completed - toolbar kept visible for next capture");
                     }
                     // 일반 캡처 완료시에도 메시지 유지 (숨기지 않음)
                 }
                 catch (Exception ex)
                 {
                     System.Diagnostics.Debug.WriteLine($"❌ Display error: {ex.Message}");
+                    
+                    // Clear current selection window reference on error
+                    _currentSelectionWindow = null;
                 }
             });
         }
 
+        // ==================== REFACTORED HELPER FUNCTIONS ====================
+        
+        private System.Windows.Controls.Button CreateSimpleDeleteButton()
+        {
+            var btn = new System.Windows.Controls.Button
+            {
+                Content = "✕",
+                Width = 28,
+                Height = 28,
+                FontSize = 20,
+                FontWeight = System.Windows.FontWeights.Bold,
+                Foreground = System.Windows.Media.Brushes.White,
+                Background = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromArgb(240, 220, 38, 38)),
+                BorderThickness = new System.Windows.Thickness(0),
+                Cursor = System.Windows.Input.Cursors.Hand,
+                HorizontalAlignment = System.Windows.HorizontalAlignment.Right,
+                VerticalAlignment = System.Windows.VerticalAlignment.Top,
+                Margin = new System.Windows.Thickness(0, 5, 5, 0), // ✅ 양수 마진으로 Grid 내부에 완전히 포함
+                Focusable = false,
+                IsHitTestVisible = true
+            };
+            
+            // Round style with explicit hit test visibility
+            var style = new System.Windows.Style(typeof(System.Windows.Controls.Button));
+            var template = new System.Windows.Controls.ControlTemplate(typeof(System.Windows.Controls.Button));
+            var borderElement = new System.Windows.FrameworkElementFactory(typeof(System.Windows.Controls.Border));
+            borderElement.SetValue(System.Windows.Controls.Border.CornerRadiusProperty, new System.Windows.CornerRadius(14));
+            borderElement.SetValue(System.Windows.Controls.Border.BackgroundProperty, new System.Windows.TemplateBindingExtension(System.Windows.Controls.Button.BackgroundProperty));
+            borderElement.SetValue(System.Windows.Controls.Border.IsHitTestVisibleProperty, true); // 템플릿 Border도 클릭 가능
+            var contentElement = new System.Windows.FrameworkElementFactory(typeof(System.Windows.Controls.ContentPresenter));
+            contentElement.SetValue(System.Windows.Controls.ContentPresenter.HorizontalAlignmentProperty, System.Windows.HorizontalAlignment.Center);
+            contentElement.SetValue(System.Windows.Controls.ContentPresenter.VerticalAlignmentProperty, System.Windows.VerticalAlignment.Center);
+            contentElement.SetValue(System.Windows.Controls.ContentPresenter.IsHitTestVisibleProperty, true); // Content도 클릭 가능
+            borderElement.AppendChild(contentElement);
+            template.VisualTree = borderElement;
+            style.Setters.Add(new System.Windows.Setter(System.Windows.Controls.Button.TemplateProperty, template));
+            btn.Style = style;
+            
+            // 디버깅: 버튼 생성 확인
+            System.Diagnostics.Debug.WriteLine("✅ Delete button created with IsHitTestVisible = true");
+            
+            return btn;
+        }
+        
         private void ShowCapturedImage(Bitmap bitmap, string? filePath = null)
         {
             // Prevent duplicate image display
@@ -609,22 +812,18 @@ namespace ScreenshotDrag.Windows
             {
                 var bitmapImage = ConvertBitmapToBitmapImage(bitmap);
 
-                // 고정된 썸네일 크기로 안정적인 표시 및 드래그 기능 향상
-                var thumbnailWidth = 180; // 더 큰 크기로 드래그 타겟 개선
-                var thumbnailHeight = 140; // 더 큰 크기로 드래그 타겟 개선
-                
-                // 최소 클릭 가능 크기 보장 (작은 캡쳐도 드래그 가능하도록)
-                const double MIN_CLICKABLE_WIDTH = 120;
-                const double MIN_CLICKABLE_HEIGHT = 100;
+                // 공통 함수를 사용하여 썸네일 크기 계산
+                var sizeInfo = CalculateThumbnailSize();
+                var thumbnailWidth = sizeInfo.ThumbnailWidth;
+                var thumbnailHeight = sizeInfo.ThumbnailHeight;
 
                 // Create a new image control for this capture
                 var newImage = new System.Windows.Controls.Image
                 {
                     Source = bitmapImage,
                     Stretch = System.Windows.Media.Stretch.Uniform,
-                    Width = thumbnailWidth,
-                    Height = thumbnailHeight,
-                    Margin = new System.Windows.Thickness(5, 0, 5, 0),
+                    // Width와 Height는 나중에 설정 (Grid 추가 후)
+                    Margin = new System.Windows.Thickness(0),
                     Cursor = System.Windows.Input.Cursors.Hand,
                     FocusVisualStyle = null
                 };
@@ -657,42 +856,107 @@ namespace ScreenshotDrag.Windows
                     IsHitTestVisible = false // 마우스 이벤트를 차단하지 않도록 설정
                 };
 
-                // Create simple delete text - just an X symbol
-                var deleteText = new System.Windows.Controls.TextBlock
-                {
-                    Text = "×",
-                    FontSize = 16,
-                    FontWeight = System.Windows.FontWeights.Bold,
-                    Foreground = System.Windows.Media.Brushes.Red,
-                    Visibility = System.Windows.Visibility.Visible,
-                    Cursor = System.Windows.Input.Cursors.Hand,
-                    IsHitTestVisible = true
+                // ==================== DELETE BUTTON ====================
+                var deleteBtn = CreateSimpleDeleteButton();
+                
+                // 버튼 로드 확인
+                deleteBtn.Loaded += (s, e) => {
+                    System.Diagnostics.Debug.WriteLine($"✅ DELETE BUTTON LOADED!");
+                    System.Diagnostics.Debug.WriteLine($"   Size: {deleteBtn.ActualWidth} x {deleteBtn.ActualHeight}");
+                    System.Diagnostics.Debug.WriteLine($"   Position: {deleteBtn.Margin}");
+                    System.Diagnostics.Debug.WriteLine($"   IsVisible: {deleteBtn.IsVisible}");
+                    System.Diagnostics.Debug.WriteLine($"   IsHitTestVisible: {deleteBtn.IsHitTestVisible}");
+                    System.Diagnostics.Debug.WriteLine($"   Opacity: {deleteBtn.Opacity}");
+                    System.Diagnostics.Debug.WriteLine($"   ZIndex: {System.Windows.Controls.Panel.GetZIndex(deleteBtn)}");
                 };
-
-                // Create a grid to hold image, number, and delete button
-                var thumbnailGrid = new System.Windows.Controls.Grid();
                 
-                // Add image as background
+                // 삭제 버튼 디버깅 - 모든 마우스 이벤트 추적
+                deleteBtn.PreviewMouseMove += (s, e) => {
+                    System.Diagnostics.Debug.WriteLine("🖱️ DELETE PreviewMouseMove - 버튼 위에 마우스 있음!");
+                };
+                
+                deleteBtn.MouseEnter += (s, e) => {
+                    System.Diagnostics.Debug.WriteLine("🖱️ DELETE MouseEnter!");
+                };
+                
+                // Create grid with Row/Column definitions for proper layout
+                var thumbnailGrid = new System.Windows.Controls.Grid
+                {
+                    Width = thumbnailWidth,
+                    Height = thumbnailHeight,
+                    Background = System.Windows.Media.Brushes.Transparent
+                };
+                
+                // Grid에서도 마우스 이벤트 추적
+                thumbnailGrid.PreviewMouseLeftButtonDown += (s, e) => {
+                    var pos = e.GetPosition(thumbnailGrid);
+                    var hitElement = System.Windows.Media.VisualTreeHelper.HitTest(thumbnailGrid, pos);
+                    System.Diagnostics.Debug.WriteLine($"🔍 Grid PreviewMouseLeftButtonDown");
+                    System.Diagnostics.Debug.WriteLine($"   Position: ({pos.X:F0}, {pos.Y:F0})");
+                    System.Diagnostics.Debug.WriteLine($"   OriginalSource: {e.OriginalSource?.GetType().Name}");
+                    System.Diagnostics.Debug.WriteLine($"   HitTest result: {hitElement?.VisualHit?.GetType().Name}");
+                };
+                
+                // ✅ 이미지 크기를 Grid보다 작게 설정하여 버튼 공간 확보
+                newImage.Width = thumbnailWidth - 10;  // 버튼을 위한 공간 확보
+                newImage.Height = thumbnailHeight - 10;
+                newImage.HorizontalAlignment = System.Windows.HorizontalAlignment.Center;
+                newImage.VerticalAlignment = System.Windows.VerticalAlignment.Center;
+                
+                // ==================== DRAG HANDLE INDICATOR ====================
+                // Create a visual drag handle indicator at the bottom of the thumbnail
+                var dragHandleBackground = new System.Windows.Controls.Border
+                {
+                    Background = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromArgb(180, 96, 165, 250)), // Semi-transparent blue
+                    Height = 24,
+                    CornerRadius = new System.Windows.CornerRadius(0, 0, 8, 8), // Rounded bottom corners
+                    HorizontalAlignment = System.Windows.HorizontalAlignment.Stretch,
+                    VerticalAlignment = System.Windows.VerticalAlignment.Bottom,
+                    IsHitTestVisible = false,
+                    Opacity = 0.9
+                };
+                
+                // Add drag icon and text
+                var dragHandleStack = new System.Windows.Controls.StackPanel
+                {
+                    Orientation = System.Windows.Controls.Orientation.Horizontal,
+                    HorizontalAlignment = System.Windows.HorizontalAlignment.Center,
+                    VerticalAlignment = System.Windows.VerticalAlignment.Center
+                };
+                
+                var dragIcon = new System.Windows.Controls.TextBlock
+                {
+                    Text = "⇄", // Horizontal arrows
+                    FontSize = 14,
+                    FontWeight = System.Windows.FontWeights.Bold,
+                    Foreground = System.Windows.Media.Brushes.White,
+                    Margin = new System.Windows.Thickness(0, 0, 4, 0),
+                    VerticalAlignment = System.Windows.VerticalAlignment.Center
+                };
+                
+                var dragText = new System.Windows.Controls.TextBlock
+                {
+                    Text = "Drag",
+                    FontSize = 10,
+                    FontWeight = System.Windows.FontWeights.SemiBold,
+                    Foreground = System.Windows.Media.Brushes.White,
+                    VerticalAlignment = System.Windows.VerticalAlignment.Center
+                };
+                
+                dragHandleStack.Children.Add(dragIcon);
+                dragHandleStack.Children.Add(dragText);
+                dragHandleBackground.Child = dragHandleStack;
+                
                 thumbnailGrid.Children.Add(newImage);
-                
-                // Add number background
+                System.Windows.Controls.Panel.SetZIndex(newImage, 0);
+                thumbnailGrid.Children.Add(dragHandleBackground);
+                System.Windows.Controls.Panel.SetZIndex(dragHandleBackground, 10);
                 thumbnailGrid.Children.Add(numberBackground);
-                
-                // Add delete text with absolute positioning
-                var deleteTextContainer = new System.Windows.Controls.Grid();
-                deleteTextContainer.Children.Add(deleteText);
-                System.Windows.Controls.Grid.SetColumn(deleteTextContainer, 0);
-                System.Windows.Controls.Grid.SetRow(deleteTextContainer, 0);
-                System.Windows.Controls.Grid.SetZIndex(deleteTextContainer, 1000);
-                
-                // Position delete text at top-right
-                deleteTextContainer.HorizontalAlignment = System.Windows.HorizontalAlignment.Right;
-                deleteTextContainer.VerticalAlignment = System.Windows.VerticalAlignment.Top;
-                deleteTextContainer.Margin = new System.Windows.Thickness(0, 3, 3, 0);
-                
-                thumbnailGrid.Children.Add(deleteTextContainer);
+                System.Windows.Controls.Panel.SetZIndex(numberBackground, 50);
+                thumbnailGrid.Children.Add(deleteBtn);
+                System.Windows.Controls.Panel.SetZIndex(deleteBtn, 1000);
 
-                // Wrap the grid in a border to control border properties
+                // Container
                 var borderContainer = new System.Windows.Controls.Border
                 {
                     Child = thumbnailGrid,
@@ -701,21 +965,41 @@ namespace ScreenshotDrag.Windows
                     Margin = new System.Windows.Thickness(5),
                     CornerRadius = new System.Windows.CornerRadius(8),
                     Style = (System.Windows.Style)this.FindResource("ThumbnailBorderStyle")
+                    // ClipToBounds는 기본값 사용 - 버튼이 Grid 내부에 있으므로 문제 없음
                 };
 
-                // Simple click event for delete text
-                deleteText.MouseLeftButtonDown += (s, e) => 
-                {
+                // ==================== DELETE BUTTON EVENT (SIMPLE!) ====================
+                deleteBtn.PreviewMouseLeftButtonDown += (s, e) => {
+                    System.Diagnostics.Debug.WriteLine("🗑️ DELETE PreviewMouseLeftButtonDown");
                     e.Handled = true;
-                    System.Diagnostics.Debug.WriteLine("🗑️ Delete text clicked!");
                     
-                    // Find the index of this thumbnail
                     var idx = _thumbnailBorders.IndexOf(borderContainer);
-                    if (idx >= 0)
-                    {
-                        System.Diagnostics.Debug.WriteLine($"🗑️ Deleting thumbnail at index {idx}");
-                        DeleteThumbnail(idx);
-                    }
+                    if (idx >= 0) DeleteThumbnail(idx);
+                };
+                
+                deleteBtn.MouseLeftButtonDown += (s, e) => {
+                    System.Diagnostics.Debug.WriteLine("🗑️ DELETE MouseLeftButtonDown");
+                    e.Handled = true;
+                    
+                    var idx = _thumbnailBorders.IndexOf(borderContainer);
+                    if (idx >= 0) DeleteThumbnail(idx);
+                };
+                
+                deleteBtn.Click += (s, e) => {
+                    System.Diagnostics.Debug.WriteLine("🗑️ DELETE Click");
+                    e.Handled = true;
+                    
+                    var idx = _thumbnailBorders.IndexOf(borderContainer);
+                    if (idx >= 0) DeleteThumbnail(idx);
+                };
+                
+                deleteBtn.MouseEnter += (s, e) => {
+                    deleteBtn.Background = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromArgb(255, 255, 60, 60));
+                    System.Diagnostics.Debug.WriteLine("🖱️ DELETE HOVER");
+                };
+                
+                deleteBtn.MouseLeave += (s, e) => {
+                    deleteBtn.Background = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromArgb(240, 220, 38, 38));
                 };
 
                 // Add border to the list for selection management
@@ -731,22 +1015,45 @@ namespace ScreenshotDrag.Windows
                 var currentIndex = _selectionNumberBackgrounds.Count - 1;
                 System.Diagnostics.Debug.WriteLine($"🔢 Created thumbnail {currentIndex} - Backgrounds: {_selectionNumberBackgrounds.Count}, Numbers: {_selectionNumbers.Count}");
 
-                // Set cursor to default to avoid conflicts with drag cursor
-                newImage.Cursor = System.Windows.Input.Cursors.Arrow;
+                // Set cursor to hand to indicate draggable
+                newImage.Cursor = System.Windows.Input.Cursors.Hand;
                 newImage.AllowDrop = true;
                 
-                // Add visual feedback for better UX
-                newImage.MouseEnter += (s, e) => {
-                    newImage.Opacity = 0.9;
-                    // Use default cursor to avoid conflicts
-                    newImage.Cursor = System.Windows.Input.Cursors.Arrow;
+                // Create a semi-transparent overlay for hover effect
+                var hoverOverlay = new System.Windows.Controls.Border
+                {
+                    Background = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromArgb(0, 59, 130, 246)), // Transparent blue initially
+                    HorizontalAlignment = System.Windows.HorizontalAlignment.Stretch,
+                    VerticalAlignment = System.Windows.VerticalAlignment.Stretch,
+                    IsHitTestVisible = false,
+                    CornerRadius = new System.Windows.CornerRadius(8)
+                };
+                thumbnailGrid.Children.Add(hoverOverlay);
+                System.Windows.Controls.Panel.SetZIndex(hoverOverlay, 5);
+                
+                // Add visual feedback for better UX - show overlay on hover
+                borderContainer.MouseEnter += (s, e) => {
+                    // Change border to blue to indicate draggable
+                    borderContainer.BorderBrush = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromArgb(255, 59, 130, 246)); // Bright blue
+                    borderContainer.BorderThickness = new System.Windows.Thickness(3);
+                    // Show semi-transparent blue overlay
+                    hoverOverlay.Background = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromArgb(40, 59, 130, 246)); // 40 alpha
+                    // Change cursor to hand
+                    borderContainer.Cursor = System.Windows.Input.Cursors.Hand;
+                    // Show drag handle bar more prominently
+                    dragHandleBackground.Opacity = 1.0;
                 }; 
                 
-                newImage.MouseLeave += (s, e) => {
-                    // Only reset if not dragging
-                    if (newImage.RenderTransform == null || !(newImage.RenderTransform is System.Windows.Media.ScaleTransform))
+                borderContainer.MouseLeave += (s, e) => {
+                    // Only reset if not dragging and not selected
+                    var idx = _thumbnailBorders.IndexOf(borderContainer);
+                    if (!_selectedThumbnailIndices.Contains(idx))
                     {
-                        newImage.Opacity = 1.0;
+                        borderContainer.BorderBrush = System.Windows.Media.Brushes.Transparent;
+                        borderContainer.BorderThickness = new System.Windows.Thickness(2);
+                        hoverOverlay.Background = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromArgb(0, 59, 130, 246));
+                        borderContainer.Cursor = System.Windows.Input.Cursors.Arrow;
+                        dragHandleBackground.Opacity = 0.9;
                     }
                 };
 
@@ -758,7 +1065,34 @@ namespace ScreenshotDrag.Windows
                 
                 // Add click event handler for thumbnail selection
                 borderContainer.PreviewMouseLeftButtonDown += (s, e) => {
+                    var pos = e.GetPosition(borderContainer);
+                    System.Diagnostics.Debug.WriteLine($"📷 BorderContainer PreviewMouseLeftButtonDown - Position: ({pos.X:F0}, {pos.Y:F0}), OriginalSource: {e.OriginalSource?.GetType().Name}");
+                    
+                    // Check if click is on delete button or any of its child elements
+                    var source = e.OriginalSource as System.Windows.DependencyObject;
+                    while (source != null && source != borderContainer)
+                    {
+                        if (source == deleteBtn)
+                        {
+                            System.Diagnostics.Debug.WriteLine("🗑️ CLICK ON DELETE BUTTON - IGNORING THUMBNAIL SELECTION (NOT HANDLING EVENT!)");
+                            // ❌ e.Handled = true를 설정하지 않음! 버튼 이벤트가 발생하도록 허용
+                            return; // Don't handle - let button handle it
+                        }
+                        
+                        // Check if this is a child of the delete button
+                        var parent = System.Windows.Media.VisualTreeHelper.GetParent(source);
+                        if (parent == deleteBtn)
+                        {
+                            System.Diagnostics.Debug.WriteLine("🗑️ CLICK ON DELETE BUTTON CHILD - IGNORING THUMBNAIL SELECTION (NOT HANDLING EVENT!)");
+                            // ❌ e.Handled = true를 설정하지 않음! 버튼 이벤트가 발생하도록 허용
+                            return;
+                        }
+                        
+                        source = parent;
+                    }
+                    
                     int index = _thumbnailBorders.IndexOf(borderContainer);
+                    System.Diagnostics.Debug.WriteLine($"📷 Handling thumbnail selection for index: {index}");
                     
                     // Track mouse position and time
                     mouseDownPosition = e.GetPosition(this);
@@ -807,10 +1141,17 @@ namespace ScreenshotDrag.Windows
                         }
                     }
                     
-                    // Always set current bitmap for selected thumbnails
+                    // Always set current bitmap for selected thumbnails - ALWAYS get latest from array
                     if (_selectedThumbnailIndices.Contains(index))
                     {
-                        _currentBitmap = bitmap;
+                        if (index >= 0 && index < _thumbnailBitmaps.Count)
+                        {
+                            _currentBitmap = _thumbnailBitmaps[index];
+                        }
+                        else
+                        {
+                            _currentBitmap = bitmap; // Fallback
+                        }
                     }
                     
                     // Don't set e.Handled - allow drag to work after selection
@@ -838,8 +1179,17 @@ namespace ScreenshotDrag.Windows
                             // Set drag flag to prevent deselection on MouseUp
                             dragStarted = true;
                             
-                            // Set current bitmap for the dragged item
-                            _currentBitmap = bitmap;
+                            // Set current bitmap for the dragged item - ALWAYS get latest from array
+                            if (index >= 0 && index < _thumbnailBitmaps.Count)
+                            {
+                                _currentBitmap = _thumbnailBitmaps[index];
+                                System.Diagnostics.Debug.WriteLine($"✅ Using latest bitmap from index {index}");
+                            }
+                            else
+                            {
+                                _currentBitmap = bitmap; // Fallback to closure variable
+                                System.Diagnostics.Debug.WriteLine($"⚠️ Using fallback bitmap for index {index}");
+                            }
                             
                             // Change cursor to indicate drag operation
                             newImage.Cursor = System.Windows.Input.Cursors.SizeAll;
@@ -984,7 +1334,7 @@ namespace ScreenshotDrag.Windows
                 // Add to the canvas with proper positioning
                 CapturedImagesPanel.Children.Insert(0, borderContainer);
                 
-                // Position the thumbnail horizontally after it's loaded
+                // Position the thumbnail after loaded
                 borderContainer.Loaded += (s, e) => {
                     UpdateThumbnailPositions();
                 };
@@ -1357,260 +1707,6 @@ namespace ScreenshotDrag.Windows
             }
         }
 
-        private MemoryStream? CreateDIBStream(Bitmap bitmap)
-        {
-            try
-            {
-                // Convert bitmap to DIB format for better Office compatibility
-                var stream = new MemoryStream();
-                
-                // Create a 32-bit ARGB bitmap
-                var dibBitmap = new Bitmap(bitmap.Width, bitmap.Height, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
-                using (var g = Graphics.FromImage(dibBitmap))
-                {
-                    g.DrawImage(bitmap, 0, 0);
-                }
-                
-                // Convert to DIB format
-                var dibData = BitmapToDIB(dibBitmap);
-                stream.Write(dibData, 0, dibData.Length);
-                stream.Position = 0;
-                
-                dibBitmap.Dispose();
-                return stream;
-            }
-            catch
-            {
-                return null;
-            }
-        }
-
-        private MemoryStream? CreateBase64Stream(Bitmap bitmap)
-        {
-            try
-            {
-                var stream = new MemoryStream();
-                var pngStream = new MemoryStream();
-                bitmap.Save(pngStream, System.Drawing.Imaging.ImageFormat.Png);
-                var base64 = Convert.ToBase64String(pngStream.ToArray());
-                var base64Text = $"data:image/png;base64,{base64}";
-                
-                var writer = new StreamWriter(stream);
-                writer.Write(base64Text);
-                writer.Flush();
-                stream.Position = 0;
-                
-                return stream;
-            }
-            catch
-            {
-                return null;
-            }
-        }
-
-        private MemoryStream? CreateHTMLStream(Bitmap bitmap)
-        {
-            try
-            {
-                var stream = new MemoryStream();
-                var pngStream = new MemoryStream();
-                bitmap.Save(pngStream, System.Drawing.Imaging.ImageFormat.Png);
-                var base64 = Convert.ToBase64String(pngStream.ToArray());
-                
-                var htmlContent = $@"
-<html>
-<body>
-<img src=""data:image/png;base64,{base64}"" alt=""Screenshot"" />
-</body>
-</html>";
-                
-                var writer = new StreamWriter(stream);
-                writer.Write(htmlContent);
-                writer.Flush();
-                stream.Position = 0;
-                
-                return stream;
-            }
-            catch
-            {
-                return null;
-            }
-        }
-
-        private MemoryStream? CreateURLStream(Bitmap bitmap)
-        {
-            try
-            {
-                // Create a temporary file and return its URL
-                var tempFile = CreateTempFile();
-                if (!string.IsNullOrEmpty(tempFile))
-                {
-                    var stream = new MemoryStream();
-                    var writer = new StreamWriter(stream);
-                    writer.Write($"file:///{tempFile.Replace("\\", "/")}");
-                    writer.Flush();
-                    stream.Position = 0;
-                    return stream;
-                }
-                return null;
-            }
-            catch
-            {
-                return null;
-            }
-        }
-
-        private MemoryStream? CreateBase64Text(Bitmap bitmap)
-        {
-            try
-            {
-                var stream = new MemoryStream();
-                var pngStream = new MemoryStream();
-                bitmap.Save(pngStream, System.Drawing.Imaging.ImageFormat.Png);
-                var base64 = Convert.ToBase64String(pngStream.ToArray());
-                
-                var writer = new StreamWriter(stream);
-                writer.Write($"data:image/png;base64,{base64}");
-                writer.Flush();
-                stream.Position = 0;
-                
-                return stream;
-            }
-            catch
-            {
-                return null;
-            }
-        }
-
-        private MemoryStream? CreateJPEGStream(Bitmap bitmap)
-        {
-            try
-            {
-                var stream = new MemoryStream();
-                bitmap.Save(stream, System.Drawing.Imaging.ImageFormat.Jpeg);
-                stream.Position = 0;
-                return stream;
-            }
-            catch
-            {
-                return null;
-            }
-        }
-
-        private MemoryStream? CreateFileReference(Bitmap bitmap)
-        {
-            try
-            {
-                var tempFile = CreateTempFile();
-                if (!string.IsNullOrEmpty(tempFile))
-                {
-                    var stream = new MemoryStream();
-                    var writer = new StreamWriter(stream);
-                    writer.Write(tempFile);
-                    writer.Flush();
-                    stream.Position = 0;
-                    return stream;
-                }
-                return null;
-            }
-            catch
-            {
-                return null;
-            }
-        }
-
-        private Dictionary<string, object> CreateWebFormats(Bitmap bitmap)
-        {
-            var formats = new Dictionary<string, object>();
-            
-            try
-            {
-                // Create base64 data URL
-                var pngStream = new MemoryStream();
-                bitmap.Save(pngStream, System.Drawing.Imaging.ImageFormat.Png);
-                var base64 = Convert.ToBase64String(pngStream.ToArray());
-                var dataUrl = $"data:image/png;base64,{base64}";
-                
-                // Add various web formats
-                formats["text/html"] = $"<img src=\"{dataUrl}\" alt=\"Screenshot\" />";
-                formats["text/url"] = dataUrl;
-                formats["text/uri-list"] = dataUrl;
-                formats["application/x-moz-url"] = dataUrl;
-                formats["text/x-moz-url"] = dataUrl;
-                formats["text/x-moz-url-data"] = dataUrl;
-                
-                // Add clipboard formats
-                formats["CF_TEXT"] = dataUrl;
-                formats["CF_UNICODETEXT"] = dataUrl;
-                
-                return formats;
-            }
-            catch
-            {
-                return formats;
-            }
-        }
-
-        private MemoryStream? CreateCFDIB(Bitmap bitmap)
-        {
-            try
-            {
-                // Create CF_DIB format for clipboard compatibility
-                var stream = new MemoryStream();
-                var dibData = BitmapToDIB(bitmap);
-                stream.Write(dibData, 0, dibData.Length);
-                stream.Position = 0;
-                return stream;
-            }
-            catch
-            {
-                return null;
-            }
-        }
-
-        private byte[] BitmapToDIB(Bitmap bitmap)
-        {
-            // Simplified DIB conversion - this is a basic implementation
-            // For full DIB support, more complex header creation would be needed
-            var width = bitmap.Width;
-            var height = bitmap.Height;
-            
-            // DIB header size + bitmap data
-            var headerSize = 40; // BITMAPINFOHEADER size
-            var dataSize = width * height * 4; // 32-bit ARGB
-            var totalSize = headerSize + dataSize;
-            
-            var dib = new byte[totalSize];
-            
-            // Write BITMAPINFOHEADER
-            var writer = new BinaryWriter(new MemoryStream(dib));
-            writer.Write((uint)headerSize); // biSize
-            writer.Write(width); // biWidth
-            writer.Write(height); // biHeight
-            writer.Write((ushort)1); // biPlanes
-            writer.Write((ushort)32); // biBitCount
-            writer.Write((uint)0); // biCompression (BI_RGB)
-            writer.Write((uint)dataSize); // biSizeImage
-            writer.Write(0); // biXPelsPerMeter
-            writer.Write(0); // biYPelsPerMeter
-            writer.Write((uint)0); // biClrUsed
-            writer.Write((uint)0); // biClrImportant
-            
-            // Write bitmap data (bottom-up)
-            for (int y = height - 1; y >= 0; y--)
-            {
-                for (int x = 0; x < width; x++)
-                {
-                    var pixel = bitmap.GetPixel(x, y);
-                    writer.Write(pixel.B); // Blue
-                    writer.Write(pixel.G); // Green
-                    writer.Write(pixel.R); // Red
-                    writer.Write(pixel.A); // Alpha
-                }
-            }
-            
-            return dib;
-        }
 
 
         private void OpenFolderButton_Click(object sender, RoutedEventArgs e)
@@ -1675,9 +1771,6 @@ namespace ScreenshotDrag.Windows
             _currentBitmap = null;
             
             System.Diagnostics.Debug.WriteLine($"✅ Cleared {count} capture(s)");
-            
-            // Update status message
-            UpdateStatusMessage();
         }
 
         private void MainWindow_StateChanged(object sender, EventArgs e)
@@ -1688,6 +1781,13 @@ namespace ScreenshotDrag.Windows
             if (this.WindowState == System.Windows.WindowState.Minimized && SettingsWindow.MinimizeToTray)
             {
                 System.Diagnostics.Debug.WriteLine("📦 Minimizing to tray");
+                
+                // EditorWindow도 함께 숨기기
+                if (_editorWindow != null)
+                {
+                    _editorWindow.Hide();
+                }
+                
                 this.Hide();
                 return;
             }
@@ -1718,6 +1818,13 @@ namespace ScreenshotDrag.Windows
         {
             // X 버튼은 완전 종료 (MinimizeToTray 설정 무시)
             // 최소화 버튼만 트레이로 최소화
+            
+            // EditorWindow도 함께 닫기
+            if (_editorWindow != null)
+            {
+                _editorWindow.Close();
+                _editorWindow = null;
+            }
         }
 
         protected override void OnClosed(EventArgs e)
@@ -1868,6 +1975,9 @@ namespace ScreenshotDrag.Windows
             // Update selection numbers
             UpdateSelectionNumbers();
 
+            // Open editor window for selected image
+            OpenEditorWindow();
+
             // Ensure focus for keyboard input
             this.Focus();
         }
@@ -1909,6 +2019,9 @@ namespace ScreenshotDrag.Windows
 
             // Update selection numbers
             UpdateSelectionNumbers();
+            
+            // Open editor window based on selection
+            OpenEditorWindow();
 
             // Ensure focus for keyboard input
             this.Focus();
@@ -1929,6 +2042,8 @@ namespace ScreenshotDrag.Windows
             
             // Hide all selection numbers
             UpdateSelectionNumbers();
+            
+            // No need to hide editor window as it's separate
         }
 
         private void SelectAllThumbnails()
@@ -1969,7 +2084,7 @@ namespace ScreenshotDrag.Windows
                 }
             }
             
-            // Show numbers for selected thumbnails in click order
+            // Show numbers for selected thumbnails in order: 1, 2, 3, 4...
             for (int i = 0; i < _selectionOrder.Count; i++)
             {
                 var index = _selectionOrder[i];
@@ -1978,19 +2093,10 @@ namespace ScreenshotDrag.Windows
                 if (index >= 0 && index < _selectionNumberBackgrounds.Count && _selectedThumbnailIndices.Contains(index))
                 {
                     _selectionNumberBackgrounds[index].Visibility = System.Windows.Visibility.Visible;
-                    _selectionNumbers[index].Visibility = System.Windows.Visibility.Visible; // TextBlock도 명시적으로 보이게 설정
+                    _selectionNumbers[index].Visibility = System.Windows.Visibility.Visible;
+                    _selectionNumbers[index].Text = (i + 1).ToString(); // 1, 2, 3, 4...
                     
-                    // 첫 번째 선택은 체크 표시, 두 번째부터는 번호
-                    if (i == 0)
-                    {
-                        _selectionNumbers[index].Text = "✓"; // 체크 표시
-                    }
-                    else
-                    {
-                        _selectionNumbers[index].Text = (i + 1).ToString(); // 2, 3, 4...
-                    }
-                    
-                    System.Diagnostics.Debug.WriteLine($"✅ Showing {(i == 0 ? "check mark" : $"number {i + 1}")} for thumbnail index {index}. TextBlock Visibility: {_selectionNumbers[index].Visibility}, Text: {_selectionNumbers[index].Text}");
+                    System.Diagnostics.Debug.WriteLine($"✅ Showing number {i + 1} for thumbnail index {index}");
                 }
                 else
                 {
@@ -2016,8 +2122,8 @@ namespace ScreenshotDrag.Windows
             // Remove from UI
             var borderToRemove = _thumbnailBorders[index];
             CapturedImagesPanel.Children.Remove(borderToRemove);
-
-            // Remove from lists
+            
+            // Remove from lists (delete button is inside borderContainer so it's removed automatically)
             _thumbnailBorders.RemoveAt(index);
             _thumbnailFilePaths.RemoveAt(index);
             _thumbnailBitmaps.RemoveAt(index);
@@ -2063,18 +2169,19 @@ namespace ScreenshotDrag.Windows
 
         private void UpdateThumbnailPositions()
         {
-            var leftPosition = 0.0;
-            var maxHeight = 0.0;
+            // 공통 함수를 사용하여 썸네일 크기 계산
+            var sizeInfo = CalculateThumbnailSize();
+            var itemsPerRow = sizeInfo.ItemsPerRow;
+            var THUMBNAIL_WIDTH = sizeInfo.ThumbnailWidth;
+            var THUMBNAIL_HEIGHT = sizeInfo.ThumbnailHeight;
+            var SPACING = sizeInfo.Spacing;
+            var padding = sizeInfo.Padding;
             
-            // Fixed thumbnail dimensions to ensure consistent positioning and drag functionality
-            // Minimum clickable size for small captures
-            const double MIN_THUMBNAIL_WIDTH = 120.0;  // Minimum width for clickability
-            const double MIN_THUMBNAIL_HEIGHT = 100.0; // Minimum height for clickability
-            const double THUMBNAIL_WIDTH = 180.0;      // Standard width for better drag target
-            const double THUMBNAIL_HEIGHT = 140.0;     // Standard height for better drag target
-            const double SPACING = 15.0;               // Increased spacing for better separation
+            // Calculate available canvas dimensions
+            var availableWidth = Math.Max(CapturesScrollViewer.ActualWidth - 50, 600);
+            var availableHeight = Math.Max(CapturesScrollViewer.ActualHeight - 50, 400);
             
-            // Count thumbnails for centering calculation
+            // Count thumbnails for grid calculation
             int thumbnailCount = 0;
             for (int i = 0; i < CapturedImagesPanel.Children.Count; i++)
             {
@@ -2084,22 +2191,13 @@ namespace ScreenshotDrag.Windows
                 }
             }
             
-            // Calculate total width of all thumbnails
-            var totalThumbnailsWidth = (thumbnailCount * THUMBNAIL_WIDTH) + ((thumbnailCount - 1) * SPACING);
+            // Calculate grid layout
+            var rows = (int)Math.Ceiling((double)thumbnailCount / itemsPerRow);
+            var startX = padding / 2; // 왼쪽 여백
+            var startY = 25.0; // 위쪽 여백 (XAML 패딩과 일치)
             
-            // Calculate available canvas dimensions
-            var availableWidth = Math.Max(CapturesScrollViewer.ActualWidth - 50, 600); // -50 for padding
-            var availableHeight = Math.Max(CapturesScrollViewer.ActualHeight - 30, 380);
-            
-            // Calculate horizontal centering offset
-            var horizontalCenterOffset = Math.Max(30.0, (availableWidth - totalThumbnailsWidth) / 2.0);
-            
-            // Calculate vertical centering offset
-            var verticalCenterOffset = Math.Max(20.0, (availableHeight - THUMBNAIL_HEIGHT) / 2.0);
-            
-            leftPosition = horizontalCenterOffset;
-            
-            // Process thumbnails in forward order (newest first - index 0 is newest)
+            // Process thumbnails in grid layout (newest first - index 0 is newest)
+            int currentIndex = 0;
             for (int i = 0; i < CapturedImagesPanel.Children.Count; i++)
             {
                 // Skip selection rectangle if present
@@ -2109,26 +2207,40 @@ namespace ScreenshotDrag.Windows
                 var child = CapturedImagesPanel.Children[i] as System.Windows.Controls.Border;
                 if (child != null)
                 {
-                    System.Windows.Controls.Canvas.SetLeft(child, leftPosition);
-                    System.Windows.Controls.Canvas.SetTop(child, verticalCenterOffset);
-                    leftPosition += THUMBNAIL_WIDTH + SPACING; // Use fixed width + spacing
+                    // Calculate grid position
+                    var row = currentIndex / (int)itemsPerRow;
+                    var col = currentIndex % (int)itemsPerRow;
                     
-                    if (THUMBNAIL_HEIGHT > maxHeight)
-                    {
-                        maxHeight = THUMBNAIL_HEIGHT;
-                    }
+                    var x = startX + col * (THUMBNAIL_WIDTH + SPACING);
+                    var y = startY + row * (THUMBNAIL_HEIGHT + SPACING);
+                    
+                    System.Windows.Controls.Canvas.SetLeft(child, x);
+                    System.Windows.Controls.Canvas.SetTop(child, y);
+                    
+                    currentIndex++;
                 }
             }
             
             // Update Canvas size to ensure it fills the available space and receives mouse events
             var minCanvasHeight = this.WindowState == System.Windows.WindowState.Maximized ? 
-                CapturesScrollViewer.ActualHeight - 30 : 380; // Expand when maximized
+                CapturesScrollViewer.ActualHeight - 50 : 380; // 패딩 25px * 2를 고려하여 조정
             
-            // Set large fixed width for drag area - enough space for many images
-            var fixedCanvasWidth = 5000.0; // Very large fixed width for drag area
+            // Calculate required canvas height based on number of rows
+            var requiredHeight = startY + rows * (THUMBNAIL_HEIGHT + SPACING) + 50; // 하단 여백을 50px로 증가하여 라인 표시
             
-            CapturedImagesPanel.Width = fixedCanvasWidth;
-            CapturedImagesPanel.Height = Math.Max(Math.Max(maxHeight + verticalCenterOffset + 20, minCanvasHeight), CapturesScrollViewer.ActualHeight - 30);
+            // Set canvas size to fit content
+            CapturedImagesPanel.Width = availableWidth;
+            CapturedImagesPanel.Height = Math.Max(requiredHeight, minCanvasHeight);
+            
+            // 동적으로 스크롤바 표시/숨김 제어
+            if (requiredHeight > CapturesScrollViewer.ActualHeight)
+            {
+                CapturesScrollViewer.VerticalScrollBarVisibility = System.Windows.Controls.ScrollBarVisibility.Auto;
+            }
+            else
+            {
+                CapturesScrollViewer.VerticalScrollBarVisibility = System.Windows.Controls.ScrollBarVisibility.Hidden;
+            }
         }
 
         private void CapturedImagesPanel_MouseLeftButtonDown(object sender, System.Windows.Input.MouseButtonEventArgs e)
@@ -2681,6 +2793,294 @@ namespace ScreenshotDrag.Windows
                 }
             }
         }
+
+        #region Window Position Methods
+        
+        private void CalculateAndSetWindowPositions()
+        {
+            // 화면 크기 가져오기
+            var screenWidth = System.Windows.SystemParameters.PrimaryScreenWidth;
+            var screenHeight = System.Windows.SystemParameters.PrimaryScreenHeight;
+            
+            // MainWindow 크기
+            var mainWindowWidth = this.Width;
+            var mainWindowHeight = this.Height;
+            
+            // EditorWindow 크기 (예상)
+            var editorWindowWidth = 800;
+            var editorWindowHeight = 700;
+            
+            // 두 창이 나란히 들어갈 수 있는지 확인
+            var totalWidth = mainWindowWidth + editorWindowWidth + 20; // 20px 간격
+            
+            if (totalWidth <= screenWidth)
+            {
+                // 화면에 두 창이 나란히 들어갈 수 있음
+                var startX = (screenWidth - totalWidth) / 2; // 중앙 정렬
+                var startY = (screenHeight - Math.Max(mainWindowHeight, editorWindowHeight)) / 2; // 세로 중앙
+                
+                this.Left = startX;
+                this.Top = startY;
+            }
+            else
+            {
+                // 화면이 작아서 겹쳐서 배치해야 함
+                var startX = (screenWidth - mainWindowWidth) / 2;
+                var startY = (screenHeight - mainWindowHeight) / 2;
+                
+                this.Left = startX;
+                this.Top = startY;
+            }
+        }
+        
+        private void CalculateEditorWindowPosition()
+        {
+            if (_editorWindow == null) return;
+            
+            // 화면 크기 가져오기
+            var screenWidth = System.Windows.SystemParameters.PrimaryScreenWidth;
+            var screenHeight = System.Windows.SystemParameters.PrimaryScreenHeight;
+            
+            // MainWindow 크기와 위치
+            var mainWindowWidth = this.Width;
+            var mainWindowHeight = this.Height;
+            var mainWindowLeft = this.Left;
+            var mainWindowTop = this.Top;
+            
+            // EditorWindow 크기
+            var editorWindowWidth = _editorWindow.Width;
+            var editorWindowHeight = _editorWindow.Height;
+            
+            // 두 창이 나란히 들어갈 수 있는지 확인
+            var totalWidth = mainWindowWidth + editorWindowWidth + 20; // 20px 간격
+            
+            if (totalWidth <= screenWidth)
+            {
+                // 화면에 두 창이 나란히 들어갈 수 있음
+                // MainWindow 오른쪽에 배치
+                _editorWindow.Left = mainWindowLeft + mainWindowWidth + 10; // 10px 간격
+                _editorWindow.Top = mainWindowTop;
+            }
+            else
+            {
+                // 화면이 작아서 겹쳐서 배치
+                // MainWindow와 약간 겹치게 배치
+                _editorWindow.Left = mainWindowLeft + mainWindowWidth - 100; // 100px 겹침
+                _editorWindow.Top = mainWindowTop + 30; // 30px 아래로
+            }
+            
+            // 화면 밖으로 나가지 않도록 조정
+            if (_editorWindow.Left + editorWindowWidth > screenWidth)
+            {
+                _editorWindow.Left = screenWidth - editorWindowWidth - 10;
+            }
+            if (_editorWindow.Top + editorWindowHeight > screenHeight)
+            {
+                _editorWindow.Top = screenHeight - editorWindowHeight - 10;
+            }
+            if (_editorWindow.Left < 0) _editorWindow.Left = 10;
+            if (_editorWindow.Top < 0) _editorWindow.Top = 10;
+            
+            // 편집창이 메인창보다 앞에 오도록 설정
+            _editorWindow.Topmost = true;
+            _editorWindow.Activate();
+        }
+        
+        #endregion
+        
+        #region Editor Window Methods
+        
+        private void OpenEditorWindow()
+        {
+            // 편집 모드가 비활성화되어 있으면 편집 창을 열지 않음
+            if (EditModeCheckBox.IsChecked == false)
+            {
+                // 편집 창이 열려있으면 닫기
+                if (_editorWindow != null)
+                {
+                    _editorWindow.Close();
+                    _editorWindow = null;
+                }
+                return;
+            }
+            
+            if (_selectedThumbnailIndices.Count == 0)
+            {
+                // 선택된 이미지가 없으면 편집 창 닫기
+                if (_editorWindow != null)
+                {
+                    _editorWindow.Close();
+                    _editorWindow = null;
+                }
+                return;
+            }
+            
+            // 첫 번째 선택된 이미지 가져오기
+            var selectedIndex = _selectedThumbnailIndices.First();
+            if (selectedIndex < 0 || selectedIndex >= _thumbnailBitmaps.Count)
+                return;
+            
+            var bitmap = _thumbnailBitmaps[selectedIndex];
+            
+            // 편집 창이 이미 열려있으면 이미지만 업데이트
+            if (_editorWindow != null)
+            {
+                _editorWindow.LoadNewImage(bitmap);
+                _editorWindow.Activate(); // 창을 앞으로 가져오기
+            }
+            else
+            {
+                // 새 편집 창 열기
+                _editorWindow = new EditorWindow(bitmap);
+                
+                // 이미지 변경 이벤트 구독
+                _editorWindow.ImageChanged += EditorWindow_ImageChanged;
+                
+                // 화면 크기를 고려한 위치 계산
+                CalculateEditorWindowPosition();
+                
+                // 창이 닫힐 때 이벤트 처리
+                _editorWindow.Closed += (s, e) =>
+                {
+                    if (_editorWindow != null)
+                    {
+                        _editorWindow.ImageChanged -= EditorWindow_ImageChanged;
+                    }
+                    _editorWindow = null;
+                };
+                
+                // 일반 창으로 열기 (모달이 아님)
+                _editorWindow.Show();
+            }
+        }
+        
+        public void RestoreEditorWindow()
+        {
+            // 편집 창이 숨겨져 있으면 복원
+            if (_editorWindow != null && !_editorWindow.IsVisible)
+            {
+                _editorWindow.Show();
+                _editorWindow.Activate();
+            }
+        }
+        
+        private void EditorWindow_ImageChanged(System.Drawing.Bitmap updatedBitmap)
+        {
+            try
+            {
+                // 현재 선택된 썸네일 인덱스 가져오기
+                if (_selectedThumbnailIndices.Count == 0)
+                    return;
+                
+                var selectedIndex = _selectedThumbnailIndices.First();
+                if (selectedIndex < 0 || selectedIndex >= _thumbnailBitmaps.Count)
+                    return;
+                
+                // 썸네일 비트맵 업데이트
+                _thumbnailBitmaps[selectedIndex]?.Dispose();
+                _thumbnailBitmaps[selectedIndex] = (System.Drawing.Bitmap)updatedBitmap.Clone();
+                
+                // 썸네일 UI 업데이트
+                UpdateThumbnailImage(selectedIndex);
+                
+                System.Diagnostics.Debug.WriteLine($"✅ Thumbnail {selectedIndex} updated from editor");
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"❌ EditorWindow_ImageChanged error: {ex.Message}");
+            }
+        }
+        
+        private void UpdateThumbnailImage(int index)
+        {
+            try
+            {
+                if (index < 0 || index >= _thumbnailBorders.Count)
+                    return;
+                
+                var border = _thumbnailBorders[index];
+                var grid = border.Child as System.Windows.Controls.Grid;
+                if (grid == null)
+                {
+                    System.Diagnostics.Debug.WriteLine($"❌ Grid is null for index {index}");
+                    return;
+                }
+                
+                // Grid에서 Image 찾기
+                var imageControl = grid.Children.OfType<System.Windows.Controls.Image>().FirstOrDefault();
+                if (imageControl == null)
+                {
+                    System.Diagnostics.Debug.WriteLine($"❌ Image control not found for index {index}");
+                    return;
+                }
+                
+                // 비트맵을 BitmapImage로 변환 (MemoryStream을 유지해야 함)
+                var bitmap = _thumbnailBitmaps[index];
+                var memory = new MemoryStream();
+                bitmap.Save(memory, ImageFormat.Png);
+                memory.Position = 0;
+                
+                var bitmapImage = new BitmapImage();
+                bitmapImage.BeginInit();
+                bitmapImage.StreamSource = memory;
+                bitmapImage.CacheOption = BitmapCacheOption.OnLoad;
+                bitmapImage.EndInit();
+                bitmapImage.Freeze();
+                
+                // 스트림 닫기 (OnLoad로 캐싱했으므로 안전)
+                memory.Dispose();
+                
+                // UI 스레드에서 이미지 업데이트
+                Dispatcher.Invoke(() =>
+                {
+                    imageControl.Source = bitmapImage;
+                    System.Diagnostics.Debug.WriteLine($"✅ Thumbnail {index} image updated successfully");
+                });
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"❌ UpdateThumbnailImage error: {ex.Message}");
+                System.Diagnostics.Debug.WriteLine($"Stack trace: {ex.StackTrace}");
+            }
+        }
+        
+        private void CapturedImagesPanel_DragOver(object sender, System.Windows.DragEventArgs e)
+        {
+            // Recent Captures 영역 내부로 드래그하는 것을 막기
+            e.Effects = System.Windows.DragDropEffects.None;
+            e.Handled = true;
+        }
+        
+        private void CapturedImagesPanel_Drop(object sender, System.Windows.DragEventArgs e)
+        {
+            // Recent Captures 영역 내부로 드롭하는 것을 막기
+            e.Handled = true;
+        }
+        
+        private void EditModeCheckBox_Changed(object sender, System.Windows.RoutedEventArgs e)
+        {
+            // 편집 모드가 비활성화되면 편집 창을 닫음
+            if (EditModeCheckBox.IsChecked == false)
+            {
+                if (_editorWindow != null)
+                {
+                    _editorWindow.Close();
+                    _editorWindow = null;
+                }
+                System.Diagnostics.Debug.WriteLine("🎨 편집 모드 비활성화 - 편집창 닫힘");
+            }
+            else
+            {
+                // 편집 모드가 활성화되고 선택된 이미지가 있으면 편집 창 열기
+                if (_selectedThumbnailIndices.Count > 0)
+                {
+                    OpenEditorWindow();
+                }
+                System.Diagnostics.Debug.WriteLine("🎨 편집 모드 활성화");
+            }
+        }
+        
+        #endregion
     }
 }
 

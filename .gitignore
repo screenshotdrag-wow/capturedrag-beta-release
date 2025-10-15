@@ -1,0 +1,32 @@
+# Build results
+bin/
+obj/
+
+# User-specific files
+*.user
+*.userosscache
+*.sln.docstates
+
+# Visual Studio cache/options
+.vs/
+.vscode/
+
+# Debug logs
+*.log
+screenshotdrag_debug.log
+
+# Temporary files
+*.tmp
+*.temp
+
+# OS files
+Thumbs.db
+.DS_Store
+
+# Application specific
+*.exe.config
+*.dll.config
+
+# Screenshots folder (optional, uncomment if needed)
+# Screenshots/
+

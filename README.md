@@ -58,54 +58,55 @@ dotnet publish -c Release -r win-x64 --self-contained true -p:PublishSingleFile=
 4. **확정**: Enter 키 또는 마우스 릴리즈로 캡처 확정
 5. **드래그 전달**: 하단 썸네일을 드래그해서 다른 애플리케이션에 드롭
 
-## 프로젝트 구조
+## 📁 프로젝트 구조
 
 ```
-ScreenshotDrag/
-├── App.xaml                 # 애플리케이션 진입점 (브랜드 컬러 테마 포함)
-├── App.xaml.cs              # 글로벌 핫키, Mutex, AppUserModelID
-├── Windows/
-│   ├── MainWindow.xaml      # 메인 UI (460x240)
-│   ├── MainWindow.xaml.cs   # JumpList, 핫키 핸들러
-│   ├── SelectionOverlayWindow.xaml    # 투명 오버레이
-│   ├── SelectionOverlayWindow.xaml.cs # 영역 선택 로직
-│   ├── SettingsWindow.xaml  # 설정 창
-│   └── SettingsWindow.xaml.cs
-├── Services/
-│   ├── ThumbnailManager.cs  # 썸네일 표시 및 드래그 앤 드롭
-│   └── TrayIcon.cs          # 시스템 트레이 아이콘
-├── assets/                  # 디자인 에셋
-│   ├── icon-master.svg      # 마스터 아이콘 (1024x1024)
-│   ├── icon-*.svg           # 다양한 크기의 아이콘
-│   ├── og-image.svg         # 소셜 미디어 이미지
-│   ├── generate_icons.py    # PNG/ICO 변환 스크립트
-│   └── README.md            # 디자인 가이드
-├── app.manifest             # DPI 인식 설정
-├── app.ico                  # Windows 앱 아이콘 (자동 생성)
-├── index.html               # 프로젝트 웹사이트
-└── ScreenshotDrag.csproj    # 프로젝트 파일
+screenshotdrag/
+├── .gitignore               # Git 무시 파일 (bin, obj, 빌드 산출물)
+├── app.ico                  # Windows 애플리케이션 아이콘
+├── app.manifest             # DPI 인식 및 Windows 호환성 설정
+├── App.xaml                 # 애플리케이션 진입점 및 전역 리소스
+├── App.xaml.cs              # 글로벌 핫키, 단일 인스턴스, 트레이 아이콘
+├── README.md                # 프로젝트 문서
+├── ScreenshotDrag.csproj    # .NET 프로젝트 파일
+│
+├── Windows/                 # UI 윈도우 컴포넌트
+│   ├── MainWindow.xaml              # 메인 창 (720x680)
+│   ├── MainWindow.xaml.cs           # 썸네일 관리, 드래그앤드롭, 핫키 핸들러
+│   ├── CaptureToolbarWindow.xaml    # 캡처 모드 툴바
+│   ├── CaptureToolbarWindow.xaml.cs # 단일/연속 캡처 전환
+│   ├── SelectionOverlayWindow.xaml    # 전체 화면 투명 오버레이
+│   ├── SelectionOverlayWindow.xaml.cs # 영역 선택 및 캡처 로직
+│   ├── SettingsWindow.xaml          # 설정 창
+│   └── SettingsWindow.xaml.cs       # 저장 설정, 시작 프로그램 등록
+│
+└── Services/                # 서비스 레이어
+    └── TrayIcon.cs          # 시스템 트레이 아이콘 관리
 ```
+
+### 주요 파일 설명
+
+#### 핵심 파일
+- **App.xaml.cs**: 애플리케이션 시작점, 글로벌 핫키 등록, 단일 인스턴스 관리
+- **MainWindow.xaml.cs**: 썸네일 관리, 드래그앤드롭, 다중 선택, 키보드 네비게이션
+- **SelectionOverlayWindow.xaml.cs**: 화면 캡처 영역 선택 로직
+
+#### 빌드 산출물 (자동 생성)
+- `bin/`: 컴파일된 실행 파일 및 DLL
+- `obj/`: 빌드 중간 파일
+- `.git/`: Git 버전 관리
 
 ## 🎨 디자인 시스템
 
 ScreenshotDrag는 **Tailwind CSS Sky/Blue** 팔레트 기반의 모던한 디자인 시스템을 사용합니다.
 
 ### 브랜드 컬러
-- **Primary**: `#0EA5E9` (Sky-500) - 주요 버튼, 강조
-- **Primary Hover**: `#0284C7` (Sky-600)
-- **Secondary**: `#2563EB` (Blue-600) - 보조 요소
-- **Background**: `#F8FAFC` (Slate-50) - 배경
-
-### 아이콘 생성
-```bash
-# Python 패키지 설치
-python -m pip install cairosvg pillow
-
-# PNG/ICO 파일 생성
-python assets/generate_icons.py
-```
-
-자세한 디자인 가이드는 [`assets/README.md`](assets/README.md)를 참조하세요.
+- **Primary**: `#3B82F6` (Blue-500) - 주요 버튼
+- **Primary Hover**: `#2563EB` (Blue-600)
+- **Success**: `#10B981` (Emerald-500) - 연속 캡처
+- **Background**: `#FAFAFA` - 메인 배경
+- **Surface**: `#FFFFFF` - 카드/패널
+- **Border**: `#E8EAED` - 구분선
 
 ## 기술 스택
 

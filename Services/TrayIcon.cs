@@ -130,22 +130,6 @@ namespace ScreenshotDrag.Services
             }
             return Icon.FromHandle(bitmap.GetHicon());
         }
-        
-        private Icon CreateFallbackIcon()
-        {
-            // Create a simple fallback icon
-            var bitmap = new Bitmap(16, 16);
-            using (var graphics = Graphics.FromImage(bitmap))
-            {
-                graphics.Clear(Color.Transparent);
-                // Draw a camera icon
-                graphics.FillRectangle(new SolidBrush(Color.FromArgb(14, 165, 233)), 2, 4, 12, 8);
-                graphics.FillRectangle(new SolidBrush(Color.FromArgb(14, 165, 233)), 6, 2, 4, 2);
-                graphics.DrawRectangle(new Pen(Color.White, 1), 3, 5, 10, 6);
-                graphics.FillEllipse(Brushes.White, 6, 7, 4, 4);
-            }
-            return Icon.FromHandle(bitmap.GetHicon());
-        }
 
         public void ShowNotification(string title, string message, System.Windows.Forms.ToolTipIcon icon = System.Windows.Forms.ToolTipIcon.Info)
         {

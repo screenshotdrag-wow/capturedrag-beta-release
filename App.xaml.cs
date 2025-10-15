@@ -96,39 +96,15 @@ namespace ScreenshotDrag
         {
             try
             {
-                // Log to file
-                try
-                {
-                    var logPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Desktop), "screenshotdrag_debug.log");
-                    File.AppendAllText(logPath, $"[{DateTime.Now}] Looking for Screenshot Drag window by title\n");
-                }
-                catch { }
-
                 // 창 제목으로 찾기
                 string[] possibleTitles = { "Screenshot Drag", "ScreenshotDrag" };
                 
                 foreach (string title in possibleTitles)
                 {
                     IntPtr windowHandle = FindWindow(null, title);
-                    
-                    // Log to file
-                    try
-                    {
-                        var logPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Desktop), "screenshotdrag_debug.log");
-                        File.AppendAllText(logPath, $"[{DateTime.Now}] Trying title '{title}': {(windowHandle != IntPtr.Zero ? "Found" : "Not found")}\n");
-                    }
-                    catch { }
 
                     if (windowHandle != IntPtr.Zero)
                     {
-                        // Log to file
-                        try
-                        {
-                            var logPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Desktop), "screenshotdrag_debug.log");
-                            File.AppendAllText(logPath, $"[{DateTime.Now}] Attempting to activate window {windowHandle}\n");
-                        }
-                        catch { }
-
                         // 기존 창을 유지하면서 UI 강제 새로고침
                         Application.Current.Dispatcher.Invoke(() =>
                         {
@@ -152,38 +128,16 @@ namespace ScreenshotDrag
                                 mainWindow.InvalidateVisual();
                             }
                         });
-
-                        // Log to file
-                        try
-                        {
-                            var logPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Desktop), "screenshotdrag_debug.log");
-                            File.AppendAllText(logPath, $"[{DateTime.Now}] Window activation completed for '{title}'\n");
-                        }
-                        catch { }
                         
                         return true;
                     }
                 }
 
-                // Log to file
-                try
-                {
-                    var logPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Desktop), "screenshotdrag_debug.log");
-                    File.AppendAllText(logPath, $"[{DateTime.Now}] No window found by title\n");
-                }
-                catch { }
-
                 return false;
             }
             catch (Exception ex)
             {
-                // Log to file
-                try
-                {
-                    var logPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Desktop), "screenshotdrag_debug.log");
-                    File.AppendAllText(logPath, $"[{DateTime.Now}] Exception in TryActivateExistingInstance: {ex.Message}\n");
-                }
-                catch { }
+                Debug.WriteLine($"Exception in TryActivateExistingInstance: {ex.Message}");
                 return false;
             }
         }
@@ -192,14 +146,6 @@ namespace ScreenshotDrag
         {
             // Register window message for inter-process communication
             WM_SHOW_CAPTURE = RegisterWindowMessage("ScreenshotDrag_ShowCapture");
-            
-            // Log startup to file for debugging
-            try
-            {
-                var logPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Desktop), "screenshotdrag_debug.log");
-                File.AppendAllText(logPath, $"[{DateTime.Now}] App startup with args: {string.Join(", ", e.Args)}\n");
-            }
-            catch { }
 
             // Check for single instance
             _mutex = new Mutex(true, MutexName, out bool isNewInstance);
@@ -208,24 +154,8 @@ namespace ScreenshotDrag
                 // Another instance is already running - try to activate it
                 Debug.WriteLine("Another instance is running, trying to activate it");
                 
-                // Log to file
-                try
-                {
-                    var logPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Desktop), "screenshotdrag_debug.log");
-                    File.AppendAllText(logPath, $"[{DateTime.Now}] Another instance detected, trying to activate\n");
-                }
-                catch { }
-                
                 // Try to find and activate existing window
-                bool activated = TryActivateExistingInstance();
-                
-                // Log result
-                try
-                {
-                    var logPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Desktop), "screenshotdrag_debug.log");
-                    File.AppendAllText(logPath, $"[{DateTime.Now}] Activation {(activated ? "succeeded" : "failed")}\n");
-                }
-                catch { }
+                TryActivateExistingInstance();
                 
                 Environment.Exit(0);
                 return;
@@ -252,6 +182,12 @@ namespace ScreenshotDrag
                     MainWindow.Show();
                     MainWindow.WindowState = WindowState.Normal;
                     MainWindow.Activate();
+                    
+                    // EditorWindow도 함께 복원
+                    if (MainWindow is ScreenshotDrag.Windows.MainWindow mainWindow)
+                    {
+                        mainWindow.RestoreEditorWindow();
+                    }
                 }
             };
             

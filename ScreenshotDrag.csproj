@@ -31,8 +31,6 @@
     <Content Include="app.ico">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </Content>
-    <!-- Design Assets -->
-    <None Include="assets\**\*" />
   </ItemGroup>
 
   <ItemGroup>

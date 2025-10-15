@@ -9,7 +9,10 @@
         Topmost="True"
         ShowInTaskbar="False"
         ResizeMode="NoResize"
-        SizeToContent="Height">
+        SizeToContent="Height"
+        Cursor="Arrow"
+        MouseEnter="Window_MouseEnter"
+        MouseLeave="Window_MouseLeave">
     
     <StackPanel Background="Transparent">
         <!-- Toolbar -->
@@ -17,12 +20,44 @@
                 CornerRadius="28" 
                 Padding="10,6"
                 Margin="6"
-                Cursor="Arrow">
+                Cursor="Arrow"
+                MouseEnter="Toolbar_MouseEnter"
+                MouseLeave="Toolbar_MouseLeave">
             <Border.Effect>
                 <DropShadowEffect Color="#000000" Opacity="0.12" ShadowDepth="2" BlurRadius="6"/>
             </Border.Effect>
             
-            <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+            <Grid>
+                <!-- Close Button (Top Right) -->
+                <Border Name="CloseButton"
+                        Background="#FEE2E2"
+                        CornerRadius="12"
+                        Width="24"
+                        Height="24"
+                        HorizontalAlignment="Right"
+                        VerticalAlignment="Top"
+                        Margin="0,2,2,0"
+                        Cursor="Hand"
+                        MouseLeftButtonDown="CloseButton_Click">
+                    <Border.Style>
+                        <Style TargetType="Border">
+                            <Style.Triggers>
+                                <Trigger Property="IsMouseOver" Value="True">
+                                    <Setter Property="Background" Value="#FECACA"/>
+                                </Trigger>
+                            </Style.Triggers>
+                        </Style>
+                    </Border.Style>
+                    <TextBlock Text="×" 
+                               FontSize="16" 
+                               FontWeight="Bold"
+                               Foreground="#DC2626"
+                               HorizontalAlignment="Center"
+                               VerticalAlignment="Center"/>
+                </Border>
+                
+                <!-- Main Content -->
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
             
             <!-- Single Capture Button -->
             <Border Name="SingleCaptureButton"
@@ -83,7 +118,8 @@
                            VerticalAlignment="Center"/>
             </Border>
             
-            </StackPanel>
+                </StackPanel>
+            </Grid>
         </Border>
         
         <!-- Image Preview Panel (shown during continuous capture) -->
