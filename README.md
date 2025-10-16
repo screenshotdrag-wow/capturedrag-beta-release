@@ -31,7 +31,10 @@ ScreenshotDrag는 Windows WPF(.NET 8) 기반의 스크린 캡처 도구입니다
 - 안정적인 임시 파일 생성
 - 고품질 PNG 인코딩
 
-📖 **자세한 내용**: [드래그 앤 드롭 가이드](docs/DRAG_AND_DROP.md)
+📖 **자세한 내용**: 
+- [드래그 앤 드롭 가이드](docs/DRAG_AND_DROP.md)
+- [성공 요인 분석](docs/SUCCESS_FACTORS.md)
+- [개발 가이드](docs/DEVELOPMENT.md)
 
 ## 시스템 요구사항
 
