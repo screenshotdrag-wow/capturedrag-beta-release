@@ -1998,6 +1998,9 @@ namespace ScreenshotDrag.Windows
 
         private Bitmap? _currentBitmap;
 
+        [DllImport("gdi32.dll")]
+        private static extern bool DeleteObject(IntPtr hObject);
+
         private void StartDragDrop()
         {
             // Check if we have multiple selections
@@ -2013,7 +2016,7 @@ namespace ScreenshotDrag.Windows
             {
                 System.Diagnostics.Debug.WriteLine("=== Starting Single Drag & Drop ===");
                 
-                // Method 1: FileDrop (Most reliable for Cursor AI)
+                // Create temp file
                 var tempFile = CreateTempFile();
                 if (string.IsNullOrEmpty(tempFile))
                 {
@@ -2023,58 +2026,139 @@ namespace ScreenshotDrag.Windows
                 
                 System.Diagnostics.Debug.WriteLine($"Temp file: {tempFile}");
                 
-                var dataObject = new System.Windows.DataObject();
+                // 🚀 ULTIMATE FIX: Use Windows Forms DataObject for maximum compatibility
+                var dataObject = new System.Windows.Forms.DataObject();
                 
-                // Primary format: Bitmap (best for most apps like KakaoTalk, Discord)
-                dataObject.SetData(System.Windows.DataFormats.Bitmap, _currentBitmap);
-                
-                // Secondary format: FileDrop (reliable for file-based apps)
-                dataObject.SetData(System.Windows.DataFormats.FileDrop, new[] { tempFile });
-                
-                // Tertiary format: PNG stream
-                var pngStream = new MemoryStream();
-                _currentBitmap.Save(pngStream, System.Drawing.Imaging.ImageFormat.Png);
-                pngStream.Position = 0;
-                dataObject.SetData("PNG", pngStream);
-                
-                // Additional formats for better compatibility
-                // DIB format (Device Independent Bitmap) - used by some older apps
-                var dibStream = new MemoryStream();
-                _currentBitmap.Save(dibStream, System.Drawing.Imaging.ImageFormat.Bmp);
-                dibStream.Position = 0;
-                dataObject.SetData(System.Windows.DataFormats.Dib, dibStream);
-                
-                // JPEG format for apps that prefer JPEG
-                var jpegStream = new MemoryStream();
-                _currentBitmap.Save(jpegStream, System.Drawing.Imaging.ImageFormat.Jpeg);
-                jpegStream.Position = 0;
-                dataObject.SetData("JFIF", jpegStream);
-                
-                // Text format with file path (some apps read this)
-                dataObject.SetData(System.Windows.DataFormats.Text, tempFile);
-                
-                // Enhanced format list for debugging
-                System.Diagnostics.Debug.WriteLine("Data formats added: Bitmap (1st), FileDrop (2nd), PNG, DIB, JFIF, Text");
-                
-                // Start drag operation
-                var effects = DragDrop.DoDragDrop(this, dataObject, 
-                    System.Windows.DragDropEffects.Copy | 
-                    System.Windows.DragDropEffects.Move);
-
-                System.Diagnostics.Debug.WriteLine($"Drag completed with effect: {effects}");
-                
-                // Auto-copy to clipboard after drag drop for better compatibility with web apps like Google Gemini
-                if (effects != System.Windows.DragDropEffects.None)
+                System.Diagnostics.Debug.WriteLine("=== PRIORITY 1: CF_HDROP (FileDrop) - WinForms ===");
+                if (File.Exists(tempFile))
                 {
-                    CopyBitmapToClipboard(_currentBitmap);
-                    System.Diagnostics.Debug.WriteLine("✅ Auto-copied to clipboard after drag drop");
+                    // Use StringCollection for WinForms compatibility
+                    var files = new System.Collections.Specialized.StringCollection();
+                    files.Add(tempFile);
+                    dataObject.SetFileDropList(files);
+                    
+                    System.Diagnostics.Debug.WriteLine($"✅ WinForms FileDrop set: {tempFile}");
+                    System.Diagnostics.Debug.WriteLine($"   File exists: {File.Exists(tempFile)}");
+                    System.Diagnostics.Debug.WriteLine($"   File size: {new FileInfo(tempFile).Length} bytes");
+                }
+                else
+                {
+                    System.Diagnostics.Debug.WriteLine($"❌ CRITICAL: Temp file missing: {tempFile}");
+                    return;
                 }
                 
-                // Don't delete temp file immediately - keep it for compatibility
+                System.Diagnostics.Debug.WriteLine("=== PRIORITY 2: CF_DIB / CF_BITMAP ===");
+                try
+                {
+                    // WinForms SetImage automatically creates CF_DIB and CF_BITMAP
+                    dataObject.SetImage(_currentBitmap);
+                    System.Diagnostics.Debug.WriteLine("✅ WinForms Image (CF_DIB/CF_BITMAP) set");
+                }
+                catch (Exception ex)
+                {
+                    System.Diagnostics.Debug.WriteLine($"⚠️ Image format failed: {ex.Message}");
+                }
+                
+                System.Diagnostics.Debug.WriteLine("=== PRIORITY 3: PNG ===");
+                try
+                {
+                    var pngStream = new MemoryStream();
+                    _currentBitmap.Save(pngStream, System.Drawing.Imaging.ImageFormat.Png);
+                    pngStream.Position = 0;
+                    
+                    dataObject.SetData("PNG", pngStream);
+                    System.Diagnostics.Debug.WriteLine("✅ PNG format set");
+                }
+                catch (Exception ex)
+                {
+                    System.Diagnostics.Debug.WriteLine($"⚠️ PNG format failed: {ex.Message}");
+                }
+                
+                System.Diagnostics.Debug.WriteLine("=== PRIORITY 4: Text (File Path) ===");
+                try
+                {
+                    dataObject.SetText(tempFile);
+                    System.Diagnostics.Debug.WriteLine("✅ Text format set");
+                }
+                catch (Exception ex)
+                {
+                    System.Diagnostics.Debug.WriteLine($"⚠️ Text format failed: {ex.Message}");
+                }
+                
+                System.Diagnostics.Debug.WriteLine("🎯 WinForms DataObject ready!");
+                
+                // 🔍 DEBUG: Verify formats
+                System.Diagnostics.Debug.WriteLine("=== Available Formats ===");
+                var formats = dataObject.GetFormats();
+                foreach (var format in formats)
+                {
+                    System.Diagnostics.Debug.WriteLine($"📋 {format}");
+                }
+                System.Diagnostics.Debug.WriteLine($"📊 Total: {formats.Length} formats");
+                
+                System.Diagnostics.Debug.WriteLine("=== Starting WinForms Drag & Drop ===");
+                
+                // Use Windows Forms DoDragDrop for maximum compatibility
+                System.Windows.Forms.DragDropEffects effects;
+                
+                var helper = new System.Windows.Interop.WindowInteropHelper(this);
+                var control = System.Windows.Forms.Control.FromHandle(helper.Handle);
+                
+                if (control != null)
+                {
+                    effects = control.DoDragDrop(dataObject, 
+                        System.Windows.Forms.DragDropEffects.Copy | 
+                        System.Windows.Forms.DragDropEffects.Move | 
+                        System.Windows.Forms.DragDropEffects.Link);
+                }
+                else
+                {
+                    // Fallback: temporary invisible form
+                    using (var form = new System.Windows.Forms.Form())
+                    {
+                        form.Opacity = 0;
+                        form.ShowInTaskbar = false;
+                        form.Show();
+                        effects = form.DoDragDrop(dataObject, 
+                            System.Windows.Forms.DragDropEffects.Copy | 
+                            System.Windows.Forms.DragDropEffects.Move | 
+                            System.Windows.Forms.DragDropEffects.Link);
+                        form.Close();
+                    }
+                }
+                
+                System.Diagnostics.Debug.WriteLine($"=== Drag Complete: {effects} ===");
+                
+                // Clean up temp file after delay
+                if (File.Exists(tempFile))
+                {
+                    System.Threading.Tasks.Task.Delay(5000).ContinueWith(_ => {
+                        try
+                        {
+                            if (File.Exists(tempFile))
+                            {
+                                File.Delete(tempFile);
+                                System.Diagnostics.Debug.WriteLine($"🗑️ Cleaned up: {tempFile}");
+                            }
+                        }
+                        catch (Exception ex)
+                        {
+                            System.Diagnostics.Debug.WriteLine($"⚠️ Cleanup failed: {ex.Message}");
+                        }
+                    });
+                }
+                
+                // Auto-copy to clipboard
+                if (effects != System.Windows.Forms.DragDropEffects.None)
+                {
+                    CopyBitmapToClipboard(_currentBitmap);
+                    System.Diagnostics.Debug.WriteLine("✅ Auto-copied to clipboard");
+                }
             }
             catch (Exception ex)
             {
-                System.Diagnostics.Debug.WriteLine($"ERROR in StartDragDrop: {ex.Message}");
+                System.Diagnostics.Debug.WriteLine($"ERROR: {ex.Message}");
+                System.Diagnostics.Debug.WriteLine($"Stack: {ex.StackTrace}");
                 System.Windows.MessageBox.Show($"Drag failed: {ex.Message}", "Error", 
                     System.Windows.MessageBoxButton.OK, System.Windows.MessageBoxImage.Error);
             }
@@ -2129,8 +2213,9 @@ namespace ScreenshotDrag.Windows
                 var originalSelectedIndices = new HashSet<int>(_selectedThumbnailIndices);
                 var originalSelectionOrder = new List<int>(_selectionOrder);
                 
+                // Only allow Copy to prevent accidental drops
                 var effects = System.Windows.DragDrop.DoDragDrop(this, dataObject, 
-                    System.Windows.DragDropEffects.Copy | System.Windows.DragDropEffects.Move);
+                    System.Windows.DragDropEffects.Copy);
                 System.Diagnostics.Debug.WriteLine($"✅ Multi Drag & Drop completed with effect: {effects}");
                 
                 // Auto-copy to clipboard after drag drop for better compatibility with web apps like Google Gemini
@@ -2202,32 +2287,94 @@ namespace ScreenshotDrag.Windows
         {
             try
             {
-                if (_currentBitmap == null) return null;
-                
-                // Check if saving to local folder is enabled
-                var screenshotFolder = SettingsWindow.GetScreenshotFolder();
-                if (screenshotFolder == null)
+                if (_currentBitmap == null) 
                 {
-                    // Create temporary file in temp directory
-                    var tempPath = Path.GetTempPath();
-                    var fileName = $"Screenshot_{DateTime.Now:yyyyMMdd_HHmmss}.png";
-                    var fullPath = Path.Combine(tempPath, fileName);
-                    
-                    // Save original bitmap without padding for better compatibility
-                    _currentBitmap.Save(fullPath, System.Drawing.Imaging.ImageFormat.Png);
-                    return fullPath;
+                    System.Diagnostics.Debug.WriteLine("❌ ERROR: _currentBitmap is null!");
+                    return null;
                 }
-
-                // Save to configured folder
-                var fileName2 = $"Screenshot_{DateTime.Now:yyyyMMdd_HHmmss}.png";
-                var fullPath2 = Path.Combine(screenshotFolder, fileName2);
-
-                // Save original bitmap without padding for better compatibility
-                _currentBitmap.Save(fullPath2, System.Drawing.Imaging.ImageFormat.Png);
-                return fullPath2;
+                
+                System.Diagnostics.Debug.WriteLine($"📸 Creating temp file from bitmap: {_currentBitmap.Width}x{_currentBitmap.Height}");
+                
+                // Create a fresh bitmap copy to avoid any corruption
+                using var cleanBitmap = new System.Drawing.Bitmap(_currentBitmap);
+                
+                // Try multiple locations for maximum compatibility
+                var locations = new[]
+                {
+                    (Path.Combine(Path.GetTempPath(), "ScreenshotDrag"), "Temp Directory"),
+                    (Environment.GetFolderPath(Environment.SpecialFolder.Desktop), "Desktop"),
+                    (Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "Documents"),
+                    (SettingsWindow.GetScreenshotFolder(), "Screenshot Folder")
+                };
+                
+                foreach (var (location, name) in locations)
+                {
+                    if (string.IsNullOrEmpty(location)) continue;
+                    
+                    try
+                    {
+                        // Ensure directory exists
+                        if (!Directory.Exists(location))
+                        {
+                            Directory.CreateDirectory(location);
+                        }
+                        
+                        // Create unique filename
+                        var timestamp = DateTime.Now.ToString("yyyyMMdd_HHmmss_fff");
+                        var guid = Guid.NewGuid().ToString("N")[..8];
+                        var fileName = $"Screenshot_{timestamp}_{guid}.png";
+                        var fullPath = Path.Combine(location, fileName);
+                        
+                        System.Diagnostics.Debug.WriteLine($"💾 Trying {name}: {fullPath}");
+                        
+                        // Save with PNG format and high quality
+                        var encoder = new System.Drawing.Imaging.EncoderParameter(
+                            System.Drawing.Imaging.Encoder.Quality, 100L);
+                        var codecParams = new System.Drawing.Imaging.EncoderParameters(1);
+                        codecParams.Param[0] = encoder;
+                        
+                        var pngCodec = System.Drawing.Imaging.ImageCodecInfo.GetImageDecoders()
+                            .FirstOrDefault(codec => codec.FormatID == System.Drawing.Imaging.ImageFormat.Png.Guid);
+                        
+                        if (pngCodec != null)
+                        {
+                            cleanBitmap.Save(fullPath, pngCodec, codecParams);
+                        }
+                        else
+                        {
+                            cleanBitmap.Save(fullPath, System.Drawing.Imaging.ImageFormat.Png);
+                        }
+                        
+                        // Verify file was created and is valid
+                        if (File.Exists(fullPath))
+                        {
+                            var fileInfo = new FileInfo(fullPath);
+                            if (fileInfo.Length > 100) // At least 100 bytes
+                            {
+                                System.Diagnostics.Debug.WriteLine($"✅ File created in {name}: {fileInfo.Length} bytes");
+                                return fullPath;
+                            }
+                            else
+                            {
+                                System.Diagnostics.Debug.WriteLine($"⚠️ File too small in {name}: {fileInfo.Length} bytes");
+                                File.Delete(fullPath);
+                            }
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        System.Diagnostics.Debug.WriteLine($"⚠️ Failed in {name}: {ex.Message}");
+                        continue;
+                    }
+                }
+                
+                System.Diagnostics.Debug.WriteLine("❌ All file creation attempts failed!");
+                return null;
             }
-            catch
+            catch (Exception ex)
             {
+                System.Diagnostics.Debug.WriteLine($"❌ ERROR in CreateTempFile: {ex.Message}");
+                System.Diagnostics.Debug.WriteLine($"Stack: {ex.StackTrace}");
                 return null;
             }
         }
