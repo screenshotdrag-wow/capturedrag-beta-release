@@ -2025,11 +2025,11 @@ namespace ScreenshotDrag.Windows
                 
                 var dataObject = new System.Windows.DataObject();
                 
-                // Primary format: FileDrop (most reliable)
-                dataObject.SetData(System.Windows.DataFormats.FileDrop, new[] { tempFile });
-                
-                // Secondary format: Bitmap
+                // Primary format: Bitmap (best for most apps like KakaoTalk, Discord)
                 dataObject.SetData(System.Windows.DataFormats.Bitmap, _currentBitmap);
+                
+                // Secondary format: FileDrop (reliable for file-based apps)
+                dataObject.SetData(System.Windows.DataFormats.FileDrop, new[] { tempFile });
                 
                 // Tertiary format: PNG stream
                 var pngStream = new MemoryStream();
@@ -2037,7 +2037,24 @@ namespace ScreenshotDrag.Windows
                 pngStream.Position = 0;
                 dataObject.SetData("PNG", pngStream);
                 
-                System.Diagnostics.Debug.WriteLine("Data formats added: FileDrop, Bitmap, PNG");
+                // Additional formats for better compatibility
+                // DIB format (Device Independent Bitmap) - used by some older apps
+                var dibStream = new MemoryStream();
+                _currentBitmap.Save(dibStream, System.Drawing.Imaging.ImageFormat.Bmp);
+                dibStream.Position = 0;
+                dataObject.SetData(System.Windows.DataFormats.Dib, dibStream);
+                
+                // JPEG format for apps that prefer JPEG
+                var jpegStream = new MemoryStream();
+                _currentBitmap.Save(jpegStream, System.Drawing.Imaging.ImageFormat.Jpeg);
+                jpegStream.Position = 0;
+                dataObject.SetData("JFIF", jpegStream);
+                
+                // Text format with file path (some apps read this)
+                dataObject.SetData(System.Windows.DataFormats.Text, tempFile);
+                
+                // Enhanced format list for debugging
+                System.Diagnostics.Debug.WriteLine("Data formats added: Bitmap (1st), FileDrop (2nd), PNG, DIB, JFIF, Text");
                 
                 // Start drag operation
                 var effects = DragDrop.DoDragDrop(this, dataObject, 
@@ -2096,8 +2113,15 @@ namespace ScreenshotDrag.Windows
                     return;
                 }
 
-                // Set multiple files for drag drop
+                // Enhanced multi-file drag drop with multiple formats
+                // Primary: FileDrop for multiple files
                 dataObject.SetData(System.Windows.DataFormats.FileDrop, tempFiles.ToArray());
+                
+                // Secondary: Text format with file paths (some apps read this)
+                dataObject.SetData(System.Windows.DataFormats.Text, string.Join("\n", tempFiles));
+                
+                // Additional: Unicode text format
+                dataObject.SetData(System.Windows.DataFormats.UnicodeText, string.Join("\n", tempFiles));
                 
                 System.Diagnostics.Debug.WriteLine($"🎯 Starting Multi DoDragDrop with {tempFiles.Count} files...");
                 
