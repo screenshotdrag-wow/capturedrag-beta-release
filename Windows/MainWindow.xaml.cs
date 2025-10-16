@@ -2000,6 +2000,69 @@ namespace ScreenshotDrag.Windows
 
         [DllImport("gdi32.dll")]
         private static extern bool DeleteObject(IntPtr hObject);
+        
+        private byte[] CreateFileGroupDescriptor(string fileName, int width, int height)
+        {
+            // FileGroupDescriptor 구조체 생성 (간단한 버전)
+            using (var ms = new MemoryStream())
+            using (var writer = new BinaryWriter(ms))
+            {
+                // FileGroupDescriptor 헤더
+                writer.Write((uint)1); // cItems (파일 개수)
+                
+                // FILEGROUPDESCRIPTOR 구조체
+                writer.Write((uint)0); // fFlags
+                writer.Write((uint)0); // nFileSizeHigh
+                writer.Write((uint)0); // nFileSizeLow
+                writer.Write((uint)0); // dwReserved
+                
+                // FILETIME 구조체 (현재 시간)
+                var now = DateTime.Now.ToFileTime();
+                writer.Write((uint)(now & 0xFFFFFFFF));
+                writer.Write((uint)(now >> 32));
+                
+                // 파일 속성
+                writer.Write((uint)0x80); // FILE_ATTRIBUTE_NORMAL
+                
+                // 파일명 (Unicode, 260자)
+                var fileNameBytes = System.Text.Encoding.Unicode.GetBytes(fileName.PadRight(260, '\0'));
+                writer.Write(fileNameBytes);
+                
+                return ms.ToArray();
+            }
+        }
+        
+        private byte[] CreateSecureFileGroupDescriptor(string fileName, int width, int height)
+        {
+            // 보안이 까다로운 앱들을 위한 FileGroupDescriptor
+            using (var ms = new MemoryStream())
+            using (var writer = new BinaryWriter(ms))
+            {
+                // FileGroupDescriptor 헤더
+                writer.Write((uint)1); // cItems (파일 개수)
+                
+                // FILEGROUPDESCRIPTOR 구조체 - 보안 강화
+                writer.Write((uint)0x0001); // fFlags (FD_ATTRIBUTES)
+                writer.Write((uint)0); // nFileSizeHigh
+                writer.Write((uint)0); // nFileSizeLow  
+                writer.Write((uint)0); // dwReserved
+                
+                // FILETIME 구조체 (현재 시간)
+                var now = DateTime.Now.ToFileTime();
+                writer.Write((uint)(now & 0xFFFFFFFF));
+                writer.Write((uint)(now >> 32));
+                
+                // 보안 강화된 파일 속성
+                writer.Write((uint)0x80); // FILE_ATTRIBUTE_NORMAL
+                
+                // 안전한 파일명 (Unicode, 260자)
+                var secureFileName = fileName.Replace(" ", "_").Replace("-", "_");
+                var fileNameBytes = System.Text.Encoding.Unicode.GetBytes(secureFileName.PadRight(260, '\0'));
+                writer.Write(fileNameBytes);
+                
+                return ms.ToArray();
+            }
+        }
 
         private void StartDragDrop()
         {
@@ -2085,6 +2148,154 @@ namespace ScreenshotDrag.Windows
                     System.Diagnostics.Debug.WriteLine($"⚠️ Text format failed: {ex.Message}");
                 }
                 
+                System.Diagnostics.Debug.WriteLine("=== PRIORITY 5: Slack-Specific Formats ===");
+                try
+                {
+                    // Slack prefers specific formats
+                    // 1. HTML Format for web-based apps
+                    using (var htmlStream = new MemoryStream())
+                    {
+                        _currentBitmap.Save(htmlStream, System.Drawing.Imaging.ImageFormat.Png);
+                        var base64 = Convert.ToBase64String(htmlStream.ToArray());
+                        var html = $"<img src=\"data:image/png;base64,{base64}\" />";
+                        dataObject.SetData(System.Windows.Forms.DataFormats.Html, html);
+                        System.Diagnostics.Debug.WriteLine("✅ HTML Format set for Slack");
+                    }
+                    
+                    // 2. FileContents for virtual file support
+                    using (var fileContents = new MemoryStream())
+                    {
+                        _currentBitmap.Save(fileContents, System.Drawing.Imaging.ImageFormat.Png);
+                        fileContents.Position = 0;
+                        dataObject.SetData("FileContents", fileContents);
+                        System.Diagnostics.Debug.WriteLine("✅ FileContents set for Slack");
+                    }
+                    
+                    // 3. JPEG format (Slack sometimes prefers JPEG over PNG)
+                    using (var jpegStream = new MemoryStream())
+                    {
+                        _currentBitmap.Save(jpegStream, System.Drawing.Imaging.ImageFormat.Jpeg);
+                        jpegStream.Position = 0;
+                        dataObject.SetData("JFIF", jpegStream);
+                        dataObject.SetData("image/jpeg", jpegStream);
+                        System.Diagnostics.Debug.WriteLine("✅ JPEG formats set for Slack");
+                    }
+                }
+                catch (Exception ex)
+                {
+                    System.Diagnostics.Debug.WriteLine($"⚠️ Slack-specific formats failed: {ex.Message}");
+                }
+                
+                System.Diagnostics.Debug.WriteLine("=== PRIORITY 6: Discord-Specific Formats ===");
+                try
+                {
+                    // Discord prefers specific formats
+                    // 1. MIME types for modern apps
+                    using (var pngStream = new MemoryStream())
+                    {
+                        _currentBitmap.Save(pngStream, System.Drawing.Imaging.ImageFormat.Png);
+                        pngStream.Position = 0;
+                        dataObject.SetData("image/png", pngStream);
+                        System.Diagnostics.Debug.WriteLine("✅ image/png MIME type set for Discord");
+                    }
+                    
+                    // 2. application/octet-stream (generic binary)
+                    using (var binaryStream = new MemoryStream())
+                    {
+                        _currentBitmap.Save(binaryStream, System.Drawing.Imaging.ImageFormat.Png);
+                        binaryStream.Position = 0;
+                        dataObject.SetData("application/octet-stream", binaryStream);
+                        System.Diagnostics.Debug.WriteLine("✅ application/octet-stream set for Discord");
+                    }
+                    
+                    // 3. FileGroupDescriptor (virtual file descriptor)
+                    try
+                    {
+                        var fileName = Path.GetFileName(tempFile);
+                        var fileGroupDescriptor = CreateFileGroupDescriptor(fileName, _currentBitmap.Width, _currentBitmap.Height);
+                        dataObject.SetData("FileGroupDescriptor", fileGroupDescriptor);
+                        System.Diagnostics.Debug.WriteLine("✅ FileGroupDescriptor set for Discord");
+                    }
+                    catch (Exception ex)
+                    {
+                        System.Diagnostics.Debug.WriteLine($"⚠️ FileGroupDescriptor failed: {ex.Message}");
+                    }
+                    
+                    // 4. Unicode text with file path
+                    dataObject.SetData(System.Windows.Forms.DataFormats.UnicodeText, tempFile);
+                    System.Diagnostics.Debug.WriteLine("✅ UnicodeText file path set for Discord");
+                }
+                catch (Exception ex)
+                {
+                    System.Diagnostics.Debug.WriteLine($"⚠️ Discord-specific formats failed: {ex.Message}");
+                }
+                
+                System.Diagnostics.Debug.WriteLine("=== PRIORITY 7: Security-Conscious Apps & Modern Apps ===");
+                try
+                {
+                    // 최신 앱들과 보안이 까다로운 앱들을 위한 형식들
+                    
+                    // 1. Clean PNG without metadata (보안 앱들이 선호)
+                    using (var cleanPngStream = new MemoryStream())
+                    {
+                        // 메타데이터 없는 깨끗한 PNG 생성
+                        var cleanBitmap = new System.Drawing.Bitmap(_currentBitmap.Width, _currentBitmap.Height);
+                        using (var g = System.Drawing.Graphics.FromImage(cleanBitmap))
+                        {
+                            g.DrawImage(_currentBitmap, 0, 0);
+                        }
+                        cleanBitmap.Save(cleanPngStream, System.Drawing.Imaging.ImageFormat.Png);
+                        cleanPngStream.Position = 0;
+                        
+                        dataObject.SetData("image/png", cleanPngStream);
+                        dataObject.SetData("PNG", cleanPngStream);
+                        System.Diagnostics.Debug.WriteLine("✅ Clean PNG (no metadata) set for security apps");
+                    }
+                    
+                    // 2. Base64 encoded data (웹 기반 보안 앱들)
+                    using (var base64Stream = new MemoryStream())
+                    {
+                        _currentBitmap.Save(base64Stream, System.Drawing.Imaging.ImageFormat.Png);
+                        var base64Data = Convert.ToBase64String(base64Stream.ToArray());
+                        dataObject.SetData("text/plain", base64Data);
+                        dataObject.SetData("Base64", base64Data);
+                        System.Diagnostics.Debug.WriteLine("✅ Base64 encoded data set for web security apps");
+                    }
+                    
+                    // 3. Virtual file with security attributes
+                    try
+                    {
+                        var secureFileName = $"screenshot_{DateTime.Now:yyyyMMdd_HHmmss}.png";
+                        var secureFileDescriptor = CreateSecureFileGroupDescriptor(secureFileName, _currentBitmap.Width, _currentBitmap.Height);
+                        dataObject.SetData("FileGroupDescriptor", secureFileDescriptor);
+                        System.Diagnostics.Debug.WriteLine("✅ Secure FileGroupDescriptor set");
+                    }
+                    catch (Exception ex)
+                    {
+                        System.Diagnostics.Debug.WriteLine($"⚠️ Secure FileGroupDescriptor failed: {ex.Message}");
+                    }
+                    
+                    // 4. Minimal file info (최소한의 파일 정보만 제공)
+                    var minimalInfo = $"{Path.GetFileName(tempFile)}|{_currentBitmap.Width}x{_currentBitmap.Height}";
+                    dataObject.SetData("FileInfo", minimalInfo);
+                    dataObject.SetData("ImageInfo", minimalInfo);
+                    System.Diagnostics.Debug.WriteLine("✅ Minimal file info set for security apps");
+                    
+                    // 5. Generic image data (형식 불명시)
+                    using (var genericStream = new MemoryStream())
+                    {
+                        _currentBitmap.Save(genericStream, System.Drawing.Imaging.ImageFormat.Png);
+                        genericStream.Position = 0;
+                        dataObject.SetData("Data", genericStream);
+                        dataObject.SetData("Image", genericStream);
+                        System.Diagnostics.Debug.WriteLine("✅ Generic image data set for modern apps");
+                    }
+                }
+                catch (Exception ex)
+                {
+                    System.Diagnostics.Debug.WriteLine($"⚠️ Security-conscious formats failed: {ex.Message}");
+                }
+                
                 System.Diagnostics.Debug.WriteLine("🎯 WinForms DataObject ready!");
                 
                 // 🔍 DEBUG: Verify formats
@@ -2128,7 +2339,7 @@ namespace ScreenshotDrag.Windows
                 }
                 
                 System.Diagnostics.Debug.WriteLine($"=== Drag Complete: {effects} ===");
-                
+
                 // Clean up temp file after delay
                 if (File.Exists(tempFile))
                 {
@@ -2346,16 +2557,16 @@ namespace ScreenshotDrag.Windows
                         }
                         
                         // Verify file was created and is valid
-                        if (File.Exists(fullPath))
-                        {
-                            var fileInfo = new FileInfo(fullPath);
+                    if (File.Exists(fullPath))
+                    {
+                        var fileInfo = new FileInfo(fullPath);
                             if (fileInfo.Length > 100) // At least 100 bytes
                             {
                                 System.Diagnostics.Debug.WriteLine($"✅ File created in {name}: {fileInfo.Length} bytes");
-                                return fullPath;
-                            }
-                            else
-                            {
+                        return fullPath;
+                    }
+                    else
+                    {
                                 System.Diagnostics.Debug.WriteLine($"⚠️ File too small in {name}: {fileInfo.Length} bytes");
                                 File.Delete(fullPath);
                             }
