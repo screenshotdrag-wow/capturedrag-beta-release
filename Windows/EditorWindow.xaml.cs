@@ -11,6 +11,7 @@ using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Shapes;
+using ScreenshotDrag.Utils;
 using Brushes = System.Windows.Media.Brushes;
 using Color = System.Windows.Media.Color;
 using Pen = System.Windows.Media.Pen;
@@ -20,29 +21,20 @@ namespace ScreenshotDrag.Windows
 {
     public partial class EditorWindow : Window
     {
-        // 편집할 이미지
         private System.Drawing.Bitmap _originalBitmap;
         private System.Drawing.Bitmap _workingBitmap;
         
-        // 이미지 변경 이벤트
         public event Action<System.Drawing.Bitmap>? ImageChanged;
         
-        // 현재 선택된 도구
         private string _currentTool = "";
-        
-        // 그리기 상태
         private bool _isDrawing = false;
         private Point _startPoint;
         private Point _endPoint;
-        
-        // 현재 그리기 요소
         private UIElement? _currentShape = null;
         
-        // 편집 이력 (Undo/Redo)
         private Stack<List<UIElement>> _undoStack = new Stack<List<UIElement>>();
         private Stack<List<UIElement>> _redoStack = new Stack<List<UIElement>>();
         
-        // 현재 설정
         private System.Windows.Media.Brush _currentBrush = new SolidColorBrush(Colors.Red);
         private double _strokeWidth = 3;
         private double _opacity = 1.0;
@@ -53,10 +45,8 @@ namespace ScreenshotDrag.Windows
         private bool _isItalic = false;
         private int _effectIntensity = 15;
         
-        // 텍스트 입력 상태
         private TextBox? _activeTextBox = null;
         
-        // 줌 기능
         private double _zoomLevel = 1.0;
         private const double MIN_ZOOM = 0.1;
         private const double MAX_ZOOM = 5.0;
@@ -71,8 +61,6 @@ namespace ScreenshotDrag.Windows
             
             LoadImage();
             SetupEventHandlers();
-            
-            // 초기 상태
         }
         
         public void LoadNewImage(System.Drawing.Bitmap bitmap)
@@ -85,12 +73,10 @@ namespace ScreenshotDrag.Windows
             
             LoadImage();
             
-            // 캔버스 초기화
             EditorCanvas.Children.Clear();
             _undoStack.Clear();
             _redoStack.Clear();
             
-            // 도구 선택 해제
             UnhighlightAllTools();
             _currentTool = "";
             CurrentToolText.Text = "Selected tool: None";
@@ -100,38 +86,29 @@ namespace ScreenshotDrag.Windows
         
         private void LoadImage()
         {
-            // Calculate available canvas size based on current window size
-            // Get actual available space (window size - toolbars and padding)
             double maxCanvasWidth = this.ActualWidth > 0 ? this.ActualWidth - 40 : 760;
             double maxCanvasHeight = this.ActualHeight > 0 ? this.ActualHeight - 120 : 580;
             
-            // Calculate scale to fit image within canvas
             double scaleX = maxCanvasWidth / _workingBitmap.Width;
             double scaleY = maxCanvasHeight / _workingBitmap.Height;
             double scale = Math.Min(scaleX, scaleY);
             
-            // Only scale down if image is larger than canvas
             if (scale < 1.0)
             {
                 int newWidth = (int)(_workingBitmap.Width * scale);
                 int newHeight = (int)(_workingBitmap.Height * scale);
                 
-                // Resize the working bitmap to fit canvas
                 var resizedBitmap = new System.Drawing.Bitmap(newWidth, newHeight);
                 using (var graphics = System.Drawing.Graphics.FromImage(resizedBitmap))
                 {
-                    graphics.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.HighQualityBicubic;
+                    BitmapHelper.SetHighQualityGraphics(graphics);
                     graphics.DrawImage(_workingBitmap, 0, 0, newWidth, newHeight);
                 }
                 
-                // Replace working bitmap with resized version
                 _workingBitmap.Dispose();
                 _workingBitmap = resizedBitmap;
-                
-                System.Diagnostics.Debug.WriteLine($"📏 Image resized to fit canvas: {newWidth}x{newHeight} (scale: {scale:F2})");
             }
             
-            // Bitmap을 BitmapImage로 변환
             using (var memory = new MemoryStream())
             {
                 _workingBitmap.Save(memory, ImageFormat.Png);
@@ -147,7 +124,6 @@ namespace ScreenshotDrag.Windows
                 ImageDisplay.Source = bitmapImage;
             }
             
-            // 캔버스와 이미지 크기 설정
             EditorCanvas.Width = _workingBitmap.Width;
             EditorCanvas.Height = _workingBitmap.Height;
             CanvasContainer.Width = _workingBitmap.Width;
@@ -158,54 +134,34 @@ namespace ScreenshotDrag.Windows
         
         private void SetupEventHandlers()
         {
-            // 키보드 단축키
             this.KeyDown += EditorWindow_KeyDown;
-            
-            // 마우스 휠 줌 기능 (Ctrl + Wheel)
             EditorCanvas.MouseWheel += EditorCanvas_MouseWheel;
-            
-            // 창 크기 변경 이벤트
             this.SizeChanged += EditorWindow_SizeChanged;
         }
         
         private void EditorWindow_SizeChanged(object sender, SizeChangedEventArgs e)
         {
-            // 창 크기가 변경되면 이미지를 새 크기에 맞춰서 다시 로드
             if (_originalBitmap != null && e.PreviousSize.Width > 0 && e.PreviousSize.Height > 0)
             {
-                // Reset zoom level when resizing
                 _zoomLevel = 1.0;
-                
-                // Reload working bitmap from original
                 _workingBitmap?.Dispose();
                 _workingBitmap = (System.Drawing.Bitmap)_originalBitmap.Clone();
-                
-                // Reload image with new window size
                 LoadImage();
-                
-                // Reapply zoom transform
                 ApplyZoom();
-                
-                System.Diagnostics.Debug.WriteLine($"🖼️ Window resized, image reloaded: {e.NewSize.Width}x{e.NewSize.Height}");
             }
         }
         
         private void EditorCanvas_MouseWheel(object sender, MouseWheelEventArgs e)
         {
-            // Ctrl 키가 눌려있을 때만 줌 적용
             if (Keyboard.Modifiers == ModifierKeys.Control)
             {
                 double delta = e.Delta > 0 ? ZOOM_STEP : -ZOOM_STEP;
-                double newZoom = _zoomLevel + delta;
-                
-                // 줌 레벨 제한
-                newZoom = Math.Max(MIN_ZOOM, Math.Min(MAX_ZOOM, newZoom));
+                double newZoom = Math.Max(MIN_ZOOM, Math.Min(MAX_ZOOM, _zoomLevel + delta));
                 
                 if (newZoom != _zoomLevel)
                 {
                     _zoomLevel = newZoom;
                     ApplyZoom();
-                    System.Diagnostics.Debug.WriteLine($"🔍 Zoom level: {_zoomLevel:F1}x");
                 }
                 
                 e.Handled = true;
@@ -214,11 +170,7 @@ namespace ScreenshotDrag.Windows
         
         private void ApplyZoom()
         {
-            // Apply scale transform to canvas container
-            var scaleTransform = new ScaleTransform(_zoomLevel, _zoomLevel);
-            CanvasContainer.LayoutTransform = scaleTransform;
-            
-            // Update status
+            CanvasContainer.LayoutTransform = new ScaleTransform(_zoomLevel, _zoomLevel);
             StatusText.Text = $"Zoom: {_zoomLevel:F1}x (Ctrl+Wheel to adjust)";
         }
         
@@ -237,22 +189,17 @@ namespace ScreenshotDrag.Windows
         {
             if (sender is Button button)
             {
-                // 텍스트 편집 완료
                 FinishTextEditing();
-                
-                // 이전 도구 버튼 선택 해제
                 UnhighlightAllTools();
                 
-                // 새 도구 선택
                 _currentTool = button.Tag?.ToString() ?? "";
-                button.Background = new SolidColorBrush(Color.FromRgb(227, 242, 253)); // #E3F2FD
-                button.BorderBrush = new SolidColorBrush(Color.FromRgb(59, 130, 246)); // #3B82F6
+                button.Background = new SolidColorBrush(Color.FromRgb(227, 242, 253));
+                button.BorderBrush = new SolidColorBrush(Color.FromRgb(59, 130, 246));
                 button.BorderThickness = new Thickness(3);
                 
                 CurrentToolText.Text = $"Selected tool: {GetToolName(_currentTool)}";
                 StatusText.Text = $"Use {GetToolName(_currentTool)} tool to draw";
                 
-                // 속성 패널 업데이트
                 UpdatePropertiesPanel();
             }
         }
@@ -265,14 +212,13 @@ namespace ScreenshotDrag.Windows
             foreach (var tool in tools)
             {
                 tool.Background = Brushes.White;
-                tool.BorderBrush = new SolidColorBrush(Color.FromRgb(224, 224, 224)); // #E0E0E0
+                tool.BorderBrush = new SolidColorBrush(Color.FromRgb(224, 224, 224));
                 tool.BorderThickness = new Thickness(2);
             }
         }
         
         private void UpdatePropertiesPanel()
         {
-            // 모든 패널 숨김
             StrokeWidthPanel.Visibility = Visibility.Collapsed;
             OpacityPanel.Visibility = Visibility.Collapsed;
             ArrowStylePanel.Visibility = Visibility.Collapsed;
@@ -327,7 +273,6 @@ namespace ScreenshotDrag.Windows
             if (string.IsNullOrEmpty(_currentTool))
                 return;
             
-            // 텍스트 도구인 경우
             if (_currentTool == "Text")
             {
                 FinishTextEditing();
@@ -338,11 +283,8 @@ namespace ScreenshotDrag.Windows
             _isDrawing = true;
             _startPoint = e.GetPosition(EditorCanvas);
             _endPoint = _startPoint;
-            
-            // 마우스 캡처 - 캔버스 밖으로 나가도 이벤트 받기
             EditorCanvas.CaptureMouse();
-            
-            SaveState(); // Undo를 위한 상태 저장
+            SaveState();
         }
         
         private void EditorCanvas_MouseMove(object sender, MouseEventArgs e)
@@ -352,13 +294,11 @@ namespace ScreenshotDrag.Windows
             
             _endPoint = e.GetPosition(EditorCanvas);
             
-            // 현재 그리기 요소 제거
             if (_currentShape != null)
             {
                 EditorCanvas.Children.Remove(_currentShape);
             }
             
-            // 새 요소 그리기
             _currentShape = CreateShape();
             if (_currentShape != null)
             {
@@ -373,11 +313,8 @@ namespace ScreenshotDrag.Windows
             
             _isDrawing = false;
             _endPoint = e.GetPosition(EditorCanvas);
-            
-            // 마우스 캡처 해제
             EditorCanvas.ReleaseMouseCapture();
             
-            // 최종 요소 생성
             if (_currentShape != null)
             {
                 EditorCanvas.Children.Remove(_currentShape);
@@ -388,14 +325,12 @@ namespace ScreenshotDrag.Windows
             {
                 EditorCanvas.Children.Add(finalShape);
                 
-                // 모자이크/블러 효과는 즉시 이미지에 적용
                 if (_currentTool == "Mosaic" || _currentTool == "Blur")
                 {
                     ApplyEffectToImage();
                     EditorCanvas.Children.Remove(finalShape);
                 }
                 
-                // 변경 사항을 메인창에 알림
                 NotifyImageChanged();
             }
             
@@ -534,13 +469,9 @@ namespace ScreenshotDrag.Windows
                 Height = height,
                 Stroke = _currentBrush,
                 StrokeThickness = _strokeWidth,
-                Opacity = _opacity
+                Opacity = _opacity,
+                Fill = _isFilled ? _currentBrush : null
             };
-            
-            if (_isFilled)
-            {
-                ellipse.Fill = _currentBrush;
-            }
             
             Canvas.SetLeft(ellipse, x);
             Canvas.SetTop(ellipse, y);
@@ -553,14 +484,12 @@ namespace ScreenshotDrag.Windows
             var path = new System.Windows.Shapes.Path
             {
                 Stroke = _currentBrush,
-                StrokeThickness = _strokeWidth * 3, // 하이라이터는 더 두껍게
-                Opacity = _opacity * 0.5, // 반투명
+                StrokeThickness = _strokeWidth * 3,
+                Opacity = _opacity * 0.5,
                 StrokeStartLineCap = PenLineCap.Round,
-                StrokeEndLineCap = PenLineCap.Round
+                StrokeEndLineCap = PenLineCap.Round,
+                Data = new LineGeometry(_startPoint, _endPoint)
             };
-            
-            var geometry = new LineGeometry(_startPoint, _endPoint);
-            path.Data = geometry;
             
             return path;
         }
@@ -593,7 +522,6 @@ namespace ScreenshotDrag.Windows
             if (width <= 0 || height <= 0)
                 return;
             
-            // 경계 체크
             x = Math.Max(0, Math.Min(x, _workingBitmap.Width - 1));
             y = Math.Max(0, Math.Min(y, _workingBitmap.Height - 1));
             width = Math.Min(width, _workingBitmap.Width - x);
@@ -608,7 +536,7 @@ namespace ScreenshotDrag.Windows
                 ApplyBlur(x, y, width, height);
             }
             
-            LoadImage(); // 이미지 다시 로드
+            LoadImage();
         }
         
         private void ApplyMosaic(int x, int y, int width, int height)
@@ -622,7 +550,6 @@ namespace ScreenshotDrag.Windows
                     int blockWidth = Math.Min(blockSize, x + width - j);
                     int blockHeight = Math.Min(blockSize, y + height - i);
                     
-                    // 블록의 평균 색상 계산
                     int r = 0, g = 0, b = 0, count = 0;
                     
                     for (int by = 0; by < blockHeight; by++)
@@ -644,7 +571,6 @@ namespace ScreenshotDrag.Windows
                     {
                         var avgColor = System.Drawing.Color.FromArgb(r / count, g / count, b / count);
                         
-                        // 블록을 평균 색상으로 채우기
                         for (int by = 0; by < blockHeight; by++)
                         {
                             for (int bx = 0; bx < blockWidth; bx++)
@@ -718,7 +644,6 @@ namespace ScreenshotDrag.Windows
                 Padding = new Thickness(5)
             };
             
-            // 색상 설정
             if (_currentBrush is SolidColorBrush solidBrush)
             {
                 _activeTextBox.Foreground = solidBrush;
@@ -730,7 +655,6 @@ namespace ScreenshotDrag.Windows
             EditorCanvas.Children.Add(_activeTextBox);
             _activeTextBox.Focus();
             
-            // Enter 키로 완료
             _activeTextBox.KeyDown += (s, e) =>
             {
                 if (e.Key == Key.Enter && Keyboard.Modifiers == ModifierKeys.Control)
@@ -747,7 +671,6 @@ namespace ScreenshotDrag.Windows
             
             if (!string.IsNullOrWhiteSpace(_activeTextBox.Text))
             {
-                // TextBox를 TextBlock으로 변환
                 var textBlock = new TextBlock
                 {
                     Text = _activeTextBox.Text,
@@ -761,7 +684,7 @@ namespace ScreenshotDrag.Windows
                 Canvas.SetLeft(textBlock, Canvas.GetLeft(_activeTextBox));
                 Canvas.SetTop(textBlock, Canvas.GetTop(_activeTextBox));
                 
-                SaveState(); // Undo를 위한 상태 저장
+                SaveState();
                 EditorCanvas.Children.Add(textBlock);
             }
             
@@ -827,7 +750,6 @@ namespace ScreenshotDrag.Windows
         
         private void SaveState()
         {
-            // 현재 캔버스 상태를 저장
             var currentState = new List<UIElement>();
             foreach (UIElement element in EditorCanvas.Children)
             {
@@ -841,7 +763,6 @@ namespace ScreenshotDrag.Windows
         
         private System.Drawing.Bitmap RenderCanvasToBitmap()
         {
-            // WPF 캔버스를 렌더링
             var renderBitmap = new RenderTargetBitmap(
                 (int)EditorCanvas.Width,
                 (int)EditorCanvas.Height,
@@ -850,7 +771,6 @@ namespace ScreenshotDrag.Windows
             
             renderBitmap.Render(EditorCanvas);
             
-            // RenderTargetBitmap을 System.Drawing.Bitmap으로 변환
             var encoder = new PngBitmapEncoder();
             encoder.Frames.Add(BitmapFrame.Create(renderBitmap));
             
@@ -861,7 +781,6 @@ namespace ScreenshotDrag.Windows
                 
                 var overlayBitmap = new System.Drawing.Bitmap(memoryStream);
                 
-                // 원본 이미지와 오버레이 합성
                 using (var graphics = Graphics.FromImage(_workingBitmap))
                 {
                     graphics.DrawImage(overlayBitmap, 0, 0);
@@ -875,21 +794,14 @@ namespace ScreenshotDrag.Windows
         {
             try
             {
-                // 현재 편집 상태를 비트맵으로 렌더링
                 var updatedBitmap = GetCurrentBitmap();
-                
-                // 이벤트 발생
                 ImageChanged?.Invoke(updatedBitmap);
             }
-            catch (Exception ex)
-            {
-                System.Diagnostics.Debug.WriteLine($"NotifyImageChanged error: {ex.Message}");
-            }
+            catch { }
         }
         
         private System.Drawing.Bitmap GetCurrentBitmap()
         {
-            // 원본 이미지 복사
             var result = (System.Drawing.Bitmap)_originalBitmap.Clone();
             
             if (EditorCanvas.Children.Count == 0)
@@ -897,7 +809,6 @@ namespace ScreenshotDrag.Windows
                 return result;
             }
             
-            // 캔버스를 렌더링
             var renderBitmap = new RenderTargetBitmap(
                 (int)EditorCanvas.Width,
                 (int)EditorCanvas.Height,
@@ -906,7 +817,6 @@ namespace ScreenshotDrag.Windows
             
             renderBitmap.Render(EditorCanvas);
             
-            // RenderTargetBitmap을 System.Drawing.Bitmap으로 변환
             var encoder = new PngBitmapEncoder();
             encoder.Frames.Add(BitmapFrame.Create(renderBitmap));
             
@@ -917,7 +827,6 @@ namespace ScreenshotDrag.Windows
                 
                 var overlayBitmap = new System.Drawing.Bitmap(memoryStream);
                 
-                // 원본 이미지와 오버레이 합성
                 using (var graphics = Graphics.FromImage(result))
                 {
                     graphics.DrawImage(overlayBitmap, 0, 0);

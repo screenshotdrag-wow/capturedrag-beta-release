@@ -9,19 +9,20 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media.Imaging;
 using System.Windows.Shell;
+using ScreenshotDrag.Utils;
 
 namespace ScreenshotDrag.Windows
 {
     public partial class MainWindow : Window
     {
-        // Windows API for hotkey messages
-
-        private const int WM_HOTKEY = 0x0312;
-
         public event Action? HotKeyPressed;
 
         // Continuous capture mode
         private bool _isContinuousCaptureMode = false;
+        
+        // Saved capture position for consistent window placement
+        private static double _savedMainWindowLeft = double.NaN;
+        private static double _savedMainWindowTop = double.NaN;
         
         // Capture toolbar window
         private CaptureToolbarWindow? _captureToolbar = null;
@@ -46,7 +47,7 @@ namespace ScreenshotDrag.Windows
         // Range selection
         private bool _isRangeSelecting = false;
         private System.Windows.Point _rangeSelectionStart;
-        private System.Windows.Shapes.Rectangle _selectionRectangle;
+        private System.Windows.Shapes.Rectangle? _selectionRectangle;
         
         // Prevent duplicate image display
         private bool _isDisplayingImage = false;
@@ -56,12 +57,39 @@ namespace ScreenshotDrag.Windows
         
 
 
+        // 디버그 로그 파일 경로
+        private string _debugLogPath = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.Desktop), 
+            "screenshotdrag_detailed_debug.log"
+        );
+        
+        private void WriteDebugLog(string message)
+        {
+            try
+            {
+                string logMessage = $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss.fff}] {message}";
+                System.Diagnostics.Debug.WriteLine(logMessage);
+                File.AppendAllText(_debugLogPath, logMessage + Environment.NewLine);
+            }
+            catch { }
+        }
+        
+        private void LogMemoryUsage(string context)
+        {
+            try
+            {
+                var process = System.Diagnostics.Process.GetCurrentProcess();
+                var memoryMB = process.WorkingSet64 / 1024 / 1024;
+                var logMessage = $"🧠 Memory Usage [{context}]: {memoryMB} MB";
+                System.Diagnostics.Debug.WriteLine(logMessage);
+                File.AppendAllText(_debugLogPath, logMessage + Environment.NewLine);
+            }
+            catch { }
+        }
+
         public MainWindow()
         {
             InitializeComponent();
-            
-            // 화면 크기에 맞게 창 위치 계산 (두 창을 중앙에 배치)
-            CalculateAndSetWindowPositions();
             
             // Ensure window shows in taskbar
             this.ShowInTaskbar = true;
@@ -70,7 +98,6 @@ namespace ScreenshotDrag.Windows
             this.Topmost = true;
             
             InitializeJumpList();
-            RegisterGlobalHotkey();
             
             // Add size changed event for responsive thumbnail sizing
             this.SizeChanged += MainWindow_SizeChanged;
@@ -82,27 +109,19 @@ namespace ScreenshotDrag.Windows
             this.StateChanged += MainWindow_StateChanged;
             
             // Add horizontal scroll wheel support for captures panel
-            CapturesScrollViewer.PreviewMouseWheel += CapturesScrollViewer_PreviewMouseWheel;
+            // CapturesScrollViewer.PreviewMouseWheel += CapturesScrollViewer_PreviewMouseWheel;
             
             // Improve scrollbar dragging behavior
-            CapturesScrollViewer.CanContentScroll = false;
-            CapturesScrollViewer.PanningMode = System.Windows.Controls.PanningMode.HorizontalOnly;
-            CapturesScrollViewer.IsManipulationEnabled = true;
+            // CapturesScrollViewer.CanContentScroll = false;
+            // CapturesScrollViewer.PanningMode = System.Windows.Controls.PanningMode.HorizontalOnly;
+            // CapturesScrollViewer.IsManipulationEnabled = true;
             
             // Add drag and drop support for the drag area
-            CapturesScrollViewer.DragEnter += CapturesScrollViewer_DragEnter;
-            CapturesScrollViewer.DragOver += CapturesScrollViewer_DragOver;
-            CapturesScrollViewer.Drop += CapturesScrollViewer_Drop;
+            // CapturesScrollViewer.DragEnter += CapturesScrollViewer_DragEnter;
+            // CapturesScrollViewer.DragOver += CapturesScrollViewer_DragOver;
+            // CapturesScrollViewer.Drop += CapturesScrollViewer_Drop;
             
-            // Add scrollbar button click support
-            CapturesScrollViewer.Loaded += (s, e) => {
-                // Find scrollbar and add click handlers
-                var scrollBar = FindScrollBar(CapturesScrollViewer);
-                if (scrollBar != null)
-                {
-                    scrollBar.PreviewMouseLeftButtonDown += ScrollBar_PreviewMouseLeftButtonDown;
-                }
-            };
+            // ScrollViewer 제거됨 - Border 직접 사용
             
             // Add keyboard event handlers for thumbnail navigation
             this.KeyDown += MainWindow_KeyDown;
@@ -112,14 +131,14 @@ namespace ScreenshotDrag.Windows
             EditModeCheckBox.Checked += EditModeCheckBox_Changed;
             EditModeCheckBox.Unchecked += EditModeCheckBox_Changed;
             
-            // Add mouse events to ScrollViewer for range selection (using Preview events for higher priority)
-            CapturesScrollViewer.PreviewMouseLeftButtonDown += CapturedImagesPanel_MouseLeftButtonDown;
-            CapturesScrollViewer.PreviewMouseMove += CapturedImagesPanel_MouseMove;
-            CapturesScrollViewer.PreviewMouseLeftButtonUp += CapturedImagesPanel_MouseLeftButtonUp;
-            CapturesScrollViewer.MouseLeave += CapturedImagesPanel_MouseLeave;
+            // Add mouse events to Canvas for range selection
+            CapturedImagesPanel.MouseLeftButtonDown += CapturedImagesPanel_MouseLeftButtonDown;
+            CapturedImagesPanel.MouseMove += CapturedImagesPanel_MouseMove;
+            CapturedImagesPanel.MouseLeftButtonUp += CapturedImagesPanel_MouseLeftButtonUp;
+            CapturedImagesPanel.MouseLeave += CapturedImagesPanel_MouseLeave;
             
-            // Update Canvas size when ScrollViewer size changes
-            CapturesScrollViewer.SizeChanged += (s, e) => {
+            // Update Canvas size when Canvas size changes
+            CapturedImagesPanel.SizeChanged += (s, e) => {
                 UpdateThumbnailPositions();
             };
             
@@ -135,9 +154,19 @@ namespace ScreenshotDrag.Windows
                 });
             };
             
+            // Set window position before showing to prevent jump
+            this.SourceInitialized += (s, e) =>
+            {
+                // Set position as early as possible
+                CalculateAndSetWindowPositions();
+            };
+            
             // Pre-warm JIT for SelectionOverlayWindow to avoid first-capture lag
             this.Loaded += (s, e) =>
             {
+                // Register hotkeys after window is fully loaded
+                RegisterGlobalHotkey();
+                
                 System.Threading.Tasks.Task.Run(() =>
                 {
                     // Force JIT compilation in background
@@ -193,7 +222,7 @@ namespace ScreenshotDrag.Windows
         {
             var spacing = 8.0;
             var padding = 25.0;
-            var availableWidth = Math.Max(600, CapturesScrollViewer.ActualWidth - 50);
+            var availableWidth = Math.Max(600, CapturedImagesPanel.ActualWidth - 50);
             
             // 창 상태에 따라 열 수 결정
             double itemsPerRow;
@@ -228,10 +257,10 @@ namespace ScreenshotDrag.Windows
         {
             var sizeInfo = CalculateThumbnailSize();
             
-            // Batch update for performance
-            foreach (System.Windows.Controls.Border border in CapturedImagesPanel.Children)
+            // Batch update for performance - skip Rectangle (DragSelectionRectangle)
+            foreach (var child in CapturedImagesPanel.Children)
             {
-                if (border.Child is System.Windows.Controls.Grid grid)
+                if (child is System.Windows.Controls.Border border && border.Child is System.Windows.Controls.Grid grid)
                 {
                     // Update grid size
                     grid.Width = sizeInfo.ThumbnailWidth;
@@ -251,52 +280,141 @@ namespace ScreenshotDrag.Windows
             UpdateThumbnailPositions();
         }
 
-        private const int HOTKEY_ID = 9000;
-        private const uint MOD_CONTROL = 0x0002;
-        private const uint MOD_SHIFT = 0x0004;
-        private const uint VK_S = 0x53;
-
         [DllImport("user32.dll")]
         private static extern bool RegisterHotKey(IntPtr hWnd, int id, uint fsModifiers, uint vk);
 
         [DllImport("user32.dll")]
         private static extern bool UnregisterHotKey(IntPtr hWnd, int id);
-
-        [DllImport("gdi32.dll")]
-        private static extern bool DeleteObject(IntPtr hObject);
+        
+        [DllImport("user32.dll")]
+        private static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
+        
+        [DllImport("user32.dll")]
+        private static extern bool SetForegroundWindow(IntPtr hWnd);
+        
+        [DllImport("user32.dll")]
+        private static extern IntPtr GetForegroundWindow();
+        
+        [DllImport("user32.dll")]
+        private static extern uint GetWindowThreadProcessId(IntPtr hWnd, IntPtr ProcessId);
+        
+        [DllImport("user32.dll")]
+        private static extern bool AttachThreadInput(uint idAttach, uint idAttachTo, bool fAttach);
+        
+        [DllImport("kernel32.dll")]
+        private static extern uint GetCurrentThreadId();
+        
+        [DllImport("dwmapi.dll")]
+        private static extern int DwmFlush();
+        
+        [DllImport("user32.dll")]
+        private static extern IntPtr GetDesktopWindow();
+        
+        [DllImport("user32.dll")]
+        private static extern bool InvalidateRect(IntPtr hWnd, IntPtr lpRect, bool bErase);
+        
+        [DllImport("user32.dll")]
+        private static extern bool UpdateWindow(IntPtr hWnd);
+        
+        private const int SW_HIDE = 0;
+        private const int SW_SHOW = 5;
+        
+        // Force window to foreground (bypassing Windows restrictions)
+        private void ForceWindowToForeground(IntPtr hWnd)
+        {
+            try
+            {
+                // Get current foreground window thread
+                IntPtr foregroundWindow = GetForegroundWindow();
+                uint foregroundThreadId = GetWindowThreadProcessId(foregroundWindow, IntPtr.Zero);
+                uint currentThreadId = GetCurrentThreadId();
+                
+                // Attach input threads to allow SetForegroundWindow to work
+                if (foregroundThreadId != currentThreadId)
+                {
+                    AttachThreadInput(foregroundThreadId, currentThreadId, true);
+                    SetForegroundWindow(hWnd);
+                    AttachThreadInput(foregroundThreadId, currentThreadId, false);
+                }
+                else
+                {
+                    SetForegroundWindow(hWnd);
+                }
+                
+                System.Diagnostics.Debug.WriteLine("✅ Window forced to foreground");
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"❌ Error forcing window to foreground: {ex.Message}");
+            }
+        }
 
         private void RegisterGlobalHotkey()
         {
-            // Register global hotkey after window is loaded
-            this.SourceInitialized += (s, e) =>
+            var windowHandle = new System.Windows.Interop.WindowInteropHelper(this).Handle;
+            
+            Console.WriteLine($"🔧 Registering hotkeys... Window Handle: {windowHandle}");
+            
+            // Add hook for WM_HOTKEY messages
+            var source = System.Windows.Interop.HwndSource.FromHwnd(windowHandle);
+            if (source != null)
             {
-                var windowHandle = new System.Windows.Interop.WindowInteropHelper(this).Handle;
-                
-                // Add hook for WM_HOTKEY messages
-                var source = System.Windows.Interop.HwndSource.FromHwnd(windowHandle);
-                source?.AddHook(WndProc);
-                
-                // Register the hotkey
-                bool success = RegisterHotKey(windowHandle, HOTKEY_ID, MOD_CONTROL | MOD_SHIFT, VK_S);
-                System.Diagnostics.Debug.WriteLine($"Hotkey registration: {(success ? "Success" : "Failed")}");
-            };
+                source.AddHook(WndProc);
+                Console.WriteLine("✅ WndProc hook added successfully");
+            }
+            else
+            {
+                Console.WriteLine("❌ Failed to get HwndSource!");
+                return;
+            }
+            
+            // Register single capture hotkey (Alt+S)
+            bool singleSuccess = RegisterHotKey(windowHandle, Constants.HOTKEY_ID_SINGLE_CAPTURE, Constants.MOD_ALT, Constants.VK_S);
+            Console.WriteLine($"⌨️ Single Capture Hotkey (Alt+S): {(singleSuccess ? "✅ Success" : "❌ Failed")} [Error: {System.Runtime.InteropServices.Marshal.GetLastWin32Error()}]");
+            
+            // Register multi capture hotkey (Alt+D)
+            bool multiSuccess = RegisterHotKey(windowHandle, Constants.HOTKEY_ID_MULTI_CAPTURE, Constants.MOD_ALT, Constants.VK_D);
+            Console.WriteLine($"⌨️ Multi Capture Hotkey (Alt+D): {(multiSuccess ? "✅ Success" : "❌ Failed")} [Error: {System.Runtime.InteropServices.Marshal.GetLastWin32Error()}]");
         }
 
         private IntPtr WndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
         {
-            if (msg == WM_HOTKEY && wParam.ToInt32() == HOTKEY_ID)
+            // Debug: Log all messages to see if WM_HOTKEY is being received
+            if (msg == Constants.WM_HOTKEY)
             {
-                System.Diagnostics.Debug.WriteLine("Hotkey pressed: Ctrl+Shift+S");
-                OnHotKeyPressed();
-                handled = true;
+                int hotkeyId = wParam.ToInt32();
+                Console.WriteLine($"🔔 WM_HOTKEY received! HotkeyId={hotkeyId}, Expected Single={Constants.HOTKEY_ID_SINGLE_CAPTURE}, Multi={Constants.HOTKEY_ID_MULTI_CAPTURE}");
+                
+                if (hotkeyId == Constants.HOTKEY_ID_SINGLE_CAPTURE)
+                {
+                    Console.WriteLine("⌨️ Hotkey pressed: Alt+S (Single Capture)");
+                    OnSingleCaptureHotKeyPressed();
+                    handled = true;
+                }
+                else if (hotkeyId == Constants.HOTKEY_ID_MULTI_CAPTURE)
+                {
+                    Console.WriteLine("⌨️ Hotkey pressed: Alt+D (Multi Capture)");
+                    OnMultiCaptureHotKeyPressed();
+                    handled = true;
+                }
+                else
+                {
+                    Console.WriteLine($"⚠️ Unknown hotkey ID: {hotkeyId}");
+                }
             }
             return IntPtr.Zero;
         }
 
-        private void OnHotKeyPressed()
+        private void OnSingleCaptureHotKeyPressed()
         {
-            System.Diagnostics.Debug.WriteLine("Starting capture from hotkey");
-            StartCapture();
+            Console.WriteLine("🚀 Starting single capture from hotkey");
+            Dispatcher.Invoke(() => StartCapture());
+        }
+
+        private void OnMultiCaptureHotKeyPressed()
+        {
+            Console.WriteLine("🚀 Starting multi capture from hotkey");
+            Dispatcher.Invoke(() => StartContinuousCapture());
         }
 
         private void InitializeJumpList()
@@ -346,52 +464,105 @@ namespace ScreenshotDrag.Windows
         {
             // Single capture mode
             _isContinuousCaptureMode = false;
+            System.Diagnostics.Debug.WriteLine("📷📷📷 SINGLE CAPTURE MODE ENABLED");
             
-            // Hide editor window and minimize main window immediately
+            // Hide editor window immediately
             if (_editorWindow != null)
             {
                 _editorWindow.Hide();
                 System.Diagnostics.Debug.WriteLine("🎨 Editor window hidden immediately for capture");
             }
-            this.WindowState = WindowState.Minimized;
             
-            // Show toolbar
+            // Minimize to avoid any visual artifacts (don't move off screen)
+            this.WindowState = WindowState.Minimized;
+            this.ShowInTaskbar = false;
+            
+            // Then hide completely
+            this.Hide();
+            
+            // Force hide using Windows API for instant effect
+            var hwnd = new System.Windows.Interop.WindowInteropHelper(this).Handle;
+            if (hwnd != IntPtr.Zero)
+            {
+                ShowWindow(hwnd, SW_HIDE);
+            }
+            
+            // Force DWM to flush and update the screen immediately - multiple times for stability
+            try
+            {
+                System.Threading.Thread.Sleep(50); // Small delay to ensure minimize completed
+                
+                // Single optimized flush - no sleep to avoid flicker
+                DwmFlush();
+            }
+            catch { }
+            
+            System.Diagnostics.Debug.WriteLine("🪟 Main window hidden (minimize + hide + Windows API + multiple DWM Flush + Desktop redraw)");
+            
+            // Show toolbar (forced to render synchronously inside ShowCaptureToolbar)
             ShowCaptureToolbar();
             
-            // Start capture with minimal delay
-            System.Threading.Tasks.Task.Delay(50).ContinueWith(_ =>
-            {
-                Dispatcher.Invoke(() =>
-                {
-                    StartCapture();
-                });
-            });
+            // Start capture immediately - toolbar is now fully rendered
+            StartCapture();
         }
 
         private void ContinuousCaptureButton_Click(object sender, RoutedEventArgs e)
         {
             // Switch to continuous capture mode
             _isContinuousCaptureMode = true;
+            WriteDebugLog("🔄🔄🔄 CONTINUOUS CAPTURE MODE ENABLED");
             
-            // Hide editor window and minimize main window immediately
+            // 편집 모드 체크박스를 임시로 비활성화 (연속 캡처 중에는 편집창 절대 안 열림)
+            bool wasEditModeEnabled = EditModeCheckBox.IsChecked == true;
+            if (wasEditModeEnabled)
+            {
+                EditModeCheckBox.IsChecked = false;
+                WriteDebugLog("🎨 Edit mode temporarily disabled for continuous capture");
+            }
+            
+            // Close editor window completely (not just hide)
             if (_editorWindow != null)
             {
-                _editorWindow.Hide();
-                System.Diagnostics.Debug.WriteLine("🎨 Editor window hidden immediately for continuous capture");
+                try
+                {
+                    _editorWindow.Close();
+                    _editorWindow = null;
+                    WriteDebugLog("🎨 Editor window CLOSED completely for continuous capture");
+                }
+                catch { }
             }
-            this.WindowState = WindowState.Minimized;
             
-            // Show toolbar
+            // Minimize to avoid any visual artifacts (don't move off screen)
+            this.WindowState = WindowState.Minimized;
+            this.ShowInTaskbar = false;
+            
+            // Then hide completely
+            this.Hide();
+            
+            // Force hide using Windows API for instant effect
+            var hwnd = new System.Windows.Interop.WindowInteropHelper(this).Handle;
+            if (hwnd != IntPtr.Zero)
+            {
+                ShowWindow(hwnd, SW_HIDE);
+            }
+            
+            // Force DWM to flush and update the screen immediately - multiple times for stability
+            try
+            {
+                System.Threading.Thread.Sleep(50); // Small delay to ensure minimize completed
+                
+                // Single optimized flush - no sleep to avoid flicker
+                DwmFlush();
+            }
+            catch { }
+            
+            System.Diagnostics.Debug.WriteLine("🪟 Main window hidden (minimize + hide + Windows API + multiple DWM Flush + Desktop redraw)");
+            
+            // Show toolbar (forced to render synchronously inside ShowCaptureToolbar)
             ShowCaptureToolbar();
             
-            // Start capture with minimal delay
-            System.Threading.Tasks.Task.Delay(50).ContinueWith(_ =>
-            {
-                Dispatcher.Invoke(() =>
-                {
-                    StartContinuousCapture();
-                });
-            });
+            // Start continuous capture immediately - toolbar is now fully rendered
+            StartContinuousCapture();
         }
 
         private void ShowCaptureToolbar()
@@ -408,6 +579,7 @@ namespace ScreenshotDrag.Windows
             _captureToolbar.UpdateStatus(_isContinuousCaptureMode);
             
             // Ensure toolbar is visible and on top of ALL windows
+            _captureToolbar.Opacity = 1; // Restore opacity
             _captureToolbar.Visibility = Visibility.Visible;
             _captureToolbar.Topmost = true;
             _captureToolbar.Show();
@@ -427,45 +599,194 @@ namespace ScreenshotDrag.Windows
             // Force toolbar to be above overlay using Windows API
             SetWindowPos(hwnd, new IntPtr(-1), 0, 0, 0, 0, 0x0002 | 0x0001 | 0x0040); // HWND_TOPMOST, SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW
             
-            // Minimize main window immediately
-            this.WindowState = WindowState.Minimized;
+            // Ensure main window is hidden and off taskbar (should already be hidden from button click)
+            if (this.IsVisible)
+            {
+                this.ShowInTaskbar = false;
+                this.Hide();
+                
+                // Force hide using Windows API
+                var mainHwnd = new System.Windows.Interop.WindowInteropHelper(this).Handle;
+                if (mainHwnd != IntPtr.Zero)
+                {
+                    ShowWindow(mainHwnd, SW_HIDE);
+                }
+                
+                // Force DWM flush
+                try { DwmFlush(); } catch { }
+                
+                System.Diagnostics.Debug.WriteLine("🪟 Main window hidden in ShowCaptureToolbar (backup + Windows API + DWM Flush)");
+            }
             
-            System.Diagnostics.Debug.WriteLine($"🔧 Capture toolbar shown, main window minimized immediately");
+            // Double-check taskbar visibility even if window is already hidden
+            if (this.ShowInTaskbar)
+            {
+                this.ShowInTaskbar = false;
+                System.Diagnostics.Debug.WriteLine("🪟 Removed main window from taskbar in ShowCaptureToolbar (backup)");
+            }
+            
+            // CRITICAL: Force toolbar to render immediately using Dispatcher
+            _captureToolbar.Dispatcher.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.Render);
+            
+            // Minimal update - no extra flush to avoid flicker
+            
+            System.Diagnostics.Debug.WriteLine($"🔧 Capture toolbar shown and rendered");
             System.Diagnostics.Debug.WriteLine($"🔧 Toolbar Topmost: {_captureToolbar.Topmost}");
             System.Diagnostics.Debug.WriteLine($"🔧 Toolbar IsVisible: {_captureToolbar.IsVisible}");
         }
         
         [System.Runtime.InteropServices.DllImport("user32.dll")]
         private static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter, int X, int Y, int cx, int cy, uint uFlags);
+        
+        // SetWindowPos flags
+        private const uint SWP_NOSIZE = 0x0001;
+        private const uint SWP_NOMOVE = 0x0002;
+        private const uint SWP_NOZORDER = 0x0004;
+        private const uint SWP_SHOWWINDOW = 0x0040;
 
         public void HideCaptureToolbar()
         {
+            // Close and clean up toolbar immediately
             if (_captureToolbar != null)
             {
-                _captureToolbar.ClearImagePreviews(); // Clear previews when hiding toolbar
+                _captureToolbar.Opacity = 0;
+                _captureToolbar.Hide();
+                _captureToolbar.ClearImagePreviews();
+            }
+            
+            // Save mode state for position calculation
+            bool wasContinuousMode = _isContinuousCaptureMode;
+            
+            // 편집 모드를 다시 활성화 (연속 캡처 종료 후) - BEFORE position calculation
+            if (EditModeCheckBox.IsChecked == false)
+            {
+                EditModeCheckBox.IsChecked = true;
+                WriteDebugLog("🎨 Edit mode re-enabled after continuous capture");
+            }
+            
+            // Pre-calculate window position to avoid jump
+            // Editor will open if EditMode is enabled (always position for editor when edit mode is on)
+            bool willOpenEditor = EditModeCheckBox.IsChecked == true;
+            
+            // Position windows in center of screen
+            var screen = System.Windows.Forms.Screen.PrimaryScreen;
+            var workingArea = screen.WorkingArea;
+            
+            if (willOpenEditor)
+            {
+                // Calculate total width needed (main window + gap + editor window)
+                // Use consistent dimensions to ensure same position calculation
+                var mainWindowWidth = 480; // Use fixed width for consistency
+                var editorWindowWidth = 800; // Approximate editor window width
+                var gap = 10;
+                var totalWidth = mainWindowWidth + gap + editorWindowWidth;
+                
+                // Position windows slightly right of center and lower
+                this.Left = workingArea.Left + (workingArea.Width - totalWidth) / 2 + 100; // Move right
+                this.Top = workingArea.Top + (workingArea.Height - 680) / 2; // Move down more
+                
+                // Debug: Log capture position details
+                Console.WriteLine($"🔍 CAPTURE - Window dimensions: Width={this.Width}, Height={this.Height}");
+                Console.WriteLine($"🔍 CAPTURE - WorkingArea: {workingArea.Width}x{workingArea.Height}");
+                Console.WriteLine($"🔍 CAPTURE - Editor mode: totalWidth={totalWidth}, Left={this.Left}, Top={this.Top}");
+                
+                // Save this position for future app launches
+                _savedMainWindowLeft = this.Left;
+                _savedMainWindowTop = this.Top;
+                
+                Console.WriteLine($"📍 Window positioned CENTER for editor ({this.Left}, {this.Top}) - WasContinuous: {wasContinuousMode}");
+            }
+            else
+            {
+                // No editor - position slightly right and lower
+                this.Left = workingArea.Left + (workingArea.Width - this.Width) / 2 + 100; // Move right
+                this.Top = workingArea.Top + (workingArea.Height - this.Height) / 2; // Move down more
+                
+                // Debug: Log capture position details
+                Console.WriteLine($"🔍 CAPTURE - Window dimensions: Width={this.Width}, Height={this.Height}");
+                Console.WriteLine($"🔍 CAPTURE - WorkingArea: {workingArea.Width}x{workingArea.Height}");
+                Console.WriteLine($"🔍 CAPTURE - No editor: Left={this.Left}, Top={this.Top}");
+                
+                // Save this position for future app launches
+                _savedMainWindowLeft = this.Left;
+                _savedMainWindowTop = this.Top;
+                
+                Console.WriteLine($"📍 Window positioned CENTER ({this.Left}, {this.Top}) - WasContinuous: {wasContinuousMode}");
+            }
+            
+            // Restore window smoothly in optimal order
+            this.ShowInTaskbar = true;
+            this.Visibility = Visibility.Visible;
+            this.Show();
+            this.WindowState = WindowState.Normal;
+            
+            // Bring window to front with minimal API calls
+            var mainHwnd = new System.Windows.Interop.WindowInteropHelper(this).Handle;
+            if (mainHwnd != IntPtr.Zero)
+            {
+                SetWindowPos(mainHwnd, new IntPtr(-1), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW);
+            }
+            
+            // Activate window smoothly
+            this.Topmost = false;
+            this.Activate();
+            this.Focus();
+            
+            // Close toolbar completely
+            if (_captureToolbar != null)
+            {
                 _captureToolbar.Close();
                 _captureToolbar = null;
             }
             
-            // Restore main window
-            this.WindowState = WindowState.Normal;
-            this.Activate();
+            // Reset continuous capture mode (wasContinuousMode already saved above)
+            _isContinuousCaptureMode = false;
+            WriteDebugLog("❌❌❌ CONTINUOUS CAPTURE MODE DISABLED");
             
-            System.Diagnostics.Debug.WriteLine($"🔧 Capture toolbar hidden, main window restored, previews cleared");
-            
-            // Show editor window after main window is fully restored (1 second delay)
-            // This applies to BOTH single and continuous capture when toolbar is hidden
-            if (_editorWindow != null && EditModeCheckBox.IsChecked == true)
+            // Auto-select the newest image if was in continuous mode and nothing is selected
+            // BUT only if continuous capture has actually ended (not during continuous capture)
+            if (wasContinuousMode && _selectedThumbnailIndices.Count == 0 && _thumbnailBorders.Count > 0 && !_isContinuousCaptureMode)
             {
-                System.Threading.Tasks.Task.Delay(1000).ContinueWith(_ =>
+                // Execute synchronously to avoid timing issues
+                ClearAllSelections();
+                SelectThumbnail(0); // Select the newest image - will automatically open editor via SelectThumbnail logic
+                System.Diagnostics.Debug.WriteLine("🎯 Auto-selected newest image after continuous capture ended (editor will be opened by SelectThumbnail)");
+            }
+            // Open or show editor window immediately (no delay for smooth transition)
+            // This applies to BOTH single and continuous capture when toolbar is hidden
+            // BUT only if image was already selected (not auto-selected) AND not just auto-selected above
+            else if (EditModeCheckBox.IsChecked == true && _selectedThumbnailIndices.Count > 0 && !wasContinuousMode)
+            {
+                // Execute immediately without delay
+                if (_editorWindow != null)
                 {
-                    Dispatcher.Invoke(() =>
+                    // Editor window exists, just show it
+                    // BUT NOT during continuous capture mode
+                    if (!_isContinuousCaptureMode)
                     {
                         _editorWindow.Show();
                         _editorWindow.Activate();
-                        System.Diagnostics.Debug.WriteLine("🎨 Editor window restored 1 second after main window");
-                    });
-                });
+                        WriteDebugLog($"🎨🎨🎨 EDITOR WINDOW RESTORED in HideCaptureToolbar - IsContinuousMode: {_isContinuousCaptureMode}");
+                    }
+                    else
+                    {
+                        System.Diagnostics.Debug.WriteLine("🔄 Continuous mode: skipping editor window restoration");
+                    }
+                }
+                else
+                {
+                    // Editor window doesn't exist, create it
+                    // BUT NOT during continuous capture mode
+                    if (!_isContinuousCaptureMode)
+                    {
+                        OpenEditorWindow();
+                        System.Diagnostics.Debug.WriteLine("🎨 Editor window opened immediately");
+                    }
+                    else
+                    {
+                        System.Diagnostics.Debug.WriteLine("🔄 Continuous mode: skipping editor window creation");
+                    }
+                }
             }
         }
 
@@ -508,7 +829,7 @@ namespace ScreenshotDrag.Windows
         public void SwitchToMultiCaptureMode()
         {
             _isContinuousCaptureMode = true;
-            System.Diagnostics.Debug.WriteLine("🔄 Switched to Multi Capture mode");
+            Console.WriteLine("🔄🔄🔄 SWITCHED TO MULTI CAPTURE MODE - _isContinuousCaptureMode = true");
             
             // Update current selection window if it exists
             if (_currentSelectionWindow != null)
@@ -526,118 +847,231 @@ namespace ScreenshotDrag.Windows
 
         public void StartCapture()
         {
-            // Don't hide toolbar here - it will hide on first click via FirstClickDetected event
+            System.Diagnostics.Debug.WriteLine("📷 Starting single capture mode");
             
-            // Hide editor window during capture (backup check)
-            if (_editorWindow != null && _editorWindow.IsVisible)
+            // Hide ALL windows FIRST to prevent afterimage
+            if (_editorWindow != null)
             {
+                _editorWindow.ShowInTaskbar = false;
                 _editorWindow.Hide();
-                System.Diagnostics.Debug.WriteLine("🎨 Editor window hidden for capture (backup)");
-            }
-            
-            // Ensure main window is minimized
-            if (this.WindowState != WindowState.Minimized)
-            {
-                this.WindowState = WindowState.Minimized;
-            }
-            
-            // 잠시 대기 후 캡처 창 열기
-            System.Threading.Tasks.Task.Delay(50).ContinueWith(_ =>
-            {
-                Dispatcher.Invoke(() =>
+                var editorHwnd = new System.Windows.Interop.WindowInteropHelper(_editorWindow).Handle;
+                if (editorHwnd != IntPtr.Zero)
                 {
-                    _currentSelectionWindow = new SelectionOverlayWindow();
-                    _currentSelectionWindow.IsContinuousMode = _isContinuousCaptureMode; // Use current mode
-                    _currentSelectionWindow.CaptureCompleted += OnCaptureCompleted;
-                    _currentSelectionWindow.CaptureCancelled += OnCaptureCancelled;
-                    _currentSelectionWindow.FirstClickDetected += OnFirstClickDetected;
-                    _currentSelectionWindow.SetToolbarBounds(GetToolbarBounds());
-                    _currentSelectionWindow.Show();
-                    System.Diagnostics.Debug.WriteLine($"🪟 Created SelectionWindow with IsContinuousMode={_isContinuousCaptureMode}");
-                    
-                    // 메인 창을 더 오래 최상위로 유지
-                    this.Topmost = true;
-                    
-                    // 500ms 후에만 Topmost 해제
-                    System.Threading.Tasks.Task.Delay(500).ContinueWith(__ =>
-                    {
-                        Dispatcher.Invoke(() =>
-                        {
-                            this.Topmost = false;
-                        });
-                    });
-                });
-            });
+                    ShowWindow(editorHwnd, SW_HIDE);
+                }
+                System.Diagnostics.Debug.WriteLine("🎨 Editor window completely hidden for capture");
+            }
+            
+            // Ensure main window is hidden
+            if (this.IsVisible)
+            {
+                this.ShowInTaskbar = false;
+                this.Hide();
+                
+                // Force hide using Windows API
+                var hwnd = new System.Windows.Interop.WindowInteropHelper(this).Handle;
+                if (hwnd != IntPtr.Zero)
+                {
+                    ShowWindow(hwnd, SW_HIDE);
+                }
+                
+                System.Diagnostics.Debug.WriteLine("🪟 Main window completely hidden for capture");
+            }
+            
+            // Force DWM flush after hiding windows to clear afterimage
+            try { DwmFlush(); } catch { }
+            
+            // Small delay to ensure windows are fully hidden
+            System.Threading.Thread.Sleep(30);
+            
+            // Show capture toolbar AFTER windows are hidden
+            ShowCaptureToolbar();
+            
+            // Close previous selection window if exists
+            if (_currentSelectionWindow != null)
+            {
+                try
+                {
+                    _currentSelectionWindow.Close();
+                    _currentSelectionWindow = null;
+                    System.Diagnostics.Debug.WriteLine("🗑️ Closed previous SelectionOverlayWindow");
+                }
+                catch { }
+            }
+            
+            // Store toolbar info but DON'T hide it - we'll exclude it from capture
+            IntPtr toolbarHwnd = IntPtr.Zero;
+            if (_captureToolbar != null && _captureToolbar.IsVisible)
+            {
+                toolbarHwnd = new System.Windows.Interop.WindowInteropHelper(_captureToolbar).Handle;
+                System.Diagnostics.Debug.WriteLine("🔧 Toolbar will be excluded from capture (no hiding needed)");
+            }
+            
+            // Create SelectionOverlayWindow - screen is captured synchronously in constructor
+            _currentSelectionWindow = new SelectionOverlayWindow();
+            _currentSelectionWindow.IsContinuousMode = _isContinuousCaptureMode;
+            _currentSelectionWindow.CaptureCompleted += OnCaptureCompleted;
+            _currentSelectionWindow.CaptureCancelled += OnCaptureCancelled;
+            _currentSelectionWindow.FirstClickDetected += OnFirstClickDetected;
+            _currentSelectionWindow.SetToolbarBounds(GetToolbarBounds());
+            
+            // Ensure toolbar stays on top
+            if (toolbarHwnd != IntPtr.Zero && _captureToolbar != null)
+            {
+                SetWindowPos(toolbarHwnd, new IntPtr(-1), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW);
+                _captureToolbar.Topmost = true;
+                System.Diagnostics.Debug.WriteLine("🔧 Toolbar stays visible (no flicker)");
+            }
+            
+            _currentSelectionWindow.Show();
+            System.Diagnostics.Debug.WriteLine($"🪟 SelectionWindow created and shown");
         }
 
         private void StartContinuousCapture()
         {
-            System.Diagnostics.Debug.WriteLine("🔄 Starting continuous capture mode");
+            // Enable continuous capture mode FIRST
+            _isContinuousCaptureMode = true;
+            Console.WriteLine("🔄🔄🔄 CONTINUOUS CAPTURE MODE ENABLED - _isContinuousCaptureMode = true");
             
-            // Don't hide toolbar here - it will hide on first click via FirstClickDetected event
-            
-            // Minimize main window immediately
-            this.WindowState = WindowState.Minimized;
-            
-            // 잠시 대기 후 캡처 창 열기
-            System.Threading.Tasks.Task.Delay(100).ContinueWith(_ =>
+            // 편집 모드 체크박스를 임시로 비활성화 (연속 캡처 중에는 편집창 절대 안 열림)
+            if (EditModeCheckBox.IsChecked == true)
             {
-                Dispatcher.Invoke(() =>
+                EditModeCheckBox.IsChecked = false;
+                Console.WriteLine("🎨 Edit mode disabled during continuous capture");
+            }
+            
+            // Hide ALL windows FIRST to prevent afterimage
+            if (_editorWindow != null)
+            {
+                _editorWindow.ShowInTaskbar = false;
+                _editorWindow.Hide();
+                var editorHwnd = new System.Windows.Interop.WindowInteropHelper(_editorWindow).Handle;
+                if (editorHwnd != IntPtr.Zero)
                 {
-                    _currentSelectionWindow = new SelectionOverlayWindow();
-                    _currentSelectionWindow.IsContinuousMode = true;
-                    _currentSelectionWindow.CaptureCompleted += OnCaptureCompleted;
-                    _currentSelectionWindow.CaptureCancelled += OnCaptureCancelled;
-                    _currentSelectionWindow.FirstClickDetected += OnFirstClickDetected;
-                    _currentSelectionWindow.SetToolbarBounds(GetToolbarBounds());
-                    _currentSelectionWindow.Show();
-                    
-                    // 메인 창을 더 오래 최상위로 유지
-                    this.Topmost = true;
-                    
-                    // 500ms 후에만 Topmost 해제
-                    System.Threading.Tasks.Task.Delay(500).ContinueWith(__ =>
-                    {
-                        Dispatcher.Invoke(() =>
-                        {
-                            this.Topmost = false;
-                        });
-                    });
-                });
-            });
-        }
-
-        [System.Runtime.InteropServices.DllImport("user32.dll")]
-        private static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
-        
-        private const int SW_HIDE = 0;
-        private const int SW_SHOW = 5;
-
-        private void OnFirstClickDetected(object? sender, EventArgs e)
-        {
-            // Hide toolbar immediately when user makes first click on capture area
-            if (_captureToolbar != null)
+                    ShowWindow(editorHwnd, SW_HIDE);
+                }
+                System.Diagnostics.Debug.WriteLine("🎨 Editor window completely hidden for continuous capture");
+            }
+            
+            // Ensure main window is hidden
+            if (this.IsVisible)
+            {
+                this.ShowInTaskbar = false;
+                this.Hide();
+                
+                // Force hide using Windows API
+                var hwnd = new System.Windows.Interop.WindowInteropHelper(this).Handle;
+                if (hwnd != IntPtr.Zero)
+                {
+                    ShowWindow(hwnd, SW_HIDE);
+                }
+                
+                System.Diagnostics.Debug.WriteLine("🪟 Main window completely hidden for continuous capture");
+            }
+            
+            // Force DWM flush after hiding windows to clear afterimage
+            try { DwmFlush(); } catch { }
+            
+            // Small delay to ensure windows are fully hidden
+            System.Threading.Thread.Sleep(30);
+            
+            // Show capture toolbar AFTER windows are hidden
+            ShowCaptureToolbar();
+            
+            // Close previous selection window if exists
+            if (_currentSelectionWindow != null)
             {
                 try
                 {
-                    // Use Windows API for instant hiding (no animation)
-                    var hwnd = new System.Windows.Interop.WindowInteropHelper(_captureToolbar).Handle;
-                    ShowWindow(hwnd, SW_HIDE);
-                    System.Diagnostics.Debug.WriteLine("🔧 Capture toolbar hidden instantly on first click via Windows API");
+                    _currentSelectionWindow.Close();
+                    _currentSelectionWindow = null;
+                    System.Diagnostics.Debug.WriteLine("🗑️ Closed previous SelectionOverlayWindow (continuous)");
                 }
-                catch (Exception ex)
-                {
-                    System.Diagnostics.Debug.WriteLine($"❌ Error hiding toolbar: {ex.Message}");
-                    // Fallback to Visibility
-                    _captureToolbar.Visibility = Visibility.Collapsed;
-                }
+                catch { }
             }
+            
+            // Store toolbar info but DON'T hide it - we'll exclude it from capture
+            IntPtr toolbarHwnd = IntPtr.Zero;
+            if (_captureToolbar != null && _captureToolbar.IsVisible)
+            {
+                toolbarHwnd = new System.Windows.Interop.WindowInteropHelper(_captureToolbar).Handle;
+                System.Diagnostics.Debug.WriteLine("🔧 Toolbar will be excluded from capture (no hiding needed - continuous)");
+            }
+            
+            // Small delay to ensure toolbar is fully rendered and cursor is ready
+            System.Threading.Thread.Sleep(50);
+            
+            // Create SelectionOverlayWindow - screen is captured synchronously in constructor
+            _currentSelectionWindow = new SelectionOverlayWindow();
+            _currentSelectionWindow.IsContinuousMode = true;
+            _currentSelectionWindow.CaptureCompleted += OnCaptureCompleted;
+            _currentSelectionWindow.CaptureCancelled += OnCaptureCancelled;
+            _currentSelectionWindow.FirstClickDetected += OnFirstClickDetected;
+            _currentSelectionWindow.SetToolbarBounds(GetToolbarBounds());
+            
+            // Ensure toolbar stays on top
+            if (toolbarHwnd != IntPtr.Zero && _captureToolbar != null)
+            {
+                SetWindowPos(toolbarHwnd, new IntPtr(-1), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW);
+                _captureToolbar.Topmost = true;
+                System.Diagnostics.Debug.WriteLine("🔧 Toolbar stays visible (no flicker - continuous)");
+            }
+            
+            _currentSelectionWindow.Show();
+            
+            // Force cursor to cross after window is shown
+            _currentSelectionWindow.Cursor = System.Windows.Input.Cursors.Cross;
+            _currentSelectionWindow.ForceCursor = true;
+            Console.WriteLine("🎯 Cursor forced to Cross for continuous capture");
+            
+            System.Diagnostics.Debug.WriteLine("🪟 Continuous SelectionWindow created and shown");
+        }
+
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        private static extern bool RedrawWindow(IntPtr hWnd, IntPtr lprcUpdate, IntPtr hrgnUpdate, uint flags);
+        
+        private const uint RDW_INVALIDATE = 0x0001;
+        private const uint RDW_ERASE = 0x0004;
+        private const uint RDW_ALLCHILDREN = 0x0080;
+        
+        private void ForceScreenRefresh()
+        {
+            try
+            {
+                // 데스크톱 창 강제 새로고침
+                var desktopHwnd = GetDesktopWindow();
+                InvalidateRect(desktopHwnd, IntPtr.Zero, true);
+                UpdateWindow(desktopHwnd);
+                RedrawWindow(desktopHwnd, IntPtr.Zero, IntPtr.Zero, RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN);
+                
+                System.Diagnostics.Debug.WriteLine("🔄 Screen forcefully refreshed");
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"❌ Failed to refresh screen: {ex.Message}");
+            }
+        }
+
+        private void OnFirstClickDetected(object? sender, EventArgs e)
+        {
+            // Toolbar stays visible during selection - no need to hide it
+            // The SelectionOverlayWindow will handle the visual feedback
+            System.Diagnostics.Debug.WriteLine("🔧 First click detected - toolbar stays visible");
         }
 
         private void OnCaptureCancelled(object? sender, EventArgs e)
         {
-            // Clear current selection window reference
-            _currentSelectionWindow = null;
+            // Close and clear current selection window
+            if (_currentSelectionWindow != null)
+            {
+                try
+                {
+                    _currentSelectionWindow.Close();
+                    System.Diagnostics.Debug.WriteLine("🗑️ Closed SelectionOverlayWindow on cancel");
+                }
+                catch { }
+                _currentSelectionWindow = null;
+            }
             
             // End continuous capture mode
             if (_isContinuousCaptureMode)
@@ -654,13 +1088,18 @@ namespace ScreenshotDrag.Windows
                 // 일반 캡처 취소시 처리
                 Dispatcher.Invoke(() =>
                 {
-                    HideCaptureToolbar(); // This will restore editor window after 1 second
+                    // Restore window state
+                    this.ShowInTaskbar = true;  // Ensure taskbar visibility is restored
+                    
+                    HideCaptureToolbar(); // This will restore editor window and taskbar visibility
                     
                     // Return to main window
                     this.WindowState = WindowState.Normal;
                     this.Topmost = true;
                     this.Activate();
                     this.Focus();
+                    
+                    System.Diagnostics.Debug.WriteLine("✅ Window state restored after capture cancel");
                 });
             }
         }
@@ -704,27 +1143,91 @@ namespace ScreenshotDrag.Windows
                             _captureToolbar.AddImagePreview(bitmap);
                         }
                         
+                        // Hide editor window immediately before showing toolbar
+                        if (_editorWindow != null && _editorWindow.IsVisible)
+                        {
+                            _editorWindow.ShowInTaskbar = false;
+                            _editorWindow.Hide();
+                            var editorHwnd = new System.Windows.Interop.WindowInteropHelper(_editorWindow).Handle;
+                            if (editorHwnd != IntPtr.Zero)
+                            {
+                                ShowWindow(editorHwnd, SW_HIDE);
+                            }
+                            System.Diagnostics.Debug.WriteLine("🎨 Editor window completely hidden before next continuous capture");
+                        }
+                        
                         // Show toolbar again for next capture (and wait for first click)
                         ShowCaptureToolbar();
                         
-                        // 최소한의 딜레이로 빠르게 다음 캡처 시작
-                        System.Threading.Tasks.Task.Delay(500).ContinueWith(_ =>
+                        // 최적화된 딜레이 후 다음 캡처 시작 (300ms)
+                        System.Threading.Tasks.Task.Delay(300).ContinueWith(_ =>
                         {
                             Dispatcher.Invoke(() =>
                             {
                                 if (_isContinuousCaptureMode) // 다시 확인
                                 {
-                                    // Don't hide toolbar - it will hide on first click
+                                    // Close previous selection window if exists
+                                    if (_currentSelectionWindow != null)
+                                    {
+                                        try
+                                        {
+                                            _currentSelectionWindow.Close();
+                                            _currentSelectionWindow = null;
+                                            System.Diagnostics.Debug.WriteLine("🗑️ Closed previous SelectionOverlayWindow (next continuous)");
+                                        }
+                                        catch { }
+                                    }
                                     
-                                    // Keep main window minimized
-                                    this.WindowState = WindowState.Minimized;
+                                    // Double-check editor window is hidden
+                                    if (_editorWindow != null && _editorWindow.IsVisible)
+                                    {
+                                        _editorWindow.Hide();
+                                        System.Diagnostics.Debug.WriteLine("🎨 Editor window hidden for next continuous capture (backup)");
+                                    }
                                     
+                                    // Ensure main window stays hidden and off taskbar
+                                    if (this.IsVisible)
+                                    {
+                                        this.ShowInTaskbar = false;
+                                        this.Hide();
+                                        
+                                        // Force hide using Windows API
+                                        var hwnd = new System.Windows.Interop.WindowInteropHelper(this).Handle;
+                                        if (hwnd != IntPtr.Zero)
+                                        {
+                                            ShowWindow(hwnd, SW_HIDE);
+                                        }
+                                        
+                                        // Force DWM flush
+                                        try { DwmFlush(); } catch { }
+                                        
+                                        System.Diagnostics.Debug.WriteLine("🪟 Main window hidden for next continuous capture (removed from taskbar + Windows API + DWM Flush)");
+                                    }
+                                    
+                                    // Store toolbar info but DON'T hide it - we'll exclude it from capture
+                                    IntPtr nextToolbarHwnd = IntPtr.Zero;
+                                    if (_captureToolbar != null && _captureToolbar.IsVisible)
+                                    {
+                                        nextToolbarHwnd = new System.Windows.Interop.WindowInteropHelper(_captureToolbar).Handle;
+                                        System.Diagnostics.Debug.WriteLine("🔧 Toolbar will be excluded from capture (no hiding needed - next capture)");
+                                    }
+                                    
+                                    // Create SelectionOverlayWindow - screen is captured synchronously in constructor
                                     _currentSelectionWindow = new SelectionOverlayWindow();
                                     _currentSelectionWindow.IsContinuousMode = true;
                                     _currentSelectionWindow.CaptureCompleted += OnCaptureCompleted;
                                     _currentSelectionWindow.CaptureCancelled += OnCaptureCancelled;
                                     _currentSelectionWindow.FirstClickDetected += OnFirstClickDetected;
                                     _currentSelectionWindow.SetToolbarBounds(GetToolbarBounds());
+                                    
+                                    // Ensure toolbar stays on top
+                                    if (nextToolbarHwnd != IntPtr.Zero && _captureToolbar != null)
+                                    {
+                                        SetWindowPos(nextToolbarHwnd, new IntPtr(-1), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW);
+                                        _captureToolbar.Topmost = true;
+                                        System.Diagnostics.Debug.WriteLine("🔧 Toolbar stays visible (no flicker - next capture)");
+                                    }
+                                    
                                     _currentSelectionWindow.Show();
                                 }
                             });
@@ -732,14 +1235,26 @@ namespace ScreenshotDrag.Windows
                     }
                     else
                     {
-                        // Single capture mode: keep toolbar visible for next capture
-                        // User can click Single again or switch to Multi
-                        ShowCaptureToolbar();
+                        // Single capture mode: Return to main window
+                        System.Diagnostics.Debug.WriteLine("📷 Single capture completed - returning to main window");
                         
-                        // Clear current selection window reference
-                        _currentSelectionWindow = null;
+                        // Close current selection window to free resources
+                        if (_currentSelectionWindow != null)
+                        {
+                            try
+                            {
+                                _currentSelectionWindow.Close();
+                                System.Diagnostics.Debug.WriteLine("🗑️ Closed SelectionOverlayWindow after single capture");
+                            }
+                            catch { }
+                            _currentSelectionWindow = null;
+                        }
                         
-                        System.Diagnostics.Debug.WriteLine("📷 Single capture completed - toolbar kept visible for next capture");
+                        // HideCaptureToolbar() will handle:
+                        // - Closing toolbar
+                        // - Restoring main window
+                        // - Opening editor window if edit mode is enabled
+                        HideCaptureToolbar();
                     }
                     // 일반 캡처 완료시에도 메시지 유지 (숨기지 않음)
                 }
@@ -747,8 +1262,16 @@ namespace ScreenshotDrag.Windows
                 {
                     System.Diagnostics.Debug.WriteLine($"❌ Display error: {ex.Message}");
                     
-                    // Clear current selection window reference on error
-                    _currentSelectionWindow = null;
+                    // Close and clear current selection window reference on error
+                    if (_currentSelectionWindow != null)
+                    {
+                        try
+                        {
+                            _currentSelectionWindow.Close();
+                        }
+                        catch { }
+                        _currentSelectionWindow = null;
+                    }
                 }
             });
         }
@@ -1006,6 +1529,9 @@ namespace ScreenshotDrag.Windows
                 _thumbnailBorders.Insert(0, borderContainer);
                 _thumbnailFilePaths.Insert(0, filePath ?? "");
                 _thumbnailBitmaps.Insert(0, bitmap);
+                
+                // Log memory usage after adding new bitmap
+                LogMemoryUsage($"After Adding Bitmap #{_thumbnailBitmaps.Count}");
                 
                 // Add selection number controls to the lists
                 _selectionNumberBackgrounds.Insert(0, numberBackground);
@@ -1378,11 +1904,32 @@ namespace ScreenshotDrag.Windows
                 _currentBitmap = bitmap;
                 
                 // Auto-select the newly captured image (index 0 is the newest)
-                this.Dispatcher.BeginInvoke(new Action(() => {
-                    ClearAllSelections();
-                    SelectThumbnail(0); // Select the newest image (index 0)
-                    System.Diagnostics.Debug.WriteLine("🎯 Auto-selected newest captured image");
-                }), System.Windows.Threading.DispatcherPriority.Loaded);
+                // BUT NOT in continuous capture mode (to prevent editor window from opening)
+                if (!_isContinuousCaptureMode)
+                {
+                    this.Dispatcher.BeginInvoke(new Action(() => {
+                        ClearAllSelections();
+                        SelectThumbnail(0); // Select the newest image (index 0)
+                        System.Diagnostics.Debug.WriteLine("🎯 Auto-selected newest captured image");
+                    }), System.Windows.Threading.DispatcherPriority.Loaded);
+                }
+                else
+                {
+                    System.Diagnostics.Debug.WriteLine("🔄 Continuous mode: skipping auto-selection to prevent editor window");
+                    
+                    // 연속 캡처 모드에서는 편집창이 열려있으면 강제로 닫기
+                    if (_editorWindow != null && _editorWindow.IsVisible)
+                    {
+                        _editorWindow.ShowInTaskbar = false;
+                        _editorWindow.Hide();
+                        var editorHwnd = new System.Windows.Interop.WindowInteropHelper(_editorWindow).Handle;
+                        if (editorHwnd != IntPtr.Zero)
+                        {
+                            ShowWindow(editorHwnd, SW_HIDE);
+                        }
+                        System.Diagnostics.Debug.WriteLine("🎨 Editor window force-closed in continuous mode");
+                    }
+                }
             }
             catch (Exception ex)
             {
@@ -1393,19 +1940,8 @@ namespace ScreenshotDrag.Windows
                 // Always reset the flag
                 _isDisplayingImage = false;
                 
-                // For single capture mode, hide toolbar and restore main window after capture
-                if (!_isContinuousCaptureMode)
-                {
-                    // Delay hiding toolbar to allow user to see the captured image briefly
-                    System.Threading.Tasks.Task.Delay(1000).ContinueWith(_ =>
-                    {
-                        Dispatcher.Invoke(() =>
-                        {
-                            HideCaptureToolbar();
-                        });
-                    });
-                }
-                // For continuous capture mode, keep toolbar visible for next capture
+                // NOTE: HideCaptureToolbar() is now called from OnCaptureCompleted instead
+                // This prevents duplicate calls and ensures proper timing
             }
         }
 
@@ -1429,33 +1965,12 @@ namespace ScreenshotDrag.Windows
         {
             try
             {
-                // Add padding to the bitmap before copying to clipboard
-                var paddedBitmap = AddPaddingToBitmap(bitmap, 20); // 20픽셀 패딩
-                
-                // Bitmap을 BitmapSource로 변환
-                var hBitmap = paddedBitmap.GetHbitmap();
-                try
-                {
-                    var bitmapSource = System.Windows.Interop.Imaging.CreateBitmapSourceFromHBitmap(
-                        hBitmap,
-                        IntPtr.Zero,
-                        System.Windows.Int32Rect.Empty,
-                        System.Windows.Media.Imaging.BitmapSizeOptions.FromEmptyOptions());
-
-                    // 클립보드에 복사
-                    System.Windows.Clipboard.SetImage(bitmapSource);
-                    System.Diagnostics.Debug.WriteLine("📋 클립보드에 복사됨 (패딩 추가)");
-                }
-                finally
-                {
-                    DeleteObject(hBitmap);
-                    paddedBitmap.Dispose(); // 메모리 해제
-                }
+                var paddedBitmap = AddPaddingToBitmap(bitmap, 20);
+                var bitmapSource = BitmapHelper.ConvertToBitmapSource(paddedBitmap);
+                System.Windows.Clipboard.SetImage(bitmapSource);
+                paddedBitmap.Dispose();
             }
-            catch (Exception ex)
-            {
-                System.Diagnostics.Debug.WriteLine($"❌ 클립보드 복사 실패: {ex.Message}");
-            }
+            catch { }
         }
 
         private string? SaveScreenshotToFolder(Bitmap bitmap)
@@ -1465,43 +1980,31 @@ namespace ScreenshotDrag.Windows
                 var screenshotFolder = SettingsWindow.GetScreenshotFolder();
                 if (screenshotFolder != null)
                 {
-                    // Use reverse timestamp to make newest files appear first in Windows Explorer
-                    // Format: Screenshot_99999999999999_YYYYMMDD_HHMMSS.png
                     var now = DateTime.Now;
                     var reverseTimestamp = (DateTime.MaxValue.Ticks - now.Ticks).ToString("D19");
                     var fileName = $"Screenshot_{reverseTimestamp}_{now:yyyyMMdd_HHmmss}.png";
                     var fullPath = Path.Combine(screenshotFolder, fileName);
                     
-                    // Add padding to the bitmap before saving
-                    var paddedBitmap = AddPaddingToBitmap(bitmap, 20); // 20픽셀 패딩
+                    var paddedBitmap = AddPaddingToBitmap(bitmap, 20);
                     paddedBitmap.Save(fullPath, System.Drawing.Imaging.ImageFormat.Png);
-                    paddedBitmap.Dispose(); // 메모리 해제
+                    paddedBitmap.Dispose();
                     
-                    System.Diagnostics.Debug.WriteLine($"💾 스크린샷이 폴더에 저장됨 (패딩 추가): {fullPath}");
                     return fullPath;
                 }
             }
-            catch (Exception ex)
-            {
-                System.Diagnostics.Debug.WriteLine($"❌ 폴더 저장 실패: {ex.Message}");
-            }
+            catch { }
             return null;
         }
 
-        // Add padding to bitmap
         private Bitmap AddPaddingToBitmap(Bitmap originalBitmap, int padding)
         {
-            // Create new bitmap with padding
             var newWidth = originalBitmap.Width + (padding * 2);
             var newHeight = originalBitmap.Height + (padding * 2);
             
             var paddedBitmap = new Bitmap(newWidth, newHeight);
             using (var graphics = Graphics.FromImage(paddedBitmap))
             {
-                // Fill background with white
                 graphics.Clear(Color.White);
-                
-                // Draw original image with padding
                 graphics.DrawImage(originalBitmap, padding, padding);
             }
             
@@ -1559,6 +2062,13 @@ namespace ScreenshotDrag.Windows
 
                 System.Diagnostics.Debug.WriteLine($"Drag completed with effect: {effects}");
                 
+                // Auto-copy to clipboard after drag drop for better compatibility with web apps like Google Gemini
+                if (effects != System.Windows.DragDropEffects.None)
+                {
+                    CopyBitmapToClipboard(_currentBitmap);
+                    System.Diagnostics.Debug.WriteLine("✅ Auto-copied to clipboard after drag drop");
+                }
+                
                 // Don't delete temp file immediately - keep it for compatibility
             }
             catch (Exception ex)
@@ -1614,6 +2124,18 @@ namespace ScreenshotDrag.Windows
                 var effects = System.Windows.DragDrop.DoDragDrop(this, dataObject, 
                     System.Windows.DragDropEffects.Copy | System.Windows.DragDropEffects.Move);
                 System.Diagnostics.Debug.WriteLine($"✅ Multi Drag & Drop completed with effect: {effects}");
+                
+                // Auto-copy to clipboard after drag drop for better compatibility with web apps like Google Gemini
+                // Copy the first image in selection order
+                if (effects != System.Windows.DragDropEffects.None && _selectionOrder.Count > 0)
+                {
+                    int firstIndex = _selectionOrder[0];
+                    if (firstIndex >= 0 && firstIndex < _thumbnailBitmaps.Count && _thumbnailBitmaps[firstIndex] != null)
+                    {
+                        CopyBitmapToClipboard(_thumbnailBitmaps[firstIndex]);
+                        System.Diagnostics.Debug.WriteLine($"✅ Auto-copied image at index {firstIndex} to clipboard after multi drag drop");
+                    }
+                }
                 
                 // 드래그 완료 후 선택 상태 복원
                 _selectedThumbnailIndices = originalSelectedIndices;
@@ -1737,43 +2259,153 @@ namespace ScreenshotDrag.Windows
             }
         }
 
-        private void SettingsButton_Click(object sender, RoutedEventArgs e)
-        {
-            var settingsWindow = new SettingsWindow();
-            settingsWindow.Owner = this;
-            settingsWindow.Show(); // ShowDialog() 대신 Show() 사용 (비모달)
-        }
 
         private void ClearAllButton_Click(object sender, RoutedEventArgs e)
         {
-            System.Diagnostics.Debug.WriteLine("🗑️ Clear All button clicked");
+            System.Diagnostics.Debug.WriteLine("🗑️🗑️🗑️ Clear All button clicked - COMPLETE RESET");
+            WriteDebugLog("🗑️🗑️🗑️ Clear All button clicked - COMPLETE RESET");
             
-            // Check if there are any captures to clear
-            if (_thumbnailBitmaps.Count == 0)
-            {
-                System.Diagnostics.Debug.WriteLine("⚠️ No captures to clear");
-                return;
-            }
-            
-            // Clear all captures
+            // Save count for logging
             int count = _thumbnailBitmaps.Count;
             
-            // Clear all lists
+            // 1. FORCEFULLY Close and dispose editor window FIRST (most important)
+            CloseEditorWindowCompletely();
+            
+            // 2. Clear all bitmap resources with proper disposal
+            foreach (var bitmap in _thumbnailBitmaps)
+            {
+                try
+                {
+                    bitmap?.Dispose();
+                }
+                catch { }
+            }
             _thumbnailBitmaps.Clear();
+            
+            // Force garbage collection to free memory immediately
+            GC.Collect();
+            GC.WaitForPendingFinalizers();
+            
+            // Log memory usage after cleanup
+            LogMemoryUsage("After Clear All");
+            
+            // 3. Clear all lists and collections
             _thumbnailBorders.Clear();
+            _thumbnailFilePaths.Clear();
             _selectedThumbnailIndices.Clear();
             _selectionOrder.Clear();
+            _selectionNumberBackgrounds.Clear();
+            _selectionNumbers.Clear();
             
-            // Clear the canvas
+            // 4. Clear the canvas completely
             CapturedImagesPanel.Children.Clear();
             
-            // Reset current bitmap
+            // 5. Reset all state variables
             _currentBitmap = null;
+            _selectedThumbnailIndex = -1;
+            _isDisplayingImage = false;
+            _isRangeSelecting = false;
             
-            System.Diagnostics.Debug.WriteLine($"✅ Cleared {count} capture(s)");
+            // 6. Clear selection rectangle if exists
+            if (_selectionRectangle != null && CapturedImagesPanel.Children.Contains(_selectionRectangle))
+            {
+                CapturedImagesPanel.Children.Remove(_selectionRectangle);
+            }
+            
+            System.Diagnostics.Debug.WriteLine($"✅✅✅ COMPLETE RESET DONE - Cleared {count} capture(s) and all states");
+            WriteDebugLog($"✅✅✅ COMPLETE RESET DONE - Cleared {count} capture(s) and all states");
+        }
+        
+        // Helper method to forcefully close ALL editor windows
+        private void CloseEditorWindowCompletely()
+        {
+            System.Diagnostics.Debug.WriteLine("🎨🎨🎨 Starting CloseEditorWindowCompletely");
+            WriteDebugLog("🎨🎨🎨 Starting CloseEditorWindowCompletely");
+            
+            int closedCount = 0;
+            
+            try
+            {
+                // Method 1: Close the tracked _editorWindow instance
+                if (_editorWindow != null)
+                {
+                    System.Diagnostics.Debug.WriteLine($"🎨 Found tracked editor window - IsVisible: {_editorWindow.IsVisible}, IsLoaded: {_editorWindow.IsLoaded}");
+                    WriteDebugLog($"🎨 Found tracked editor window - IsVisible: {_editorWindow.IsVisible}, IsLoaded: {_editorWindow.IsLoaded}");
+                    
+                    try
+                    {
+                        // Unsubscribe from events to prevent any callbacks
+                        _editorWindow.ImageChanged -= EditorWindow_ImageChanged;
+                        
+                        // Hide and close
+                        _editorWindow.Hide();
+                        _editorWindow.Close();
+                        closedCount++;
+                        
+                        System.Diagnostics.Debug.WriteLine("✅ Tracked editor window closed");
+                        WriteDebugLog("✅ Tracked editor window closed");
+                    }
+                    catch (Exception ex)
+                    {
+                        System.Diagnostics.Debug.WriteLine($"⚠️ Error closing tracked window: {ex.Message}");
+                        WriteDebugLog($"⚠️ Error closing tracked window: {ex.Message}");
+                    }
+                    
+                    _editorWindow = null;
+                }
+                
+                // Method 2: Find and close ALL EditorWindow instances in Application.Windows
+                var editorWindows = new List<EditorWindow>();
+                foreach (Window window in Application.Current.Windows)
+                {
+                    if (window is EditorWindow editorWin)
+                    {
+                        editorWindows.Add(editorWin);
+                    }
+                }
+                
+                System.Diagnostics.Debug.WriteLine($"🔍 Found {editorWindows.Count} EditorWindow(s) in Application.Windows");
+                WriteDebugLog($"🔍 Found {editorWindows.Count} EditorWindow(s) in Application.Windows");
+                
+                foreach (var editorWin in editorWindows)
+                {
+                    try
+                    {
+                        System.Diagnostics.Debug.WriteLine($"🎨 Closing EditorWindow: IsVisible={editorWin.IsVisible}, Title={editorWin.Title}");
+                        WriteDebugLog($"🎨 Closing EditorWindow: IsVisible={editorWin.IsVisible}, Title={editorWin.Title}");
+                        
+                        editorWin.Hide();
+                        editorWin.Close();
+                        closedCount++;
+                        
+                        System.Diagnostics.Debug.WriteLine("✅ EditorWindow closed");
+                        WriteDebugLog("✅ EditorWindow closed");
+                    }
+                    catch (Exception ex)
+                    {
+                        System.Diagnostics.Debug.WriteLine($"⚠️ Error closing EditorWindow: {ex.Message}");
+                        WriteDebugLog($"⚠️ Error closing EditorWindow: {ex.Message}");
+                    }
+                }
+                
+                System.Diagnostics.Debug.WriteLine($"✅✅✅ Closed {closedCount} editor window(s) total");
+                WriteDebugLog($"✅✅✅ Closed {closedCount} editor window(s) total");
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"❌ Error in CloseEditorWindowCompletely: {ex.Message}");
+                System.Diagnostics.Debug.WriteLine($"❌ Stack trace: {ex.StackTrace}");
+                WriteDebugLog($"❌ Error in CloseEditorWindowCompletely: {ex.Message}");
+                WriteDebugLog($"❌ Stack trace: {ex.StackTrace}");
+            }
+            finally
+            {
+                // Always force null
+                _editorWindow = null;
+            }
         }
 
-        private void MainWindow_StateChanged(object sender, EventArgs e)
+        private void MainWindow_StateChanged(object? sender, EventArgs e)
         {
             System.Diagnostics.Debug.WriteLine($"🪟 Window state changed to: {this.WindowState}");
             
@@ -1829,12 +2461,13 @@ namespace ScreenshotDrag.Windows
 
         protected override void OnClosed(EventArgs e)
         {
-            // Unregister hotkey when window is actually closed
+            // Unregister hotkeys when window is actually closed
             var windowHandle = new System.Windows.Interop.WindowInteropHelper(this).Handle;
             if (windowHandle != IntPtr.Zero)
             {
-                UnregisterHotKey(windowHandle, HOTKEY_ID);
-                System.Diagnostics.Debug.WriteLine("Hotkey unregistered");
+                UnregisterHotKey(windowHandle, Constants.HOTKEY_ID_SINGLE_CAPTURE);
+                UnregisterHotKey(windowHandle, Constants.HOTKEY_ID_MULTI_CAPTURE);
+                Console.WriteLine("⌨️ Hotkeys unregistered");
             }
             
             // Dispose resources
@@ -1852,7 +2485,7 @@ namespace ScreenshotDrag.Windows
 
         private IntPtr HwndSourceHook(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
         {
-            if (msg == WM_HOTKEY)
+            if (msg == Constants.WM_HOTKEY)
             {
                 HotKeyPressed?.Invoke();
                 handled = true;
@@ -1975,8 +2608,22 @@ namespace ScreenshotDrag.Windows
             // Update selection numbers
             UpdateSelectionNumbers();
 
-            // Open editor window for selected image
-            OpenEditorWindow();
+            // Open editor window for selected image (only if capture toolbar is not active AND not in continuous mode)
+            if (!_isContinuousCaptureMode && (_captureToolbar == null || !_captureToolbar.IsVisible))
+            {
+                OpenEditorWindow();
+            }
+            else
+            {
+                if (_isContinuousCaptureMode)
+                {
+                    WriteDebugLog("🔄 Continuous mode: skipping editor window opening in SelectThumbnail");
+                }
+                else
+                {
+                    System.Diagnostics.Debug.WriteLine("🎨 Capture toolbar is active - deferring editor window opening");
+                }
+            }
 
             // Ensure focus for keyboard input
             this.Focus();
@@ -2020,8 +2667,22 @@ namespace ScreenshotDrag.Windows
             // Update selection numbers
             UpdateSelectionNumbers();
             
-            // Open editor window based on selection
-            OpenEditorWindow();
+            // Open editor window based on selection (only if capture toolbar is not active AND not in continuous mode)
+            if (!_isContinuousCaptureMode && (_captureToolbar == null || !_captureToolbar.IsVisible))
+            {
+                OpenEditorWindow();
+            }
+            else
+            {
+                if (_isContinuousCaptureMode)
+                {
+                    WriteDebugLog("🔄 Continuous mode: skipping editor window opening in ToggleThumbnailSelection");
+                }
+                else
+                {
+                    System.Diagnostics.Debug.WriteLine("🎨 Capture toolbar is active - deferring editor window opening");
+                }
+            }
 
             // Ensure focus for keyboard input
             this.Focus();
@@ -2178,8 +2839,8 @@ namespace ScreenshotDrag.Windows
             var padding = sizeInfo.Padding;
             
             // Calculate available canvas dimensions
-            var availableWidth = Math.Max(CapturesScrollViewer.ActualWidth - 50, 600);
-            var availableHeight = Math.Max(CapturesScrollViewer.ActualHeight - 50, 400);
+            var availableWidth = Math.Max(CapturedImagesPanel.ActualWidth - 50, 600);
+            var availableHeight = Math.Max(CapturedImagesPanel.ActualHeight - 50, 400);
             
             // Count thumbnails for grid calculation
             int thumbnailCount = 0;
@@ -2223,7 +2884,7 @@ namespace ScreenshotDrag.Windows
             
             // Update Canvas size to ensure it fills the available space and receives mouse events
             var minCanvasHeight = this.WindowState == System.Windows.WindowState.Maximized ? 
-                CapturesScrollViewer.ActualHeight - 50 : 380; // 패딩 25px * 2를 고려하여 조정
+                CapturedImagesPanel.ActualHeight - 50 : 380; // 패딩 25px * 2를 고려하여 조정
             
             // Calculate required canvas height based on number of rows
             var requiredHeight = startY + rows * (THUMBNAIL_HEIGHT + SPACING) + 50; // 하단 여백을 50px로 증가하여 라인 표시
@@ -2233,14 +2894,7 @@ namespace ScreenshotDrag.Windows
             CapturedImagesPanel.Height = Math.Max(requiredHeight, minCanvasHeight);
             
             // 동적으로 스크롤바 표시/숨김 제어
-            if (requiredHeight > CapturesScrollViewer.ActualHeight)
-            {
-                CapturesScrollViewer.VerticalScrollBarVisibility = System.Windows.Controls.ScrollBarVisibility.Auto;
-            }
-            else
-            {
-                CapturesScrollViewer.VerticalScrollBarVisibility = System.Windows.Controls.ScrollBarVisibility.Hidden;
-            }
+            // ScrollViewer 제거됨 - 스크롤 불필요
         }
 
         private void CapturedImagesPanel_MouseLeftButtonDown(object sender, System.Windows.Input.MouseButtonEventArgs e)
@@ -2467,7 +3121,7 @@ namespace ScreenshotDrag.Windows
             UpdateSelectionNumbers();
         }
 
-        private T FindAncestor<T>(System.Windows.DependencyObject current) where T : System.Windows.DependencyObject
+        private T? FindAncestor<T>(System.Windows.DependencyObject current) where T : System.Windows.DependencyObject
         {
             do
             {
@@ -2638,27 +3292,7 @@ namespace ScreenshotDrag.Windows
             }
         }
 
-        // Horizontal scroll wheel handler for captures panel
-        private void CapturesScrollViewer_PreviewMouseWheel(object sender, System.Windows.Input.MouseWheelEventArgs e)
-        {
-            if (sender is System.Windows.Controls.ScrollViewer scrollViewer)
-            {
-                // Always use horizontal scroll behavior
-                if (e.Delta > 0)
-                {
-                    scrollViewer.LineLeft();
-                    scrollViewer.LineLeft();
-                    scrollViewer.LineLeft();
-                }
-                else
-                {
-                    scrollViewer.LineRight();
-                    scrollViewer.LineRight();
-                    scrollViewer.LineRight();
-                }
-                e.Handled = true;
-            }
-        }
+        // ScrollViewer 제거됨 - 마우스 휠 기능 불필요
 
         // Drag and drop event handlers for the captures area
         private void CapturesScrollViewer_DragEnter(object sender, System.Windows.DragEventArgs e)
@@ -2776,98 +3410,87 @@ namespace ScreenshotDrag.Windows
         // Handle scrollbar button clicks
         private void ScrollBar_PreviewMouseLeftButtonDown(object sender, System.Windows.Input.MouseButtonEventArgs e)
         {
-            if (sender is System.Windows.Controls.Primitives.ScrollBar scrollBar)
-            {
-                var position = e.GetPosition(scrollBar);
-                var scrollViewer = CapturesScrollViewer;
-                
-                if (position.X < scrollBar.ActualWidth * 0.1) // Left button area
-                {
-                    scrollViewer.LineLeft();
-                    e.Handled = true;
-                }
-                else if (position.X > scrollBar.ActualWidth * 0.9) // Right button area
-                {
-                    scrollViewer.LineRight();
-                    e.Handled = true;
-                }
-            }
+            // ScrollViewer 제거됨 - 스크롤바 기능 불필요
         }
 
         #region Window Position Methods
         
         private void CalculateAndSetWindowPositions()
         {
-            // 화면 크기 가져오기
-            var screenWidth = System.Windows.SystemParameters.PrimaryScreenWidth;
-            var screenHeight = System.Windows.SystemParameters.PrimaryScreenHeight;
+            // Use EXACT same position calculation as capture (HideCaptureToolbar method)
+            bool willOpenEditor = EditModeCheckBox.IsChecked == true;
+            var screen = System.Windows.Forms.Screen.PrimaryScreen;
+            var workingArea = screen.WorkingArea;
             
-            // MainWindow 크기
-            var mainWindowWidth = this.Width;
-            var mainWindowHeight = this.Height;
+            // Debug: Log window dimensions
+            Console.WriteLine($"🔍 APP STARTUP - Window dimensions: Width={this.Width}, Height={this.Height}");
+            Console.WriteLine($"🔍 APP STARTUP - WorkingArea: {workingArea.Width}x{workingArea.Height}");
+            Console.WriteLine($"🔍 APP STARTUP - WillOpenEditor: {willOpenEditor}");
             
-            // EditorWindow 크기 (예상)
-            var editorWindowWidth = 800;
-            var editorWindowHeight = 700;
-            
-            // 두 창이 나란히 들어갈 수 있는지 확인
-            var totalWidth = mainWindowWidth + editorWindowWidth + 20; // 20px 간격
-            
-            if (totalWidth <= screenWidth)
+            if (willOpenEditor)
             {
-                // 화면에 두 창이 나란히 들어갈 수 있음
-                var startX = (screenWidth - totalWidth) / 2; // 중앙 정렬
-                var startY = (screenHeight - Math.Max(mainWindowHeight, editorWindowHeight)) / 2; // 세로 중앙
+                // Calculate total width needed (main window + gap + editor window)
+                // Use consistent dimensions to ensure same position calculation
+                var mainWindowWidth = 480; // Use fixed width for consistency
+                var editorWindowWidth = 800; // Approximate editor window width
+                var gap = 10;
+                var totalWidth = mainWindowWidth + gap + editorWindowWidth;
                 
-                this.Left = startX;
-                this.Top = startY;
+                // Position windows slightly right of center and lower (EXACT same as capture)
+                this.Left = workingArea.Left + (workingArea.Width - totalWidth) / 2 + 100; // Move right
+                this.Top = workingArea.Top + (workingArea.Height - 680) / 2; // Move down more
+                
+                Console.WriteLine($"🔍 APP STARTUP - Editor mode: totalWidth={totalWidth}, Left={this.Left}, Top={this.Top}");
             }
             else
             {
-                // 화면이 작아서 겹쳐서 배치해야 함
-                var startX = (screenWidth - mainWindowWidth) / 2;
-                var startY = (screenHeight - mainWindowHeight) / 2;
+                // No editor - position slightly right and lower (EXACT same as capture)
+                this.Left = workingArea.Left + (workingArea.Width - this.Width) / 2 + 100; // Move right
+                this.Top = workingArea.Top + (workingArea.Height - this.Height) / 2; // Move down more
                 
-                this.Left = startX;
-                this.Top = startY;
+                Console.WriteLine($"🔍 APP STARTUP - No editor: Left={this.Left}, Top={this.Top}");
             }
+            
+            Console.WriteLine($"📍 App startup position set to CAPTURE position ({this.Left}, {this.Top})");
         }
         
         private void CalculateEditorWindowPosition()
         {
             if (_editorWindow == null) return;
             
+            // 연속 캡처 모드에서는 위치 계산하지 않음
+            if (_isContinuousCaptureMode)
+            {
+                System.Diagnostics.Debug.WriteLine("🔄 Continuous mode: skipping editor window position calculation");
+                return;
+            }
+            
             // 화면 크기 가져오기
             var screenWidth = System.Windows.SystemParameters.PrimaryScreenWidth;
             var screenHeight = System.Windows.SystemParameters.PrimaryScreenHeight;
-            
-            // MainWindow 크기와 위치
-            var mainWindowWidth = this.Width;
-            var mainWindowHeight = this.Height;
-            var mainWindowLeft = this.Left;
-            var mainWindowTop = this.Top;
+            var workingArea = System.Windows.Forms.Screen.PrimaryScreen.WorkingArea;
             
             // EditorWindow 크기
             var editorWindowWidth = _editorWindow.Width;
             var editorWindowHeight = _editorWindow.Height;
             
-            // 두 창이 나란히 들어갈 수 있는지 확인
-            var totalWidth = mainWindowWidth + editorWindowWidth + 20; // 20px 간격
+            // Position windows in center of screen
+            var mainWindowWidth = this.ActualWidth;
+            var mainWindowHeight = this.Height;
             
-            if (totalWidth <= screenWidth)
-            {
-                // 화면에 두 창이 나란히 들어갈 수 있음
-                // MainWindow 오른쪽에 배치
-                _editorWindow.Left = mainWindowLeft + mainWindowWidth + 10; // 10px 간격
-                _editorWindow.Top = mainWindowTop;
-            }
-            else
-            {
-                // 화면이 작아서 겹쳐서 배치
-                // MainWindow와 약간 겹치게 배치
-                _editorWindow.Left = mainWindowLeft + mainWindowWidth - 100; // 100px 겹침
-                _editorWindow.Top = mainWindowTop + 30; // 30px 아래로
-            }
+            // Calculate total width needed (main window + gap + editor window)
+            var gap = 10;
+            var totalWidth = mainWindowWidth + gap + editorWindowWidth;
+            
+            // Center the main window considering editor window space
+            this.Left = workingArea.Left + (workingArea.Width - totalWidth) / 2;
+            this.Top = workingArea.Top + (workingArea.Height - mainWindowHeight) / 5; // Move even higher up
+            
+            // 편집창을 메인창 바로 옆에 배치 (10px 간격)
+            _editorWindow.Left = this.Left + mainWindowWidth + gap;
+            _editorWindow.Top = this.Top; // Same vertical position as main window
+            
+            System.Diagnostics.Debug.WriteLine($"📍 Windows positioned CENTER - Main: ({this.Left}, {this.Top}), Editor: ({_editorWindow.Left}, {_editorWindow.Top})");
             
             // 화면 밖으로 나가지 않도록 조정
             if (_editorWindow.Left + editorWindowWidth > screenWidth)
@@ -2881,9 +3504,25 @@ namespace ScreenshotDrag.Windows
             if (_editorWindow.Left < 0) _editorWindow.Left = 10;
             if (_editorWindow.Top < 0) _editorWindow.Top = 10;
             
+            // 메인창도 화면 밖으로 나가지 않도록 조정
+            if (this.Left + mainWindowWidth > screenWidth)
+            {
+                this.Left = screenWidth - mainWindowWidth - 10;
+            }
+            if (this.Top + mainWindowHeight > screenHeight)
+            {
+                this.Top = screenHeight - mainWindowHeight - 10;
+            }
+            if (this.Left < 0) this.Left = 10;
+            if (this.Top < 0) this.Top = 10;
+            
             // 편집창이 메인창보다 앞에 오도록 설정
             _editorWindow.Topmost = true;
-            _editorWindow.Activate();
+            // 연속 캡처 모드에서는 창을 활성화하지 않음
+            if (!_isContinuousCaptureMode)
+            {
+                _editorWindow.Activate();
+            }
         }
         
         #endregion
@@ -2892,6 +3531,20 @@ namespace ScreenshotDrag.Windows
         
         private void OpenEditorWindow()
         {
+            // 연속 캡처 모드에서는 절대 편집 창을 열지 않음 (최우선 체크)
+            if (_isContinuousCaptureMode)
+            {
+                System.Diagnostics.Debug.WriteLine("🔄 Continuous capture mode active: blocking editor window");
+                
+                // 편집 창이 열려있으면 강제로 닫기
+                if (_editorWindow != null)
+                {
+                    _editorWindow.Close();
+                    _editorWindow = null;
+                }
+                return;
+            }
+            
             // 편집 모드가 비활성화되어 있으면 편집 창을 열지 않음
             if (EditModeCheckBox.IsChecked == false)
             {
@@ -2926,20 +3579,26 @@ namespace ScreenshotDrag.Windows
             if (_editorWindow != null)
             {
                 _editorWindow.LoadNewImage(bitmap);
-                _editorWindow.Activate(); // 창을 앞으로 가져오기
+                // 연속 캡처 모드에서는 창을 앞으로 가져오지 않음
+                if (!_isContinuousCaptureMode)
+                {
+                    _editorWindow.Activate(); // 창을 앞으로 가져오기
+                    WriteDebugLog("🎨 Editor window activated for image update");
+                }
+                else
+                {
+                    WriteDebugLog("🔄 Continuous mode: skipping editor window activation");
+                }
             }
             else
             {
-                // 새 편집 창 열기
+                // Create new editor window
                 _editorWindow = new EditorWindow(bitmap);
                 
-                // 이미지 변경 이벤트 구독
+                // Subscribe to image change events
                 _editorWindow.ImageChanged += EditorWindow_ImageChanged;
                 
-                // 화면 크기를 고려한 위치 계산
-                CalculateEditorWindowPosition();
-                
-                // 창이 닫힐 때 이벤트 처리
+                // Handle window close
                 _editorWindow.Closed += (s, e) =>
                 {
                     if (_editorWindow != null)
@@ -2949,18 +3608,34 @@ namespace ScreenshotDrag.Windows
                     _editorWindow = null;
                 };
                 
-                // 일반 창으로 열기 (모달이 아님)
+                // Set position before showing to prevent jump
+                // Position editor window right next to main window
+                _editorWindow.Left = this.Left + this.ActualWidth + 10; // 10px gap from main window
+                _editorWindow.Top = this.Top; // Same vertical position as main window
+                _editorWindow.WindowStartupLocation = WindowStartupLocation.Manual;
+                
+                // Show editor window smoothly
                 _editorWindow.Show();
+                
+                WriteDebugLog($"🎨 Editor window opened");
             }
         }
         
         public void RestoreEditorWindow()
         {
+            // 연속 캡처 모드에서는 편집창을 복원하지 않음
+            if (_isContinuousCaptureMode)
+            {
+                System.Diagnostics.Debug.WriteLine("🔄 Continuous mode: preventing editor window restoration");
+                return;
+            }
+            
             // 편집 창이 숨겨져 있으면 복원
             if (_editorWindow != null && !_editorWindow.IsVisible)
             {
                 _editorWindow.Show();
                 _editorWindow.Activate();
+                System.Diagnostics.Debug.WriteLine("🎨 Editor window restored in RestoreEditorWindow");
             }
         }
         
@@ -3072,14 +3747,138 @@ namespace ScreenshotDrag.Windows
             else
             {
                 // 편집 모드가 활성화되고 선택된 이미지가 있으면 편집 창 열기
-                if (_selectedThumbnailIndices.Count > 0)
+                // BUT NOT during continuous capture mode
+                if (_selectedThumbnailIndices.Count > 0 && !_isContinuousCaptureMode)
                 {
                     OpenEditorWindow();
                 }
-                System.Diagnostics.Debug.WriteLine("🎨 편집 모드 활성화");
+                System.Diagnostics.Debug.WriteLine($"🎨 편집 모드 활성화 - IsContinuousMode: {_isContinuousCaptureMode}");
             }
         }
         
+        #endregion
+
+        #region New Design Event Handlers
+
+        // Window Controls
+        private void MinimizeButton_Click(object sender, RoutedEventArgs e)
+        {
+            this.WindowState = WindowState.Minimized;
+        }
+
+        private void MaximizeButton_Click(object sender, RoutedEventArgs e)
+        {
+            if (this.WindowState == WindowState.Maximized)
+                this.WindowState = WindowState.Normal;
+            else
+                this.WindowState = WindowState.Maximized;
+        }
+
+        private void CloseButton_Click(object sender, RoutedEventArgs e)
+        {
+            this.Close();
+        }
+
+        private void SettingsButton_Click(object sender, RoutedEventArgs e)
+        {
+            // Open settings window
+            var settingsWindow = new SettingsWindow();
+            settingsWindow.Owner = this;
+            settingsWindow.ShowDialog();
+        }
+
+        private void FeedbackButton_Click(object sender, RoutedEventArgs e)
+        {
+            // Open feedback window
+            try
+            {
+                var feedbackWindow = new FeedbackWindow();
+                feedbackWindow.Owner = this;
+                feedbackWindow.ShowDialog();
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show($"피드백 창을 열 수 없습니다: {ex.Message}", "오류", MessageBoxButton.OK, MessageBoxImage.Error);
+            }
+        }
+
+        // Capture Buttons
+
+        // Upgrade Section
+        private void LearnMoreButton_Click(object sender, RoutedEventArgs e)
+        {
+            try
+            {
+                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
+                {
+                    FileName = "https://github.com/your-repo/screenshotdrag",
+                    UseShellExecute = true
+                });
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show($"웹사이트를 열 수 없습니다: {ex.Message}", "오류", MessageBoxButton.OK, MessageBoxImage.Error);
+            }
+        }
+
+        private void RemoveAdsButton_Click(object sender, RoutedEventArgs e)
+        {
+            MessageBox.Show("Remove Ads 기능은 추후 구현 예정입니다.", "알림", MessageBoxButton.OK, MessageBoxImage.Information);
+        }
+
+        // Capture Grid Items
+        private void CaptureItem_Click(object sender, RoutedEventArgs e)
+        {
+            if (sender is Button button && button.Tag is string tag)
+            {
+                WriteDebugLog($"📸 Capture Item {tag} 클릭");
+                // Handle capture item selection
+                MessageBox.Show($"Capture {tag} 선택됨", "Capture Item", MessageBoxButton.OK, MessageBoxImage.Information);
+            }
+        }
+
+        // Editor Toolbar
+        // Editor functionality methods (placeholder for future implementation)
+        private void UndoButton_Click(object sender, RoutedEventArgs e)
+        {
+            MessageBox.Show("편집 기능은 추후 구현 예정입니다.", "알림", MessageBoxButton.OK, MessageBoxImage.Information);
+        }
+
+        private void ViewButton_Click(object sender, RoutedEventArgs e)
+        {
+            MessageBox.Show("보기 모드 기능은 추후 구현 예정입니다.", "알림", MessageBoxButton.OK, MessageBoxImage.Information);
+        }
+
+        private void ShapeButton_Click(object sender, RoutedEventArgs e)
+        {
+            MessageBox.Show("도형 도구는 추후 구현 예정입니다.", "알림", MessageBoxButton.OK, MessageBoxImage.Information);
+        }
+
+        private void PenButton_Click(object sender, RoutedEventArgs e)
+        {
+            MessageBox.Show("펜 도구는 추후 구현 예정입니다.", "알림", MessageBoxButton.OK, MessageBoxImage.Information);
+        }
+
+        private void ShareButton_Click(object sender, RoutedEventArgs e)
+        {
+            MessageBox.Show("공유 기능은 추후 구현 예정입니다.", "알림", MessageBoxButton.OK, MessageBoxImage.Information);
+        }
+
+        private void ColorButton_Click(object sender, RoutedEventArgs e)
+        {
+            if (sender is System.Windows.Shapes.Ellipse ellipse && ellipse.Tag is string colorTag)
+            {
+                MessageBox.Show($"색상 {colorTag} 선택 기능은 추후 구현 예정입니다.", "알림", MessageBoxButton.OK, MessageBoxImage.Information);
+            }
+        }
+
+        private void SaveButton_Click(object sender, RoutedEventArgs e)
+        {
+            MessageBox.Show("저장 기능은 추후 구현 예정입니다.", "알림", MessageBoxButton.OK, MessageBoxImage.Information);
+        }
+
+        // Temporary methods for compatibility
+
         #endregion
     }
 }

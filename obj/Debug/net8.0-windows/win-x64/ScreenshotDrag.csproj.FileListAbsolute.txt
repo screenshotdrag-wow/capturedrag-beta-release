@@ -26,3 +26,7 @@ C:\Users\USER\Desktop\screenshotdrag\obj\Debug\net8.0-windows\win-x64\Screenshot
 C:\Users\USER\Desktop\screenshotdrag\obj\Debug\net8.0-windows\win-x64\refint\ScreenshotDrag.dll
 C:\Users\USER\Desktop\screenshotdrag\obj\Debug\net8.0-windows\win-x64\ScreenshotDrag.genruntimeconfig.cache
 C:\Users\USER\Desktop\screenshotdrag\obj\Debug\net8.0-windows\win-x64\ref\ScreenshotDrag.dll
+C:\Users\USER\Desktop\screenshotdrag\obj\Debug\net8.0-windows\win-x64\Windows\EditorWindow.baml
+C:\Users\USER\Desktop\screenshotdrag\obj\Debug\net8.0-windows\win-x64\Windows\EditorWindow.g.cs
+C:\Users\USER\Desktop\screenshotdrag\obj\Debug\net8.0-windows\win-x64\Windows\FeedbackWindow.baml
+C:\Users\USER\Desktop\screenshotdrag\obj\Debug\net8.0-windows\win-x64\Windows\FeedbackWindow.g.cs

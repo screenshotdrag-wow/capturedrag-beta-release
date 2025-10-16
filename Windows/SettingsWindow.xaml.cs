@@ -3,6 +3,7 @@ using System.IO;
 using System.Runtime.InteropServices;
 using System.Windows;
 using Microsoft.Win32;
+using ScreenshotDrag.Utils;
 
 namespace ScreenshotDrag.Windows
 {
@@ -19,13 +20,6 @@ namespace ScreenshotDrag.Windows
         public static bool MinimizeToTray { get; private set; } = false;
         public static string StandardResolution { get; private set; } = "1920x1080";
 
-        // Hotkey support
-        private const int WM_HOTKEY = 0x0312;
-        private const int HOTKEY_ID = 9001;
-        private const uint MOD_CONTROL = 0x0002;
-        private const uint MOD_SHIFT = 0x0004;
-        private const uint VK_S = 0x53;
-
         [DllImport("user32.dll")]
         private static extern bool RegisterHotKey(IntPtr hWnd, int id, uint fsModifiers, uint vk);
 
@@ -34,16 +28,11 @@ namespace ScreenshotDrag.Windows
 
         public SettingsWindow()
         {
-            System.Diagnostics.Debug.WriteLine("🔧 SettingsWindow constructor called - NEW VERSION");
             InitializeComponent();
             LoadSettings();
             SetupEventHandlers();
             SetupHotkeySupport();
-            
-            // Set window position below the main window (not covering capture buttons)
             SetWindowPosition();
-            
-            System.Diagnostics.Debug.WriteLine("🔧 SettingsWindow initialized successfully");
         }
 
         private void SetWindowPosition()
@@ -86,12 +75,9 @@ namespace ScreenshotDrag.Windows
                 
                 this.Left = leftPosition;
                 this.Top = topPosition;
-                
-                System.Diagnostics.Debug.WriteLine($"📍 Settings window positioned at: Left={this.Left}, Top={this.Top}");
             }
             else
             {
-                // Fallback to center screen if main window not available
                 this.WindowStartupLocation = WindowStartupLocation.CenterScreen;
             }
         }
@@ -111,10 +97,8 @@ namespace ScreenshotDrag.Windows
                     }
                 }
             }
-            catch (Exception ex)
+            catch
             {
-                System.Diagnostics.Debug.WriteLine($"Failed to load settings: {ex.Message}");
-                // Use default values
             }
 
             // Update UI
@@ -162,10 +146,8 @@ namespace ScreenshotDrag.Windows
             }
             catch (Exception ex)
             {
-                System.Diagnostics.Debug.WriteLine($"Error in OKButton_Click: {ex.Message}");
                 MessageBox.Show($"Failed to save settings: {ex.Message}", "Error", 
                     MessageBoxButton.OK, MessageBoxImage.Error);
-                // Don't close the window if there's an error
             }
         }
 
@@ -203,8 +185,6 @@ namespace ScreenshotDrag.Windows
                         key.SetValue(REGISTRY_VALUE_START_WITH_WINDOWS, StartWithWindows);
                         key.SetValue(REGISTRY_VALUE_MINIMIZE_TO_TRAY, MinimizeToTray);
                         key.SetValue(REGISTRY_VALUE_STANDARD_RESOLUTION, StandardResolution);
-
-                        System.Diagnostics.Debug.WriteLine("Settings saved successfully");
                     }
                     else
                     {
@@ -212,21 +192,15 @@ namespace ScreenshotDrag.Windows
                     }
                 }
                 
-                // Handle Windows startup registration (separate try-catch to not fail entire save)
                 try
                 {
                     SetStartupWithWindows(StartWithWindows);
                 }
-                catch (Exception startupEx)
-                {
-                    System.Diagnostics.Debug.WriteLine($"Failed to set startup (non-critical): {startupEx.Message}");
-                    // Don't throw - startup setting is not critical
-                }
+                catch { }
             }
-            catch (Exception ex)
+            catch
             {
-                System.Diagnostics.Debug.WriteLine($"Failed to save settings: {ex.Message}");
-                throw; // Re-throw to be handled by OKButton_Click
+                throw;
             }
         }
         
@@ -241,42 +215,31 @@ namespace ScreenshotDrag.Windows
                 {
                     if (key == null)
                     {
-                        System.Diagnostics.Debug.WriteLine("Failed to open startup registry key");
                         return;
                     }
                     
                     if (enable)
                     {
-                        // Get the executable path (compatible with single-file deployment)
                         var exePath = System.Environment.ProcessPath ?? 
                                      System.IO.Path.Combine(AppContext.BaseDirectory, "ScreenshotDrag.exe");
                         
-                        // Validate path exists
                         if (string.IsNullOrEmpty(exePath) || !System.IO.File.Exists(exePath))
                         {
-                            System.Diagnostics.Debug.WriteLine($"Invalid executable path: {exePath}");
                             return;
                         }
                         
                         key.SetValue(appName, $"\"{exePath}\"");
-                        System.Diagnostics.Debug.WriteLine($"Added to startup: {exePath}");
                     }
                     else
                     {
-                        // Remove from startup
                         if (key.GetValue(appName) != null)
                         {
                             key.DeleteValue(appName);
-                            System.Diagnostics.Debug.WriteLine("Removed from startup");
                         }
                     }
                 }
             }
-            catch (Exception ex)
-            {
-                System.Diagnostics.Debug.WriteLine($"Failed to set startup: {ex.Message}");
-                // Don't throw - this is not critical
-            }
+            catch { }
         }
 
         private void FolderPathTextBlock_MouseLeftButtonDown(object sender, System.Windows.Input.MouseButtonEventArgs e)
@@ -305,7 +268,7 @@ namespace ScreenshotDrag.Windows
         public static string GetScreenshotFolder()
         {
             if (!SaveToLocalFolder)
-                return null;
+                return string.Empty;
 
             var documentsPath = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
             var screenshotFolder = Path.Combine(documentsPath, "ScreenshotDrag");
@@ -320,52 +283,15 @@ namespace ScreenshotDrag.Windows
 
         private void SetupHotkeySupport()
         {
-            // Register hotkey when window is loaded
-            this.SourceInitialized += (s, e) =>
-            {
-                var windowHandle = new System.Windows.Interop.WindowInteropHelper(this).Handle;
-                
-                // Add hook for WM_HOTKEY messages
-                var source = System.Windows.Interop.HwndSource.FromHwnd(windowHandle);
-                source?.AddHook(WndProc);
-                
-                // Register the hotkey
-                bool success = RegisterHotKey(windowHandle, HOTKEY_ID, MOD_CONTROL | MOD_SHIFT, VK_S);
-                System.Diagnostics.Debug.WriteLine($"Settings Window Hotkey registration: {(success ? "Success" : "Failed")}");
-            };
-        }
-
-        private IntPtr WndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
-        {
-            if (msg == WM_HOTKEY && wParam.ToInt32() == HOTKEY_ID)
-            {
-                System.Diagnostics.Debug.WriteLine("Hotkey pressed in Settings Window: Ctrl+Shift+S");
-                
-                // Start capture from settings window
-                Dispatcher.Invoke(() =>
-                {
-                    if (Application.Current.MainWindow is MainWindow mainWindow)
-                    {
-                        mainWindow.StartCapture();
-                    }
-                });
-                
-                handled = true;
-            }
-            return IntPtr.Zero;
+            // Settings window initialization
         }
 
         protected override void OnClosed(EventArgs e)
         {
-            // Unregister hotkey when window is closed
-            var windowHandle = new System.Windows.Interop.WindowInteropHelper(this).Handle;
-            if (windowHandle != IntPtr.Zero)
-            {
-                UnregisterHotKey(windowHandle, HOTKEY_ID);
-                System.Diagnostics.Debug.WriteLine("Settings Window Hotkey unregistered");
-            }
-            
             base.OnClosed(e);
         }
     }
 }
+
+
+

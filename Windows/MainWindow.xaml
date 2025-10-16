@@ -73,217 +73,271 @@
             <DropShadowEffect Color="#000000" Opacity="0.05" ShadowDepth="0" BlurRadius="10"/>
         </Grid.Effect>
         <Grid.RowDefinitions>
-            <RowDefinition Height="Auto"/>
-            <RowDefinition Height="Auto"/>
-            <RowDefinition Height="*"/>
-            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/> <!-- Top buttons area -->
+            <RowDefinition Height="*"/>  <!-- Main content area -->
         </Grid.RowDefinitions>
 
-        <!-- Title and Top Toolbar -->
-        <Border Grid.Row="0" Background="White" Margin="0,0,0,10" Height="60" CornerRadius="0">
+        <!-- Top Buttons Area -->
+        <Border Grid.Row="0" Background="White" Margin="20,0,20,10" CornerRadius="0">
             <Border.Effect>
                 <DropShadowEffect Color="#000000" Opacity="0.08" ShadowDepth="2" BlurRadius="8"/>
             </Border.Effect>
-            <Grid Margin="20,0,20,0">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="*"/>
-                    <ColumnDefinition Width="Auto"/>
-                </Grid.ColumnDefinitions>
-                
-                <!-- Title on the left -->
-                <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
-                    <TextBlock Text="📸" FontSize="20" Margin="0,0,10,0" VerticalAlignment="Center"/>
-                    <TextBlock Text="Screenshot Drag" 
-                               FontSize="18" 
-                               FontWeight="SemiBold" 
-                               Foreground="#1F2937"
-                               FontFamily="Segoe UI"
-                               VerticalAlignment="Center"/>
-                </StackPanel>
-                
-                <!-- Right side icons -->
-                <StackPanel Grid.Column="1" 
-                            Orientation="Horizontal" 
-                            VerticalAlignment="Center">
-                    <Border Background="#F3F4F6" 
-                            CornerRadius="8" 
-                            Padding="10,8" 
-                            Margin="0,0,8,0"
-                            Cursor="Hand"
-                            MouseLeftButtonDown="OpenFolderButton_Click"
-                            ToolTip="Open screenshots folder">
-                        <Border.Effect>
-                            <DropShadowEffect Color="#000000" Opacity="0.08" ShadowDepth="1" BlurRadius="4"/>
-                        </Border.Effect>
-                        <Border.Style>
-                            <Style TargetType="Border">
+            <StackPanel Margin="0,0,0,0">
+                <!-- Title and Icons -->
+                <Grid Margin="0,0,0,15">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    
+                    <!-- Title on the left -->
+                    <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                        <TextBlock Text="📸" FontSize="20" Margin="0,0,10,0" VerticalAlignment="Center"/>
+                        <TextBlock Text="Screenshot Drag" 
+                                   FontSize="18" 
+                                   FontWeight="SemiBold" 
+                                   Foreground="#1F2937"
+                                   FontFamily="Segoe UI"
+                                   VerticalAlignment="Center"/>
+                    </StackPanel>
+                    
+                    <!-- Right side icons -->
+                    <StackPanel Grid.Column="1" 
+                                Orientation="Horizontal" 
+                                VerticalAlignment="Center">
+                        <Border Background="#F3F4F6" 
+                                CornerRadius="8" 
+                                Padding="10,8" 
+                                Margin="0,0,8,0"
+                                Cursor="Hand"
+                                MouseLeftButtonDown="OpenFolderButton_Click"
+                                ToolTip="Open screenshots folder">
+                            <Border.Effect>
+                                <DropShadowEffect Color="#000000" Opacity="0.08" ShadowDepth="1" BlurRadius="4"/>
+                            </Border.Effect>
+                            <Border.Style>
+                                <Style TargetType="Border">
+                                    <Style.Triggers>
+                                        <Trigger Property="IsMouseOver" Value="True">
+                                            <Setter Property="Background" Value="#E5E7EB"/>
+                                        </Trigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Border.Style>
+                            <TextBlock Text="📁" FontSize="16"/>
+                        </Border>
+                        <Border Background="#F3F4F6" 
+                                CornerRadius="8" 
+                                Padding="10,8" 
+                                Margin="0,0,8,0"
+                                Cursor="Hand"
+                                MouseLeftButtonDown="FeedbackButton_Click"
+                                ToolTip="Send feedback or report bugs">
+                            <Border.Effect>
+                                <DropShadowEffect Color="#000000" Opacity="0.08" ShadowDepth="1" BlurRadius="4"/>
+                            </Border.Effect>
+                            <Border.Style>
+                                <Style TargetType="Border">
+                                    <Style.Triggers>
+                                        <Trigger Property="IsMouseOver" Value="True">
+                                            <Setter Property="Background" Value="#E5E7EB"/>
+                                        </Trigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Border.Style>
+                            <TextBlock Text="💬" FontSize="16"/>
+                        </Border>
+                        <Border Background="#F3F4F6" 
+                                CornerRadius="8" 
+                                Padding="10,8"
+                                Cursor="Hand"
+                                MouseLeftButtonDown="SettingsButton_Click"
+                                ToolTip="Settings">
+                            <Border.Effect>
+                                <DropShadowEffect Color="#000000" Opacity="0.08" ShadowDepth="1" BlurRadius="4"/>
+                            </Border.Effect>
+                            <Border.Style>
+                                <Style TargetType="Border">
+                                    <Style.Triggers>
+                                        <Trigger Property="IsMouseOver" Value="True">
+                                            <Setter Property="Background" Value="#E5E7EB"/>
+                                        </Trigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Border.Style>
+                            <TextBlock Text="⚙️" FontSize="16"/>
+                        </Border>
+                    </StackPanel>
+                </Grid>
+
+                <!-- Capture Buttons -->
+                <Grid Margin="0,0,0,15">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="15"/>
+                        <ColumnDefinition Width="*"/>
+                    </Grid.ColumnDefinitions>
+                    
+                    <!-- New Capture Button -->
+                    <Button Name="NewCaptureButton" 
+                            Grid.Column="0"
+                            Height="75"
+                            Padding="16,12"
+                            Click="NewCaptureButton_Click"
+                            Foreground="White"
+                            BorderThickness="0"
+                            FontSize="14"
+                            FontWeight="Bold"
+                            FontFamily="Segoe UI"
+                            Cursor="Hand">
+                        <Button.Background>
+                            <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                                <GradientStop Color="#4682B4" Offset="0"/>
+                                <GradientStop Color="#2E5A88" Offset="1"/>
+                            </LinearGradientBrush>
+                        </Button.Background>
+                        <Button.Content>
+                            <StackPanel Orientation="Vertical" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+                                    <TextBlock Text="✂️" FontSize="18" VerticalAlignment="Center" Margin="0,0,8,0" Foreground="White">
+                                        <TextBlock.Effect>
+                                            <DropShadowEffect Color="#000000" BlurRadius="4" ShadowDepth="1" Opacity="0.3"/>
+                                        </TextBlock.Effect>
+                                    </TextBlock>
+                                    <TextBlock Text="One" FontSize="20" FontWeight="SemiBold" VerticalAlignment="Center" Foreground="White">
+                                        <TextBlock.Effect>
+                                            <DropShadowEffect Color="#000000" BlurRadius="4" ShadowDepth="1" Opacity="0.3"/>
+                                        </TextBlock.Effect>
+                                    </TextBlock>
+                                </StackPanel>
+                                <TextBlock Text="/ Alt + S" FontSize="14" Foreground="#D0D0D0" HorizontalAlignment="Center" Margin="0,4,0,0" FontWeight="Medium">
+                                    <TextBlock.Effect>
+                                        <DropShadowEffect Color="#000000" BlurRadius="3" ShadowDepth="1" Opacity="0.3"/>
+                                    </TextBlock.Effect>
+                                </TextBlock>
+                            </StackPanel>
+                        </Button.Content>
+                        <Button.Style>
+                            <Style TargetType="Button" BasedOn="{StaticResource ModernButtonStyle}">
+                                <Setter Property="Effect">
+                                    <Setter.Value>
+                                        <DropShadowEffect Color="#3B82F6" Opacity="0.35" ShadowDepth="3" BlurRadius="15"/>
+                                    </Setter.Value>
+                                </Setter>
                                 <Style.Triggers>
                                     <Trigger Property="IsMouseOver" Value="True">
-                                        <Setter Property="Background" Value="#E5E7EB"/>
+                                        <Setter Property="Background">
+                                            <Setter.Value>
+                                                <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                                                    <GradientStop Color="#3B82F6" Offset="0"/>
+                                                    <GradientStop Color="#2563EB" Offset="1"/>
+                                                </LinearGradientBrush>
+                                            </Setter.Value>
+                                        </Setter>
+                                        <Setter Property="Effect">
+                                            <Setter.Value>
+                                                <DropShadowEffect Color="#3B82F6" Opacity="0.5" ShadowDepth="4" BlurRadius="20"/>
+                                            </Setter.Value>
+                                        </Setter>
+                                    </Trigger>
+                                    <Trigger Property="IsPressed" Value="True">
+                                        <Setter Property="Background">
+                                            <Setter.Value>
+                                                <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                                                    <GradientStop Color="#2563EB" Offset="0"/>
+                                                    <GradientStop Color="#1D4ED8" Offset="1"/>
+                                                </LinearGradientBrush>
+                                            </Setter.Value>
+                                        </Setter>
                                     </Trigger>
                                 </Style.Triggers>
                             </Style>
-                        </Border.Style>
-                        <TextBlock Text="📁" FontSize="16"/>
-                    </Border>
-                    <Border Background="#F3F4F6" 
-                            CornerRadius="8" 
-                            Padding="10,8"
-                            Cursor="Hand"
-                            MouseLeftButtonDown="SettingsButton_Click"
-                            ToolTip="Settings">
-                        <Border.Effect>
-                            <DropShadowEffect Color="#000000" Opacity="0.08" ShadowDepth="1" BlurRadius="4"/>
-                        </Border.Effect>
-                        <Border.Style>
-                            <Style TargetType="Border">
+                        </Button.Style>
+                    </Button>
+
+                    <!-- Continuous Capture Button -->
+                    <Button Name="ContinuousCaptureButton" 
+                            Grid.Column="2"
+                            Height="75"
+                            Padding="16,12"
+                            Click="ContinuousCaptureButton_Click"
+                            Foreground="White"
+                            BorderThickness="0"
+                            FontSize="14"
+                            FontWeight="Bold"
+                            FontFamily="Segoe UI"
+                            Cursor="Hand">
+                        <Button.Background>
+                            <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                                <GradientStop Color="#1E3A8A" Offset="0"/>
+                                <GradientStop Color="#1E40AF" Offset="1"/>
+                            </LinearGradientBrush>
+                        </Button.Background>
+                        <Button.Content>
+                            <StackPanel Orientation="Vertical" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+                                    <TextBlock FontSize="18" VerticalAlignment="Center" Margin="0,0,8,0" Foreground="White">
+                                        <TextBlock.Effect>
+                                            <DropShadowEffect Color="#000000" BlurRadius="4" ShadowDepth="1" Opacity="0.3"/>
+                                        </TextBlock.Effect>
+                                        <Run Text="✂️✂️"/>
+                                    </TextBlock>
+                                    <TextBlock Text="Multiple" FontSize="20" FontWeight="SemiBold" VerticalAlignment="Center" Foreground="White">
+                                        <TextBlock.Effect>
+                                            <DropShadowEffect Color="#000000" BlurRadius="4" ShadowDepth="1" Opacity="0.3"/>
+                                        </TextBlock.Effect>
+                                    </TextBlock>
+                                </StackPanel>
+                                <TextBlock Text="/ Alt + D" FontSize="14" Foreground="#D0D0D0" HorizontalAlignment="Center" Margin="0,4,0,0" FontWeight="Medium">
+                                    <TextBlock.Effect>
+                                        <DropShadowEffect Color="#000000" BlurRadius="3" ShadowDepth="1" Opacity="0.3"/>
+                                    </TextBlock.Effect>
+                                </TextBlock>
+                            </StackPanel>
+                        </Button.Content>
+                        <Button.Style>
+                            <Style TargetType="Button" BasedOn="{StaticResource ModernButtonStyle}">
+                                <Setter Property="Effect">
+                                    <Setter.Value>
+                                        <DropShadowEffect Color="#1D4ED8" Opacity="0.35" ShadowDepth="3" BlurRadius="15"/>
+                                    </Setter.Value>
+                                </Setter>
                                 <Style.Triggers>
                                     <Trigger Property="IsMouseOver" Value="True">
-                                        <Setter Property="Background" Value="#E5E7EB"/>
+                                        <Setter Property="Background">
+                                            <Setter.Value>
+                                                <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                                                    <GradientStop Color="#1D4ED8" Offset="0"/>
+                                                    <GradientStop Color="#1E40AF" Offset="1"/>
+                                                </LinearGradientBrush>
+                                            </Setter.Value>
+                                        </Setter>
+                                        <Setter Property="Effect">
+                                            <Setter.Value>
+                                                <DropShadowEffect Color="#1D4ED8" Opacity="0.5" ShadowDepth="4" BlurRadius="20"/>
+                                            </Setter.Value>
+                                        </Setter>
+                                    </Trigger>
+                                    <Trigger Property="IsPressed" Value="True">
+                                        <Setter Property="Background">
+                                            <Setter.Value>
+                                                <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                                                    <GradientStop Color="#1E40AF" Offset="0"/>
+                                                    <GradientStop Color="#1E3A8A" Offset="1"/>
+                                                </LinearGradientBrush>
+                                            </Setter.Value>
+                                        </Setter>
                                     </Trigger>
                                 </Style.Triggers>
                             </Style>
-                        </Border.Style>
-                        <TextBlock Text="⚙️" FontSize="16"/>
-                    </Border>
-                </StackPanel>
-            </Grid>
+                        </Button.Style>
+                    </Button>
+                </Grid>
+            </StackPanel>
         </Border>
 
         <!-- Main Content -->
         <StackPanel Grid.Row="1" Margin="20,0,20,0">
-            <!-- Capture Buttons Grid -->
-            <Grid Margin="0,0,0,12">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="*"/>
-                    <ColumnDefinition Width="15"/>
-                    <ColumnDefinition Width="*"/>
-                </Grid.ColumnDefinitions>
-                
-                <!-- New Capture Button -->
-                <Button Name="NewCaptureButton" 
-                        Grid.Column="0"
-                        Height="60"
-                        Padding="16,12"
-                        Click="NewCaptureButton_Click"
-                        Foreground="White"
-                        BorderThickness="0"
-                        FontSize="14"
-                        FontWeight="Bold"
-                        FontFamily="Segoe UI"
-                        Cursor="Hand">
-                    <Button.Background>
-                        <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
-                            <GradientStop Color="#667EEA" Offset="0"/>
-                            <GradientStop Color="#764BA2" Offset="1"/>
-                        </LinearGradientBrush>
-                    </Button.Background>
-                    <Button.Content>
-                        <StackPanel Orientation="Vertical" HorizontalAlignment="Center">
-                            <TextBlock Text="📸" FontSize="22" HorizontalAlignment="Center" Margin="0,0,0,2"/>
-                            <TextBlock Text="New Capture" FontSize="12" FontWeight="SemiBold" HorizontalAlignment="Center"/>
-                        </StackPanel>
-                    </Button.Content>
-                    <Button.Style>
-                        <Style TargetType="Button" BasedOn="{StaticResource ModernButtonStyle}">
-                            <Setter Property="Effect">
-                                <Setter.Value>
-                                    <DropShadowEffect Color="#667EEA" Opacity="0.35" ShadowDepth="3" BlurRadius="15"/>
-                                </Setter.Value>
-                            </Setter>
-                            <Style.Triggers>
-                                <Trigger Property="IsMouseOver" Value="True">
-                                    <Setter Property="Background">
-                                        <Setter.Value>
-                                            <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
-                                                <GradientStop Color="#5A67D8" Offset="0"/>
-                                                <GradientStop Color="#6B46C1" Offset="1"/>
-                                            </LinearGradientBrush>
-                                        </Setter.Value>
-                                    </Setter>
-                                    <Setter Property="Effect">
-                                        <Setter.Value>
-                                            <DropShadowEffect Color="#667EEA" Opacity="0.5" ShadowDepth="4" BlurRadius="20"/>
-                                        </Setter.Value>
-                                    </Setter>
-                                </Trigger>
-                                <Trigger Property="IsPressed" Value="True">
-                                    <Setter Property="Background">
-                                        <Setter.Value>
-                                            <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
-                                                <GradientStop Color="#4C51BF" Offset="0"/>
-                                                <GradientStop Color="#553C9A" Offset="1"/>
-                                            </LinearGradientBrush>
-                                        </Setter.Value>
-                                    </Setter>
-                                </Trigger>
-                            </Style.Triggers>
-                        </Style>
-                    </Button.Style>
-                </Button>
-
-                <!-- Continuous Capture Button -->
-                <Button Name="ContinuousCaptureButton" 
-                        Grid.Column="2"
-                        Height="60"
-                        Padding="16,12"
-                        Click="ContinuousCaptureButton_Click"
-                        Foreground="White"
-                        BorderThickness="0"
-                        FontSize="14"
-                        FontWeight="Bold"
-                        FontFamily="Segoe UI"
-                        Cursor="Hand">
-                    <Button.Background>
-                        <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
-                            <GradientStop Color="#F093FB" Offset="0"/>
-                            <GradientStop Color="#F5576C" Offset="1"/>
-                        </LinearGradientBrush>
-                    </Button.Background>
-                    <Button.Content>
-                        <StackPanel Orientation="Vertical" HorizontalAlignment="Center">
-                            <TextBlock Text="🔁" FontSize="22" HorizontalAlignment="Center" Margin="0,0,0,2"/>
-                            <TextBlock Text="Multi Capture" FontSize="12" FontWeight="SemiBold" HorizontalAlignment="Center"/>
-                        </StackPanel>
-                    </Button.Content>
-                    <Button.Style>
-                        <Style TargetType="Button" BasedOn="{StaticResource ModernButtonStyle}">
-                            <Setter Property="Effect">
-                                <Setter.Value>
-                                    <DropShadowEffect Color="#F5576C" Opacity="0.35" ShadowDepth="3" BlurRadius="15"/>
-                                </Setter.Value>
-                            </Setter>
-                            <Style.Triggers>
-                                <Trigger Property="IsMouseOver" Value="True">
-                                    <Setter Property="Background">
-                                        <Setter.Value>
-                                            <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
-                                                <GradientStop Color="#E879F9" Offset="0"/>
-                                                <GradientStop Color="#EC4899" Offset="1"/>
-                                            </LinearGradientBrush>
-                                        </Setter.Value>
-                                    </Setter>
-                                    <Setter Property="Effect">
-                                        <Setter.Value>
-                                            <DropShadowEffect Color="#F5576C" Opacity="0.5" ShadowDepth="4" BlurRadius="20"/>
-                                        </Setter.Value>
-                                    </Setter>
-                                </Trigger>
-                                <Trigger Property="IsPressed" Value="True">
-                                    <Setter Property="Background">
-                                        <Setter.Value>
-                                            <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
-                                                <GradientStop Color="#D946EF" Offset="0"/>
-                                                <GradientStop Color="#DB2777" Offset="1"/>
-                                            </LinearGradientBrush>
-                                        </Setter.Value>
-                                    </Setter>
-                                </Trigger>
-                            </Style.Triggers>
-                        </Style>
-                    </Button.Style>
-                </Button>
-            </Grid>
 
         <!-- Advertisement Banner -->
         <Grid Margin="0,10,0,0">
@@ -454,145 +508,112 @@
             </Border>
         </Grid>
 
-        </StackPanel>
+            <!-- Header -->
+            <Border Background="#F9FAFB" CornerRadius="12" Padding="16,8" Margin="0,10,0,5">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    
+                    <!-- Title on the left -->
+                    <TextBlock Grid.Column="0"
+                               Text="📸 My Screenshots" 
+                               FontSize="15" 
+                               FontWeight="SemiBold" 
+                               Foreground="#374151"
+                               FontFamily="Segoe UI"
+                               VerticalAlignment="Center"/>
+                    
+                    <!-- Right side controls -->
+                    <StackPanel Grid.Column="1" Orientation="Horizontal">
+                        <!-- Edit Mode Checkbox -->
+                        <Border Background="#EEF2FF" 
+                                CornerRadius="8" 
+                                Padding="10,6" 
+                                Margin="0,0,12,0">
+                            <Border.Effect>
+                                <DropShadowEffect Color="#4F46E5" Opacity="0.1" ShadowDepth="1" BlurRadius="4"/>
+                            </Border.Effect>
+                            <CheckBox Name="EditModeCheckBox"
+                                     IsChecked="True"
+                                     VerticalAlignment="Center">
+                                <CheckBox.Content>
+                                    <StackPanel Orientation="Horizontal">
+                                        <TextBlock Text="✏️" FontSize="12" Margin="0,0,6,0"/>
+                                        <TextBlock Text="Edit Mode" FontSize="12" FontWeight="Medium" Foreground="#4F46E5"/>
+                                    </StackPanel>
+                                </CheckBox.Content>
+                            </CheckBox>
+                        </Border>
+                        
+                        <!-- Clear All Button -->
+                        <Border Background="#FEE2E2" 
+                                CornerRadius="8" 
+                                Padding="10,6" 
+                                Cursor="Hand"
+                                MouseLeftButtonDown="ClearAllButton_Click">
+                            <Border.Effect>
+                                <DropShadowEffect Color="#EF4444" Opacity="0.1" ShadowDepth="1" BlurRadius="4"/>
+                            </Border.Effect>
+                            <Border.Style>
+                                <Style TargetType="Border">
+                                    <Style.Triggers>
+                                        <Trigger Property="IsMouseOver" Value="True">
+                                            <Setter Property="Background" Value="#FECACA"/>
+                                        </Trigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Border.Style>
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Text="🗑️" FontSize="12" Margin="0,0,6,0"/>
+                                <TextBlock Text="Clear All" FontSize="12" FontWeight="Medium" Foreground="#DC2626"/>
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+                </Grid>
+            </Border>
 
-        <!-- Captured Images Area -->
-        <Border Grid.Row="2" Background="White" Margin="20,10,20,20" CornerRadius="12" Name="CapturesGroupBox" MinHeight="520">
+            <!-- Captured Images Area -->
+            <Border Background="White" Margin="0,5,0,5" CornerRadius="12" Name="CapturesGroupBox">
             <Border.Effect>
                 <DropShadowEffect Color="#000000" Opacity="0.05" ShadowDepth="2" BlurRadius="8"/>
             </Border.Effect>
-            <Grid>
-                <Grid.RowDefinitions>
-                    <RowDefinition Height="Auto"/>
-                    <RowDefinition Height="*"/>
-                </Grid.RowDefinitions>
-                
-                <!-- Header -->
-                <Border Grid.Row="0" Background="#F9FAFB" CornerRadius="12,12,0,0" Padding="16,12">
-                    <Grid>
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*"/>
-                            <ColumnDefinition Width="Auto"/>
-                        </Grid.ColumnDefinitions>
-                        
-                        <!-- Title on the left -->
-                        <TextBlock Grid.Column="0"
-                                   Text="📸 My Screenshots" 
-                                   FontSize="15" 
-                                   FontWeight="SemiBold" 
-                                   Foreground="#374151"
-                                   FontFamily="Segoe UI"
-                                   VerticalAlignment="Center"/>
-                        
-                        <!-- Right side controls -->
-                        <StackPanel Grid.Column="1" Orientation="Horizontal">
-                            <!-- Edit Mode Checkbox -->
-                            <Border Background="#EEF2FF" 
-                                    CornerRadius="8" 
-                                    Padding="10,6" 
-                                    Margin="0,0,12,0">
-                                <Border.Effect>
-                                    <DropShadowEffect Color="#4F46E5" Opacity="0.1" ShadowDepth="1" BlurRadius="4"/>
-                                </Border.Effect>
-                                <CheckBox Name="EditModeCheckBox"
-                                         IsChecked="True"
-                                         VerticalAlignment="Center"
-                                         ToolTip="Uncheck to disable editor window">
-                                    <StackPanel Orientation="Horizontal">
-                                        <TextBlock Text="✏️" FontSize="14" Margin="0,0,5,0" VerticalAlignment="Center"/>
-                                        <TextBlock Text="Edit Mode" 
-                                                  FontSize="12" 
-                                                  FontWeight="SemiBold"
-                                                  Foreground="#4F46E5"
-                                                  FontFamily="Segoe UI"
-                                                  VerticalAlignment="Center"/>
-                                    </StackPanel>
-                                </CheckBox>
-                            </Border>
-                            
-                            <!-- Clear All Button -->
-                            <Border Name="ClearAllButton"
-                                    CornerRadius="8" 
-                                    Padding="12,6"
-                                    Cursor="Hand"
-                                    MouseLeftButtonDown="ClearAllButton_Click"
-                                    ToolTip="Clear all captures">
-                                <Border.Background>
-                                    <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
-                                        <GradientStop Color="#FEE2E2" Offset="0"/>
-                                        <GradientStop Color="#FECACA" Offset="1"/>
-                                    </LinearGradientBrush>
-                                </Border.Background>
-                                <Border.Effect>
-                                    <DropShadowEffect Color="#DC2626" Opacity="0.15" ShadowDepth="1" BlurRadius="6"/>
-                                </Border.Effect>
-                                <Border.Style>
-                                    <Style TargetType="Border">
-                                        <Style.Triggers>
-                                            <Trigger Property="IsMouseOver" Value="True">
-                                                <Setter Property="Background">
-                                                    <Setter.Value>
-                                                        <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
-                                                            <GradientStop Color="#FCA5A5" Offset="0"/>
-                                                            <GradientStop Color="#EF4444" Offset="1"/>
-                                                        </LinearGradientBrush>
-                                                    </Setter.Value>
-                                                </Setter>
-                                                <Setter Property="Effect">
-                                                    <Setter.Value>
-                                                        <DropShadowEffect Color="#DC2626" Opacity="0.3" ShadowDepth="2" BlurRadius="10"/>
-                                                    </Setter.Value>
-                                                </Setter>
-                                            </Trigger>
-                                        </Style.Triggers>
-                                    </Style>
-                                </Border.Style>
-                                <StackPanel Orientation="Horizontal">
-                                    <TextBlock Text="🗑" FontSize="14" Margin="0,0,6,0" VerticalAlignment="Center"/>
-                                    <TextBlock Text="Clear All" 
-                                               FontSize="12" 
-                                               FontWeight="Bold"
-                                               Foreground="#DC2626"
-                                               FontFamily="Segoe UI"
-                                               VerticalAlignment="Center"/>
-                                </StackPanel>
-                            </Border>
-                        </StackPanel>
-                    </Grid>
+            <!-- Images Panel -->
+            <Border 
+                        BorderBrush="#E8EAED" 
+                        BorderThickness="2" 
+                        CornerRadius="8" 
+                        Background="#FAFBFC" 
+                        ClipToBounds="False"
+                        Margin="0,10,0,10">
+                    <Canvas Name="CapturedImagesPanel" 
+                           HorizontalAlignment="Stretch"
+                           VerticalAlignment="Stretch"
+                           MinWidth="800"
+                           MinHeight="900"
+                           AllowDrop="True"
+                           Drop="CapturedImagesPanel_Drop"
+                           DragOver="CapturedImagesPanel_DragOver"
+                           ClipToBounds="False">
+                        <Canvas.Background>
+                            <!-- Drag-selectable area background with subtle pattern -->
+                            <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                                <GradientStop Color="#F0F4F8" Offset="0.0"/>
+                                <GradientStop Color="#E8EDF3" Offset="1.0"/>
+                            </LinearGradientBrush>
+                        </Canvas.Background>
+                        <!-- Selection rectangle for drag-selection -->
+                        <Rectangle Name="DragSelectionRectangle"
+                                   Stroke="#3B82F6"
+                                   StrokeThickness="2"
+                                   Fill="#333B82F6"
+                                   Visibility="Collapsed"/>
+                    </Canvas>
                 </Border>
-                
-                <!-- Images Panel -->
-                <ScrollViewer Grid.Row="1"
-                             HorizontalScrollBarVisibility="Disabled" 
-                             VerticalScrollBarVisibility="Disabled"
-                             Name="CapturesScrollViewer"
-                             AllowDrop="True"
-                             Padding="25"
-                             CanContentScroll="False"
-                             PanningMode="VerticalOnly"
-                             IsManipulationEnabled="True">
-                    <Border BorderBrush="#E8EAED" BorderThickness="2" CornerRadius="8" Background="#FAFBFC" ClipToBounds="False">
-                        <Canvas Name="CapturedImagesPanel" 
-                               HorizontalAlignment="Stretch"
-                               VerticalAlignment="Stretch"
-                               MinWidth="600"
-                               MinHeight="380"
-                               AllowDrop="True"
-                               Drop="CapturedImagesPanel_Drop"
-                               DragOver="CapturedImagesPanel_DragOver"
-                               ClipToBounds="False">
-                            <Canvas.Background>
-                                <!-- Drag-selectable area background with subtle pattern -->
-                                <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
-                                    <GradientStop Color="#F0F4F8" Offset="0.0"/>
-                                    <GradientStop Color="#E8EDF3" Offset="1.0"/>
-                                </LinearGradientBrush>
-                            </Canvas.Background>
-                        </Canvas>
-                    </Border>
-                </ScrollViewer>
-            </Grid>
-        </Border>
+            </Border>
+
+        </StackPanel>
 
     </Grid>
 </Window>

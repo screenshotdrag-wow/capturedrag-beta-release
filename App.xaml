@@ -5,6 +5,21 @@
     <Application.Resources>
         
         <!-- ========================================
+             Global Font Settings
+        ========================================= -->
+        <!-- 기본 폰트: Arial (클래식한 산세리프 폰트, 깔끔하고 범용적) -->
+        <!-- 다른 옵션: "맑은 고딕", "Segoe UI", "Noto Sans KR", "Pretendard" -->
+        <FontFamily x:Key="DefaultFontFamily">Arial</FontFamily>
+        
+        <!-- 앱 전체에 폰트 적용 -->
+        <Style TargetType="{x:Type Window}">
+            <Setter Property="FontFamily" Value="{StaticResource DefaultFontFamily}"/>
+        </Style>
+        <Style TargetType="{x:Type UserControl}">
+            <Setter Property="FontFamily" Value="{StaticResource DefaultFontFamily}"/>
+        </Style>
+        
+        <!-- ========================================
              ScreenshotDrag Brand Colors
              Based on Tailwind Sky/Blue palette
         ========================================= -->
