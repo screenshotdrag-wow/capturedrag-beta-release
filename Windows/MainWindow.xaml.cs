@@ -1965,10 +1965,9 @@ namespace ScreenshotDrag.Windows
         {
             try
             {
-                var paddedBitmap = AddPaddingToBitmap(bitmap, 20);
-                var bitmapSource = BitmapHelper.ConvertToBitmapSource(paddedBitmap);
+                // Copy original bitmap without padding for better compatibility
+                var bitmapSource = BitmapHelper.ConvertToBitmapSource(bitmap);
                 System.Windows.Clipboard.SetImage(bitmapSource);
-                paddedBitmap.Dispose();
             }
             catch { }
         }
@@ -1985,9 +1984,8 @@ namespace ScreenshotDrag.Windows
                     var fileName = $"Screenshot_{reverseTimestamp}_{now:yyyyMMdd_HHmmss}.png";
                     var fullPath = Path.Combine(screenshotFolder, fileName);
                     
-                    var paddedBitmap = AddPaddingToBitmap(bitmap, 20);
-                    paddedBitmap.Save(fullPath, System.Drawing.Imaging.ImageFormat.Png);
-                    paddedBitmap.Dispose();
+                    // Save original bitmap without padding for better compatibility
+                    bitmap.Save(fullPath, System.Drawing.Imaging.ImageFormat.Png);
                     
                     return fullPath;
                 }
@@ -1996,20 +1994,6 @@ namespace ScreenshotDrag.Windows
             return null;
         }
 
-        private Bitmap AddPaddingToBitmap(Bitmap originalBitmap, int padding)
-        {
-            var newWidth = originalBitmap.Width + (padding * 2);
-            var newHeight = originalBitmap.Height + (padding * 2);
-            
-            var paddedBitmap = new Bitmap(newWidth, newHeight);
-            using (var graphics = Graphics.FromImage(paddedBitmap))
-            {
-                graphics.Clear(Color.White);
-                graphics.DrawImage(originalBitmap, padding, padding);
-            }
-            
-            return paddedBitmap;
-        }
 
 
         private Bitmap? _currentBitmap;
@@ -2178,10 +2162,8 @@ namespace ScreenshotDrag.Windows
                 var fileName = $"Screenshot_{DateTime.Now:yyyyMMdd_HHmmss}_{Guid.NewGuid():N}.png";
                 var fullPath = Path.Combine(tempDir, fileName);
                 
-                // Add padding to the bitmap before saving
-                var paddedBitmap = AddPaddingToBitmap(bitmap, 20); // 20픽셀 패딩
-                paddedBitmap.Save(fullPath, System.Drawing.Imaging.ImageFormat.Png);
-                paddedBitmap.Dispose(); // 메모리 해제
+                // Save original bitmap without padding for better compatibility
+                bitmap.Save(fullPath, System.Drawing.Imaging.ImageFormat.Png);
                 
                 return fullPath;
             }
@@ -2198,9 +2180,6 @@ namespace ScreenshotDrag.Windows
             {
                 if (_currentBitmap == null) return null;
                 
-                // Add padding to the bitmap before saving
-                var paddedBitmap = AddPaddingToBitmap(_currentBitmap, 20); // 20픽셀 패딩
-                
                 // Check if saving to local folder is enabled
                 var screenshotFolder = SettingsWindow.GetScreenshotFolder();
                 if (screenshotFolder == null)
@@ -2210,8 +2189,8 @@ namespace ScreenshotDrag.Windows
                     var fileName = $"Screenshot_{DateTime.Now:yyyyMMdd_HHmmss}.png";
                     var fullPath = Path.Combine(tempPath, fileName);
                     
-                    paddedBitmap.Save(fullPath, System.Drawing.Imaging.ImageFormat.Png);
-                    paddedBitmap.Dispose(); // 메모리 해제
+                    // Save original bitmap without padding for better compatibility
+                    _currentBitmap.Save(fullPath, System.Drawing.Imaging.ImageFormat.Png);
                     return fullPath;
                 }
 
@@ -2219,8 +2198,8 @@ namespace ScreenshotDrag.Windows
                 var fileName2 = $"Screenshot_{DateTime.Now:yyyyMMdd_HHmmss}.png";
                 var fullPath2 = Path.Combine(screenshotFolder, fileName2);
 
-                paddedBitmap.Save(fullPath2, System.Drawing.Imaging.ImageFormat.Png);
-                paddedBitmap.Dispose(); // 메모리 해제
+                // Save original bitmap without padding for better compatibility
+                _currentBitmap.Save(fullPath2, System.Drawing.Imaging.ImageFormat.Png);
                 return fullPath2;
             }
             catch
