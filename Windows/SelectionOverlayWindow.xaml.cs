@@ -1,7 +1,8 @@
-using System;
+﻿using System;
 using System.Drawing;
 using System.Drawing.Imaging;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -12,6 +13,26 @@ namespace ScreenshotDrag.Windows
 {
     public partial class SelectionOverlayWindow : Window
     {
+        [DllImport("user32.dll")]
+        private static extern IntPtr GetForegroundWindow();
+
+        [DllImport("user32.dll")]
+        private static extern IntPtr WindowFromPoint(POINT Point);
+
+        [DllImport("user32.dll")]
+        private static extern bool SendMessage(IntPtr hWnd, uint Msg, IntPtr wParam, IntPtr lParam);
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct POINT
+        {
+            public int X;
+            public int Y;
+        }
+
+        private const uint WM_MOUSEWHEEL = 0x020A;
+        private const uint WM_VSCROLL = 0x0115;
+        private const uint SB_LINEDOWN = 1;
+        private const uint SB_LINEUP = 0;
 
         private bool _isSelecting;
         private System.Windows.Point _startPoint;
@@ -119,6 +140,66 @@ namespace ScreenshotDrag.Windows
             else if (e.Key == Key.Enter)
             {
                 ConfirmSelection();
+            }
+        }
+
+        protected override void OnMouseWheel(MouseWheelEventArgs e)
+        {
+            base.OnMouseWheel(e);
+
+            // 멀티 캡처 모드에서만 스크롤 허용
+            if (!IsContinuousMode)
+                return;
+
+            try
+            {
+                // 마우스 위치 가져오기
+                var mousePos = PointToScreen(Mouse.GetPosition(this));
+                var point = new POINT { X = (int)mousePos.X, Y = (int)mousePos.Y };
+
+                // 마우스 위치의 윈도우 찾기
+                IntPtr hWnd = WindowFromPoint(point);
+                
+                if (hWnd == IntPtr.Zero)
+                    return;
+
+                // 휠 델타 값 (양수: 위로, 음수: 아래로)
+                int delta = e.Delta;
+                
+                // WPARAM 생성: 상위 워드에 델타, 하위 워드에 키 상태
+                IntPtr wParam = (IntPtr)((delta << 16) | 0);
+                
+                // LPARAM 생성: 마우스 위치
+                IntPtr lParam = (IntPtr)((point.Y << 16) | (point.X & 0xFFFF));
+
+                // 휠 메시지 전송
+                SendMessage(hWnd, WM_MOUSEWHEEL, wParam, lParam);
+
+                System.Diagnostics.Debug.WriteLine($"🖱️ Scroll: Delta={delta}, Window={hWnd}");
+
+                // 스크롤 후 화면 다시 캡처
+                System.Threading.Tasks.Task.Delay(100).ContinueWith(_ =>
+                {
+                    Dispatcher.Invoke(() =>
+                    {
+                        try
+                        {
+                            // 화면 다시 캡처
+                            _screenCapture?.Dispose();
+                            CaptureFullScreen();
+                            SetFrozenScreenBackground();
+                            System.Diagnostics.Debug.WriteLine("✅ Screen recaptured after scroll");
+                        }
+                        catch (Exception ex)
+                        {
+                            System.Diagnostics.Debug.WriteLine($"❌ Error recapturing screen: {ex.Message}");
+                        }
+                    });
+                });
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"❌ Scroll error: {ex.Message}");
             }
         }
 
@@ -231,18 +312,26 @@ namespace ScreenshotDrag.Windows
             
             if (width > 10 && height > 10)
             {
-                var fadeOut = new System.Windows.Media.Animation.DoubleAnimation
-                {
-                    To = 0,
-                    Duration = TimeSpan.FromMilliseconds(100)
-                };
-                
-                fadeOut.Completed += (s, args) =>
+                // 멀티 캡처 모드에서는 페이드 아웃 없이 바로 캡처
+                if (IsContinuousMode)
                 {
                     ConfirmSelection();
-                };
-                
-                this.BeginAnimation(OpacityProperty, fadeOut);
+                }
+                else
+                {
+                    var fadeOut = new System.Windows.Media.Animation.DoubleAnimation
+                    {
+                        To = 0,
+                        Duration = TimeSpan.FromMilliseconds(100)
+                    };
+                    
+                    fadeOut.Completed += (s, args) =>
+                    {
+                        ConfirmSelection();
+                    };
+                    
+                    this.BeginAnimation(OpacityProperty, fadeOut);
+                }
             }
             else
             {
@@ -288,7 +377,9 @@ namespace ScreenshotDrag.Windows
                     }
                     finally
                     {
+                        // 항상 창 닫기 (멀티 캡처 모드에서도)
                         this.Close();
+                        System.Diagnostics.Debug.WriteLine("✅ Overlay closed, waiting for scroll...");
                     }
                 }), System.Windows.Threading.DispatcherPriority.Render);
             }
@@ -296,10 +387,12 @@ namespace ScreenshotDrag.Windows
             {
                 System.Windows.MessageBox.Show($"Capture failed: {ex.Message}", "Error", 
                     System.Windows.MessageBoxButton.OK, System.Windows.MessageBoxImage.Error);
-            }
-            finally
-            {
-                this.Close();
+                
+                // 에러 발생 시에도 멀티 캡처 모드가 아닐 때만 창 닫기
+                if (!IsContinuousMode)
+                {
+                    this.Close();
+                }
             }
         }
 

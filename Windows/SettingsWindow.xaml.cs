@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Windows;
@@ -18,6 +18,7 @@ namespace ScreenshotDrag.Windows
         public static bool SaveToLocalFolder { get; private set; } = false;
         public static bool StartWithWindows { get; private set; } = false;
         public static bool MinimizeToTray { get; private set; } = false;
+        public static bool AutoCleanup { get; private set; } = false;
         public static string StandardResolution { get; private set; } = "1920x1080";
 
         [DllImport("user32.dll")]
@@ -93,6 +94,7 @@ namespace ScreenshotDrag.Windows
                         SaveToLocalFolder = (bool)(key.GetValue(REGISTRY_VALUE_SAVE_TO_FOLDER) ?? false);
                         StartWithWindows = (bool)(key.GetValue(REGISTRY_VALUE_START_WITH_WINDOWS) ?? false);
                         MinimizeToTray = (bool)(key.GetValue(REGISTRY_VALUE_MINIMIZE_TO_TRAY) ?? true);
+                        AutoCleanup = (bool)(key.GetValue("AutoCleanup") ?? false);
                         StandardResolution = (string)(key.GetValue(REGISTRY_VALUE_STANDARD_RESOLUTION) ?? "1920x1080");
                     }
                 }

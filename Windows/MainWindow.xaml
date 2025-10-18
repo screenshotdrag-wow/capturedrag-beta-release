@@ -110,8 +110,8 @@
                                 Padding="10,8" 
                                 Margin="0,0,8,0"
                                 Cursor="Hand"
-                                MouseLeftButtonDown="OpenFolderButton_Click"
-                                ToolTip="Open screenshots folder">
+                                MouseLeftButtonDown="FolderButton_Click"
+                                ToolTip="Manage screenshot folder">
                             <Border.Effect>
                                 <DropShadowEffect Color="#000000" Opacity="0.08" ShadowDepth="1" BlurRadius="4"/>
                             </Border.Effect>

@@ -22,6 +22,10 @@ namespace ScreenshotDrag.Windows
             this.Visibility = Visibility.Visible;
             this.IsEnabled = true;
             
+            // Add keyboard event handler for Space key
+            this.KeyDown += CaptureToolbarWindow_KeyDown;
+            this.Focusable = true;
+            
             this.Loaded += (s, e) => PositionAtTopCenter();
             this.IsVisibleChanged += (s, e) => {
                 if (this.IsVisible)
@@ -29,6 +33,36 @@ namespace ScreenshotDrag.Windows
                     PositionAtTopCenter();
                 }
             };
+        }
+
+        private void CaptureToolbarWindow_KeyDown(object sender, KeyEventArgs e)
+        {
+            // ESC로 툴바 닫기
+            if (e.Key == Key.Escape)
+            {
+                System.Diagnostics.Debug.WriteLine("⌨️ ESC key pressed - closing toolbar!");
+                if (_mainWindow != null)
+                {
+                    _mainWindow.HideCaptureToolbar();
+                }
+                this.Close();
+                e.Handled = true;
+                return;
+            }
+            
+            // 스페이스바로 다음 캡처 트리거
+            if (e.Key == Key.Space && _mainWindow != null)
+            {
+                System.Diagnostics.Debug.WriteLine("⌨️ Space key pressed in toolbar - triggering next capture!");
+                
+                // MainWindow의 public 메서드를 직접 호출
+                _mainWindow.Dispatcher.Invoke(() =>
+                {
+                    _mainWindow.TriggerNextCapture();
+                });
+                
+                e.Handled = true;
+            }
         }
 
         public void SetMainWindow(MainWindow mainWindow)
