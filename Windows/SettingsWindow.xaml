@@ -2,7 +2,7 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="Settings" 
-        Width="420" Height="450"
+        Width="500" Height="550"
         WindowStartupLocation="Manual"
         ResizeMode="NoResize">
     
@@ -49,6 +49,47 @@
                           IsChecked="True"/>
             </StackPanel>
         </GroupBox>
+
+                <!-- License Settings -->
+                <GroupBox Header="License Information" Margin="0,10,0,10">
+                    <StackPanel Margin="10">
+                        <TextBlock Name="LicenseStatusText" 
+                                   Text="Free License (Max 10 captures)"
+                                   FontWeight="SemiBold"
+                                   Margin="0,0,0,10"/>
+                        
+                        <StackPanel Margin="0,0,0,10">
+                            <Button Name="ActivateLicenseButton"
+                                    Content="🔑 Activate Pro License"
+                                    Height="35"
+                                    Margin="0,0,0,8"
+                                    Click="ActivateLicenseButton_Click"
+                                    HorizontalAlignment="Stretch"/>
+                            
+                            <Button Name="GenerateTestKeyButton"
+                                    Content="🧪 Generate Test Key"
+                                    Height="35"
+                                    Margin="0,0,0,8"
+                                    Click="GenerateTestKeyButton_Click"
+                                    ToolTip="개발/테스트용 라이선스 키 생성"
+                                    HorizontalAlignment="Stretch"/>
+                            
+                            <Button Name="ResetToFreeButton"
+                                    Content="🔄 Reset to Free"
+                                    Height="35"
+                                    Click="ResetToFreeButton_Click"
+                                    ToolTip="무료 버전으로 초기화 (테스트용)"
+                                    HorizontalAlignment="Stretch"/>
+                        </StackPanel>
+                        
+                        <TextBlock Name="TestKeyText"
+                                   FontFamily="Consolas"
+                                   FontSize="11"
+                                   Foreground="Gray"
+                                   Visibility="Collapsed"
+                                   TextWrapping="Wrap"/>
+                    </StackPanel>
+                </GroupBox>
 
                 <!-- Capture Settings -->
                 <GroupBox Header="Capture Settings" Margin="0,10,0,0">

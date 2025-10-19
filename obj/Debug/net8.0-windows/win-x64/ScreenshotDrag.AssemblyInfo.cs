@@ -13,7 +13,7 @@ using System.Reflection;
 [assembly: System.Reflection.AssemblyCompanyAttribute("ScreenshotDrag")]
 [assembly: System.Reflection.AssemblyConfigurationAttribute("Debug")]
 [assembly: System.Reflection.AssemblyFileVersionAttribute("1.0.0.0")]
-[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+1f1e67da9b7c0b23d6094c57e2fa8d83e13f64b8")]
+[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+5a62b98aa4bba0c6a1506608875e440781eca404")]
 [assembly: System.Reflection.AssemblyProductAttribute("ScreenshotDrag")]
 [assembly: System.Reflection.AssemblyTitleAttribute("ScreenshotDrag")]
 [assembly: System.Reflection.AssemblyVersionAttribute("1.0.0.0")]

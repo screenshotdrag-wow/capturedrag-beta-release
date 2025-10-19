@@ -9,11 +9,6 @@ namespace ScreenshotDrag.Windows
 {
     public partial class SettingsWindow : Window
     {
-        private const string REGISTRY_KEY = @"Software\ScreenshotDrag";
-        private const string REGISTRY_VALUE_SAVE_TO_FOLDER = "SaveToLocalFolder";
-        private const string REGISTRY_VALUE_START_WITH_WINDOWS = "StartWithWindows";
-        private const string REGISTRY_VALUE_MINIMIZE_TO_TRAY = "MinimizeToTray";
-        private const string REGISTRY_VALUE_STANDARD_RESOLUTION = "StandardResolution";
 
         public static bool SaveToLocalFolder { get; private set; } = false;
         public static bool StartWithWindows { get; private set; } = false;
@@ -34,6 +29,7 @@ namespace ScreenshotDrag.Windows
             SetupEventHandlers();
             SetupHotkeySupport();
             SetWindowPosition();
+            UpdateLicenseStatus();
         }
 
         private void SetWindowPosition()
@@ -87,15 +83,15 @@ namespace ScreenshotDrag.Windows
         {
             try
             {
-                using (var key = Registry.CurrentUser.OpenSubKey(REGISTRY_KEY))
+                using (var key = Registry.CurrentUser.OpenSubKey(Constants.REGISTRY_KEY))
                 {
                     if (key != null)
                     {
-                        SaveToLocalFolder = (bool)(key.GetValue(REGISTRY_VALUE_SAVE_TO_FOLDER) ?? false);
-                        StartWithWindows = (bool)(key.GetValue(REGISTRY_VALUE_START_WITH_WINDOWS) ?? false);
-                        MinimizeToTray = (bool)(key.GetValue(REGISTRY_VALUE_MINIMIZE_TO_TRAY) ?? true);
-                        AutoCleanup = (bool)(key.GetValue("AutoCleanup") ?? false);
-                        StandardResolution = (string)(key.GetValue(REGISTRY_VALUE_STANDARD_RESOLUTION) ?? "1920x1080");
+                        SaveToLocalFolder = (bool)(key.GetValue(Constants.REGISTRY_VALUE_SAVE_TO_FOLDER) ?? false);
+                        StartWithWindows = (bool)(key.GetValue(Constants.REGISTRY_VALUE_START_WITH_WINDOWS) ?? false);
+                        MinimizeToTray = (bool)(key.GetValue(Constants.REGISTRY_VALUE_MINIMIZE_TO_TRAY) ?? true);
+                        AutoCleanup = (bool)(key.GetValue(Constants.REGISTRY_VALUE_AUTO_CLEANUP) ?? false);
+                        StandardResolution = (string)(key.GetValue(Constants.REGISTRY_VALUE_STANDARD_RESOLUTION) ?? "1920x1080");
                     }
                 }
             }
@@ -179,14 +175,14 @@ namespace ScreenshotDrag.Windows
                 }
 
                 // Save to registry
-                using (var key = Registry.CurrentUser.CreateSubKey(REGISTRY_KEY))
+                using (var key = Registry.CurrentUser.CreateSubKey(Constants.REGISTRY_KEY))
                 {
                     if (key != null)
                     {
-                        key.SetValue(REGISTRY_VALUE_SAVE_TO_FOLDER, SaveToLocalFolder);
-                        key.SetValue(REGISTRY_VALUE_START_WITH_WINDOWS, StartWithWindows);
-                        key.SetValue(REGISTRY_VALUE_MINIMIZE_TO_TRAY, MinimizeToTray);
-                        key.SetValue(REGISTRY_VALUE_STANDARD_RESOLUTION, StandardResolution);
+                        key.SetValue(Constants.REGISTRY_VALUE_SAVE_TO_FOLDER, SaveToLocalFolder);
+                        key.SetValue(Constants.REGISTRY_VALUE_START_WITH_WINDOWS, StartWithWindows);
+                        key.SetValue(Constants.REGISTRY_VALUE_MINIMIZE_TO_TRAY, MinimizeToTray);
+                        key.SetValue(Constants.REGISTRY_VALUE_STANDARD_RESOLUTION, StandardResolution);
                     }
                     else
                     {
@@ -291,6 +287,155 @@ namespace ScreenshotDrag.Windows
         protected override void OnClosed(EventArgs e)
         {
             base.OnClosed(e);
+        }
+
+        private void UpdateLicenseStatus()
+        {
+            LicenseStatusText.Text = LicenseManager.GetLicenseInfo();
+        }
+
+        private void ActivateLicenseButton_Click(object sender, RoutedEventArgs e)
+        {
+            // 간단한 입력 다이얼로그
+            var inputDialog = new Window
+            {
+                Title = "Activate Pro License",
+                Width = 400,
+                Height = 200,
+                WindowStartupLocation = WindowStartupLocation.CenterOwner,
+                Owner = this,
+                ResizeMode = ResizeMode.NoResize
+            };
+
+            var stackPanel = new System.Windows.Controls.StackPanel
+            {
+                Margin = new Thickness(20)
+            };
+
+            var label = new System.Windows.Controls.TextBlock
+            {
+                Text = "Enter License Key (XXXX-XXXX-XXXX-XXXX):",
+                Margin = new Thickness(0, 0, 0, 10)
+            };
+
+            var textBox = new System.Windows.Controls.TextBox
+            {
+                FontFamily = new System.Windows.Media.FontFamily("Consolas"),
+                FontSize = 14,
+                Padding = new Thickness(5),
+                MaxLength = 19
+            };
+
+            var buttonPanel = new System.Windows.Controls.StackPanel
+            {
+                Orientation = System.Windows.Controls.Orientation.Horizontal,
+                HorizontalAlignment = HorizontalAlignment.Right,
+                Margin = new Thickness(0, 20, 0, 0)
+            };
+
+            var okButton = new System.Windows.Controls.Button
+            {
+                Content = "Activate",
+                Width = 80,
+                Height = 30,
+                Margin = new Thickness(0, 0, 10, 0)
+            };
+
+            var cancelButton = new System.Windows.Controls.Button
+            {
+                Content = "Cancel",
+                Width = 80,
+                Height = 30
+            };
+
+            okButton.Click += (s, args) =>
+            {
+                string licenseKey = textBox.Text.Trim();
+                if (LicenseManager.ActivateLicense(licenseKey))
+                {
+                    MessageBox.Show(
+                        "라이선스가 성공적으로 활성화되었습니다! 🎉\n\n" +
+                        "Pro 기능이 모두 활성화되었습니다.",
+                        "활성화 성공",
+                        MessageBoxButton.OK,
+                        MessageBoxImage.Information);
+                    
+                    UpdateLicenseStatus();
+                    inputDialog.Close();
+                }
+                else
+                {
+                    MessageBox.Show(
+                        "라이선스 활성화에 실패했습니다.\n\n" +
+                        "라이선스 키를 확인하고 다시 시도해주세요.",
+                        "활성화 실패",
+                        MessageBoxButton.OK,
+                        MessageBoxImage.Error);
+                }
+            };
+
+            cancelButton.Click += (s, args) => inputDialog.Close();
+
+            buttonPanel.Children.Add(okButton);
+            buttonPanel.Children.Add(cancelButton);
+
+            stackPanel.Children.Add(label);
+            stackPanel.Children.Add(textBox);
+            stackPanel.Children.Add(buttonPanel);
+
+            inputDialog.Content = stackPanel;
+            inputDialog.ShowDialog();
+        }
+
+        private void GenerateTestKeyButton_Click(object sender, RoutedEventArgs e)
+        {
+            // 테스트 키 생성
+            string testKey = LicenseKeyGenerator.GenerateValidKey();
+            
+            // 클립보드에 복사
+            try
+            {
+                Clipboard.SetText(testKey);
+            }
+            catch { }
+            
+            // 화면에 표시
+            TestKeyText.Text = $"테스트 키 생성됨 (클립보드에 복사됨):\n{testKey}\n\n" +
+                              "이 키를 위의 'Activate Pro License' 버튼으로 활성화할 수 있습니다.";
+            TestKeyText.Visibility = Visibility.Visible;
+            
+            MessageBox.Show(
+                $"테스트 라이선스 키가 생성되었습니다!\n\n" +
+                $"키: {testKey}\n\n" +
+                "클립보드에 복사되었습니다.\n" +
+                "'Activate Pro License' 버튼을 눌러 활성화하세요.",
+                "테스트 키 생성",
+                MessageBoxButton.OK,
+                MessageBoxImage.Information);
+        }
+
+        private void ResetToFreeButton_Click(object sender, RoutedEventArgs e)
+        {
+            var result = MessageBox.Show(
+                "라이선스를 무료 버전으로 초기화하시겠습니까?\n\n" +
+                "이 작업은 테스트 목적으로만 사용하세요.\n" +
+                "Pro 라이선스가 비활성화되고 워터마크가 다시 표시됩니다.",
+                "무료 버전으로 초기화",
+                MessageBoxButton.YesNo,
+                MessageBoxImage.Question);
+
+            if (result == MessageBoxResult.Yes)
+            {
+                LicenseManager.ResetToFree();
+                UpdateLicenseStatus();
+                
+                MessageBox.Show(
+                    "무료 버전으로 초기화되었습니다! 🔄\n\n" +
+                    "앱을 재시작하면 변경사항이 완전히 적용됩니다.",
+                    "초기화 완료",
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Information);
+            }
         }
     }
 }

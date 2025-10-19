@@ -99,6 +99,22 @@
                                    Foreground="#1F2937"
                                    FontFamily="Segoe UI"
                                    VerticalAlignment="Center"/>
+                        <!-- License Badge -->
+                        <Border Name="LicenseBadge"
+                                Background="#E3F2FD"
+                                BorderBrush="#2196F3"
+                                BorderThickness="1"
+                                CornerRadius="10"
+                                Padding="8,2"
+                                Margin="10,0,0,0"
+                                VerticalAlignment="Center"
+                                ToolTip="라이선스 정보를 보려면 Settings를 클릭하세요">
+                            <TextBlock Name="LicenseStatusBadge"
+                                       Text="FREE"
+                                       FontSize="10"
+                                       FontWeight="Bold"
+                                       Foreground="#1976D2"/>
+                        </Border>
                     </StackPanel>
                     
                     <!-- Right side icons -->
