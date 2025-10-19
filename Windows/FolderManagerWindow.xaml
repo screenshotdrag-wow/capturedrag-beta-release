@@ -1,7 +1,7 @@
-﻿<Window x:Class="ScreenshotDrag.Windows.FolderManagerWindow"
+<Window x:Class="ScreenshotDrag.Windows.FolderManagerWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="?대뜑 愿由? 
+        Title="폴더 관리" 
         Width="500" Height="550"
         WindowStartupLocation="CenterOwner"
         ResizeMode="NoResize"
@@ -16,7 +16,7 @@
         
         <!-- Title -->
         <TextBlock Grid.Row="0" 
-                   Text="?뱛 ?ㅽ겕由곗꺑 ?대뜑 愿由? 
+                   Text="📂 스크린샷 폴더 관리" 
                    FontSize="20" 
                    FontWeight="Bold" 
                    Margin="0,0,0,20"/>
@@ -33,12 +33,12 @@
                         Padding="15" 
                         Margin="0,0,0,15">
                     <StackPanel>
-                        <TextBlock Text="?먮룞 ??? 
+                        <TextBlock Text="자동 저장" 
                                    FontSize="14" 
                                    FontWeight="SemiBold" 
                                    Margin="0,0,0,10"/>
                         <CheckBox Name="AutoSaveCheckBox" 
-                                  Content="罹≪쿂 ???먮룞?쇰줈 ?대뜑?????
+                                  Content="캡처 시 자동으로 폴더에 저장"
                                   IsChecked="True"
                                   Checked="AutoSaveCheckBox_Changed"
                                   Unchecked="AutoSaveCheckBox_Changed"/>
@@ -53,7 +53,7 @@
                         Padding="15" 
                         Margin="0,0,0,15">
                     <StackPanel>
-                        <TextBlock Text="????꾩튂" 
+                        <TextBlock Text="저장 위치" 
                                    FontSize="14" 
                                    FontWeight="SemiBold" 
                                    Margin="0,0,0,10"/>
@@ -65,7 +65,7 @@
                                    Margin="0,0,0,10"/>
                         <StackPanel Orientation="Horizontal">
                             <Button Name="ChangeFolderButton" 
-                                    Content="?뱚 ?대뜑 蹂寃? 
+                                    Content="📁 폴더 변경" 
                                     Width="120" 
                                     Height="35"
                                     Margin="0,0,10,0"
@@ -98,7 +98,7 @@
                                 </Button.Style>
                             </Button>
                             <Button Name="OpenFolderButton" 
-                                    Content="?뵇 ?대뜑 ?닿린" 
+                                    Content="🔍 폴더 열기" 
                                     Width="120" 
                                     Height="35"
                                     Click="OpenFolderButton_Click"
@@ -143,7 +143,7 @@
                         Cursor="Hand"
                         MouseLeftButtonDown="FolderInfoBorder_Click">
                     <StackPanel>
-                        <TextBlock Text="?뱤 ?대뜑 ?뺣낫 (?대┃?섏뿬 ?대뜑 ?닿린)" 
+                        <TextBlock Text="📊 폴더 정보 (클릭하여 폴더 열기)" 
                                    FontSize="14" 
                                    FontWeight="SemiBold" 
                                    Margin="0,0,0,10"/>
@@ -153,18 +153,18 @@
                                 <ColumnDefinition Width="*"/>
                             </Grid.ColumnDefinitions>
                             <StackPanel Grid.Column="0" Margin="0,0,10,0">
-                                <TextBlock Text="?뚯씪 媛쒖닔" 
+                                <TextBlock Text="파일 개수" 
                                            FontSize="11" 
                                            Foreground="#9CA3AF" 
                                            Margin="0,0,0,5"/>
                                 <TextBlock Name="FileCountText" 
-                                           Text="0 媛? 
+                                           Text="0 개" 
                                            FontSize="18" 
                                            FontWeight="Bold" 
                                            Foreground="#3B82F6"/>
                             </StackPanel>
                             <StackPanel Grid.Column="1">
-                                <TextBlock Text="?대뜑 ?ш린" 
+                                <TextBlock Text="폴더 크기" 
                                            FontSize="11" 
                                            Foreground="#9CA3AF" 
                                            Margin="0,0,0,5"/>
@@ -195,12 +195,12 @@
                         CornerRadius="8" 
                         Padding="15">
                     <StackPanel>
-                        <TextBlock Text="?대뜑 ?먮룞 ?뺣━" 
+                        <TextBlock Text="폴더 자동 정리" 
                                    FontSize="14" 
                                    FontWeight="SemiBold" 
                                    Margin="0,0,0,10"/>
                         <CheckBox Name="AutoCleanupCheckBox" 
-                                  Content="?대뜑 ?먮룞 ?뺣━ ?쒖꽦??
+                                  Content="폴더 자동 정리 활성화"
                                   IsChecked="False"
                                   Margin="0,0,0,15"
                                   Checked="AutoCleanupCheckBox_Changed"
@@ -208,7 +208,7 @@
                         
                         <!-- File Count Limit -->
                         <StackPanel Margin="0,0,0,15">
-                            <TextBlock Text="?뚯씪 媛쒖닔 ?쒗븳" 
+                            <TextBlock Text="파일 개수 제한" 
                                        FontSize="12" 
                                        FontWeight="Medium" 
                                        Foreground="#374151" 
@@ -222,7 +222,7 @@
                                          Padding="8,0"
                                          FontSize="13"
                                          TextChanged="MaxFileCountTextBox_TextChanged"/>
-                                <TextBlock Text="媛?珥덇낵 ???ㅻ옒???뚯씪 ??젣" 
+                                <TextBlock Text="개 초과 시 오래된 파일 삭제" 
                                            FontSize="12" 
                                            Foreground="#6B7280" 
                                            VerticalAlignment="Center"
@@ -232,7 +232,7 @@
                         
                         <!-- Folder Size Limit -->
                         <StackPanel>
-                            <TextBlock Text="?대뜑 ?ш린 ?쒗븳" 
+                            <TextBlock Text="폴더 크기 제한" 
                                        FontSize="12" 
                                        FontWeight="Medium" 
                                        Foreground="#374151" 
@@ -246,7 +246,7 @@
                                          Padding="8,0"
                                          FontSize="13"
                                          TextChanged="MaxFolderSizeTextBox_TextChanged"/>
-                                <TextBlock Text="MB 珥덇낵 ???ㅻ옒???뚯씪 ??젣" 
+                                <TextBlock Text="MB 초과 시 오래된 파일 삭제" 
                                            FontSize="12" 
                                            Foreground="#6B7280" 
                                            VerticalAlignment="Center"
@@ -261,7 +261,7 @@
         
         <!-- Close Button -->
         <Button Grid.Row="2" 
-                Content="?リ린" 
+                Content="닫기" 
                 Width="100" 
                 Height="40"
                 HorizontalAlignment="Right"

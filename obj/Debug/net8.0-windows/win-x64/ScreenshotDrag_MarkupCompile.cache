@@ -1,5 +1,5 @@
 ﻿ScreenshotDrag
-1.0.0.0
+1.4.0.0
 
 winexe
 C#
@@ -10,11 +10,11 @@ none
 false
 TRACE;DEBUG;NET;NET8_0;NETCOREAPP;WINDOWS;WINDOWS7_0;NET5_0_OR_GREATER;NET6_0_OR_GREATER;NET7_0_OR_GREATER;NET8_0_OR_GREATER;NETCOREAPP3_0_OR_GREATER;NETCOREAPP3_1_OR_GREATER;WINDOWS7_0_OR_GREATER
 C:\Users\USER\Desktop\screenshotdrag\App.xaml
-6-360624787
-1158455007
-10-192213899
-200-913562124
-Windows\CaptureToolbarWindow.xaml;Windows\EditorWindow.xaml;Windows\FeedbackWindow.xaml;Windows\MainWindow.xaml;Windows\SelectionOverlayWindow.xaml;Windows\SettingsWindow.xaml;
+7720041163
+
+18-1150148877
+207308023262
+Windows\CaptureToolbarWindow.xaml;Windows\EditorWindow.xaml;Windows\FeedbackWindow.xaml;Windows\FolderManagerWindow.xaml;Windows\MainWindow.xaml;Windows\SelectionOverlayWindow.xaml;Windows\SettingsWindow.xaml;
 
 False
 

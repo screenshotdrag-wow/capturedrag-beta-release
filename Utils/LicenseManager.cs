@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using Microsoft.Win32;
 
 namespace ScreenshotDrag.Utils
@@ -95,7 +95,7 @@ namespace ScreenshotDrag.Utils
         public static int GetMaxThumbnails()
         {
             var licenseType = GetLicenseType();
-            return licenseType == LicenseType.Pro ? 1000 : 10;
+            return licenseType == LicenseType.Pro ? 1000 : 8;
         }
 
         public static bool ShouldShowWatermark()
@@ -113,13 +113,17 @@ namespace ScreenshotDrag.Utils
                 return "Pro License";
             }
 
-            return "Free License (Max 10 captures)";
+            return "Free License (Max 8 captures)";
         }
 
         public static void ResetToFree()
         {
             try
             {
+                // First clear cache
+                _cachedLicenseType = null;
+                
+                // Delete registry key
                 using (var key = Registry.CurrentUser.OpenSubKey(LICENSE_REGISTRY_KEY, true))
                 {
                     if (key != null)
@@ -129,15 +133,22 @@ namespace ScreenshotDrag.Utils
                     }
                 }
 
-                // Reset cached license type
+                // Set cached license type to Free
                 _cachedLicenseType = LicenseType.Free;
                 
-                System.Diagnostics.Debug.WriteLine("??License reset to Free");
+                System.Diagnostics.Debug.WriteLine("✅ License reset to Free");
+                System.Diagnostics.Debug.WriteLine($"✅ Cached license type: {_cachedLicenseType}");
             }
             catch (Exception ex)
             {
-                System.Diagnostics.Debug.WriteLine($"??Error resetting license: {ex.Message}");
+                System.Diagnostics.Debug.WriteLine($"❌ Error resetting license: {ex.Message}");
             }
+        }
+
+        public static void ClearCache()
+        {
+            _cachedLicenseType = null;
+            System.Diagnostics.Debug.WriteLine("🔄 License cache cleared");
         }
     }
 }

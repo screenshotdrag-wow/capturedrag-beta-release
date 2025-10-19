@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
@@ -92,7 +92,7 @@ namespace ScreenshotDrag.Windows
                 var files = Directory.GetFiles(folderPath, "*.png");
                 var totalSize = files.Sum(f => new FileInfo(f).Length);
 
-                FileCountText.Text = $"{files.Length} 媛?;
+                FileCountText.Text = $"{files.Length} 개";
                 FolderSizeText.Text = $"{totalSize / (1024.0 * 1024.0):F2} MB";
             }
             catch (Exception)
@@ -138,7 +138,7 @@ namespace ScreenshotDrag.Windows
             {
                 using (var dialog = new FolderBrowserDialog())
                 {
-                    dialog.Description = "?ㅽ겕由곗꺑????ν븷 ?대뜑瑜??좏깮?섏꽭??;
+                    dialog.Description = "스크린샷을 저장할 폴더를 선택하세요";
                     dialog.SelectedPath = CurrentPathText.Text;
                     dialog.ShowNewFolderButton = true;
 
@@ -147,16 +147,17 @@ namespace ScreenshotDrag.Windows
                     {
                         var selectedPath = dialog.SelectedPath;
                         
-                        // ?좏깮???대뜑 ?덉뿉 "Screenshots" ?대뜑 ?앹꽦
+                        // 선택한 폴더 안에 "Screenshots" 폴더 생성
                         var newPath = Path.Combine(selectedPath, "Screenshots");
                         
-                        // ?대뜑 ?앹꽦
+                        // 폴더 생성
                         if (!Directory.Exists(newPath))
                         {
                             Directory.CreateDirectory(newPath);
                         }
 
-                        // ?덉??ㅽ듃由ъ뿉 ???                        using (var key = Registry.CurrentUser.CreateSubKey(REGISTRY_KEY))
+                        // 레지스트리에 저장
+                        using (var key = Registry.CurrentUser.CreateSubKey(REGISTRY_KEY))
                         {
                             if (key != null)
                             {
@@ -168,8 +169,8 @@ namespace ScreenshotDrag.Windows
                         UpdateFolderInfo();
 
                         MessageBox.Show(
-                            $"????꾩튂媛 蹂寃쎈릺?덉뒿?덈떎:\n{newPath}",
-                            "?ㅼ젙 ?꾨즺",
+                            $"저장 위치가 변경되었습니다:\n{newPath}",
+                            "설정 완료",
                             MessageBoxButton.OK,
                             MessageBoxImage.Information);
                     }
@@ -178,8 +179,8 @@ namespace ScreenshotDrag.Windows
             catch (Exception ex)
             {
                 MessageBox.Show(
-                    $"?대뜑 蹂寃?以??ㅻ쪟媛 諛쒖깮?덉뒿?덈떎:\n{ex.Message}",
-                    "?ㅻ쪟",
+                    $"폴더 변경 중 오류가 발생했습니다:\n{ex.Message}",
+                    "오류",
                     MessageBoxButton.OK,
                     MessageBoxImage.Error);
             }
@@ -196,7 +197,8 @@ namespace ScreenshotDrag.Windows
                     Directory.CreateDirectory(folderPath);
                 }
                 
-                // ?대뜑 ?덉쑝濡?吏곸젒 ?ㅼ뼱媛湲?                var process = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
+                // 폴더 안으로 직접 들어가기
+                var process = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
                 {
                     FileName = "explorer.exe",
                     Arguments = $"\"{folderPath}\"",
@@ -204,7 +206,7 @@ namespace ScreenshotDrag.Windows
                     WindowStyle = System.Diagnostics.ProcessWindowStyle.Normal
                 });
                 
-                // ?먯깋湲?李쎌쓣 理쒖긽?⑥쑝濡?媛뺤젣 ?대룞
+                // 탐색기 창을 최상단으로 강제 이동
                 if (process != null)
                 {
                     System.Threading.Tasks.Task.Delay(300).ContinueWith(_ =>
@@ -225,8 +227,8 @@ namespace ScreenshotDrag.Windows
             catch (Exception ex)
             {
                 MessageBox.Show(
-                    $"?대뜑瑜??????놁뒿?덈떎:\n{ex.Message}",
-                    "?ㅻ쪟",
+                    $"폴더를 열 수 없습니다:\n{ex.Message}",
+                    "오류",
                     MessageBoxButton.OK,
                     MessageBoxImage.Error);
             }
@@ -243,7 +245,8 @@ namespace ScreenshotDrag.Windows
                     Directory.CreateDirectory(folderPath);
                 }
                 
-                // ?대뜑 ?덉쑝濡?吏곸젒 ?ㅼ뼱媛湲?                var process = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
+                // 폴더 안으로 직접 들어가기
+                var process = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
                 {
                     FileName = "explorer.exe",
                     Arguments = $"\"{folderPath}\"",
@@ -251,7 +254,7 @@ namespace ScreenshotDrag.Windows
                     WindowStyle = System.Diagnostics.ProcessWindowStyle.Normal
                 });
                 
-                // ?먯깋湲?李쎌쓣 理쒖긽?⑥쑝濡?媛뺤젣 ?대룞
+                // 탐색기 창을 최상단으로 강제 이동
                 if (process != null)
                 {
                     System.Threading.Tasks.Task.Delay(300).ContinueWith(_ =>
@@ -272,8 +275,8 @@ namespace ScreenshotDrag.Windows
             catch (Exception ex)
             {
                 MessageBox.Show(
-                    $"?대뜑瑜??????놁뒿?덈떎:\n{ex.Message}",
-                    "?ㅻ쪟",
+                    $"폴더를 열 수 없습니다:\n{ex.Message}",
+                    "오류",
                     MessageBoxButton.OK,
                     MessageBoxImage.Error);
             }
@@ -326,7 +329,7 @@ namespace ScreenshotDrag.Windows
                 if (!Directory.Exists(folderPath))
                     return 0;
 
-                // ?덉??ㅽ듃由ъ뿉???ㅼ젙媛??쎄린
+                // 레지스트리에서 설정값 읽기
                 int maxFileCount = 1000;
                 long maxFolderSize = 500L * 1024 * 1024;
                 
@@ -352,7 +355,8 @@ namespace ScreenshotDrag.Windows
                 long totalSize = files.Sum(f => f.Length);
                 int fileCount = files.Count;
 
-                // ?뚯씪 媛쒖닔 ?쒗븳 珥덇낵 ??                while (fileCount > maxFileCount && files.Count > 0)
+                // 파일 개수 제한 초과 시
+                while (fileCount > maxFileCount && files.Count > 0)
                 {
                     var fileToDelete = files[0];
                     fileToDelete.Delete();
@@ -362,7 +366,8 @@ namespace ScreenshotDrag.Windows
                     totalSize -= fileToDelete.Length;
                 }
 
-                // ?대뜑 ?ш린 ?쒗븳 珥덇낵 ??                while (totalSize > maxFolderSize && files.Count > 0)
+                // 폴더 크기 제한 초과 시
+                while (totalSize > maxFolderSize && files.Count > 0)
                 {
                     var fileToDelete = files[0];
                     totalSize -= fileToDelete.Length;

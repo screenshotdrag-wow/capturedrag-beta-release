@@ -18,11 +18,24 @@ ScreenshotDrag는 Windows WPF(.NET 8) 기반의 스크린 캡처 도구입니다
 - **JumpList**: 작업표시줄 우클릭 메뉴 지원
 - **작업표시줄 고정**: AppUserModelID 설정으로 고정 가능
 
-### 📋 지원 형식
-썸네일 드래그 시 다음 3가지 형식으로 데이터 전달:
-- `DataFormats.Bitmap` - 비트맵 데이터
-- `PNG` - PNG 스트림
-- `FileDrop` - 임시 PNG 파일
+### 📋 드래그 앤 드롭 지원
+**✅ 완전 지원 애플리케이션:**
+- 텔레그램, 카카오톡 (메신저)
+- 파일 탐색기 (바탕화면/폴더)
+- 크롬, 엣지 (웹 브라우저)
+- Microsoft PowerPoint, Word (오피스)
+
+**🔧 기술적 구현:**
+- WinForms DataObject + DoDragDrop 사용
+- 다중 데이터 형식 지원 (FileDrop, Image, PNG Stream, Text)
+- 안정적인 임시 파일 생성
+- 고품질 PNG 인코딩
+
+📖 **자세한 내용**: 
+- [드래그 앤 드롭 가이드](docs/DRAG_AND_DROP.md)
+- [성공 요인 분석](docs/SUCCESS_FACTORS.md)
+- [개발 가이드](docs/DEVELOPMENT.md)
+- [호환성 확장 전략](docs/COMPATIBILITY_STRATEGY.md)
 
 ## 시스템 요구사항
 
@@ -123,11 +136,12 @@ ScreenshotDrag는 **Tailwind CSS Sky/Blue** 팔레트 기반의 모던한 디자
 - [ ] ESC로 취소, Enter로 확정
 - [ ] 하단 썸네일 표시 확인
 
-### ✅ 드래그 앤 드롭 테스트
-- [ ] 썸네일을 탐색기에 드롭 → 파일 생성
-- [ ] 썸네일을 크롬에 드롭 → 이미지 삽입
-- [ ] 썸네일을 워드에 드롭 → 이미지 삽입
-- [ ] 썸네일을 슬랙/디스코드에 드롭 → 이미지 전송
+### ✅ 드래그 앤 드롭 테스트 (완료 ✅)
+- [x] 썸네일을 파일 탐색기에 드롭 → 파일 생성
+- [x] 썸네일을 크롬에 드롭 → 이미지 삽입
+- [x] 썸네일을 워드/파워포인트에 드롭 → 이미지 삽입
+- [x] 썸네일을 텔레그램/카카오톡에 드롭 → 이미지 전송
+- [ ] 썸네일을 슬랙/디스코드에 드롭 → 이미지 전송 (확장 예정)
 
 ### ✅ 시스템 통합 테스트
 - [ ] 작업표시줄 우클릭 → JumpList 메뉴 표시

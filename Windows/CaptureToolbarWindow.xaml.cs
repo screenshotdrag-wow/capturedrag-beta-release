@@ -22,6 +22,10 @@ namespace ScreenshotDrag.Windows
             this.Visibility = Visibility.Visible;
             this.IsEnabled = true;
             
+            // Add keyboard event handler for Alt+D
+            this.KeyDown += CaptureToolbarWindow_KeyDown;
+            this.Focusable = true;
+            
             this.Loaded += (s, e) => PositionAtTopCenter();
             this.IsVisibleChanged += (s, e) => {
                 if (this.IsVisible)
@@ -29,6 +33,34 @@ namespace ScreenshotDrag.Windows
                     PositionAtTopCenter();
                 }
             };
+        }
+
+        private void CaptureToolbarWindow_KeyDown(object sender, KeyEventArgs e)
+        {
+            // ESC로 툴바 닫기
+            if (e.Key == Key.Escape)
+            {
+                System.Diagnostics.Debug.WriteLine("⌨️ ESC key pressed - closing toolbar!");
+                if (_mainWindow != null)
+                {
+                    _mainWindow.HideCaptureToolbar();
+                }
+                this.Close();
+                e.Handled = true;
+                return;
+            }
+        }
+
+        private void TriggerNextCapture()
+        {
+            if (_mainWindow != null)
+            {
+                // MainWindow의 public 메서드를 직접 호출
+                _mainWindow.Dispatcher.Invoke(() =>
+                {
+                    _mainWindow.TriggerNextCapture();
+                });
+            }
         }
 
         public void SetMainWindow(MainWindow mainWindow)
@@ -42,16 +74,30 @@ namespace ScreenshotDrag.Windows
             
             if (isContinuousMode)
             {
-                // Multi Capture mode - no count in brackets
-                ModeStatusText.Text = "Multi Capture";
+                // Multi Capture mode - show next capture button
+                ModeStatusIcon.Text = "🔄";
+                ModeStatusText.Text = "Multi";
                 ModeStatusBorder.Background = new System.Windows.Media.SolidColorBrush(
+                    (System.Windows.Media.Color)System.Windows.Media.ColorConverter.ConvertFromString("#D1FAE5"));
+                ModeStatusBorder.BorderBrush = new System.Windows.Media.SolidColorBrush(
                     (System.Windows.Media.Color)System.Windows.Media.ColorConverter.ConvertFromString("#10B981"));
+                ModeStatusText.Foreground = new System.Windows.Media.SolidColorBrush(
+                    (System.Windows.Media.Color)System.Windows.Media.ColorConverter.ConvertFromString("#059669"));
+                ModeStatusBorder.ToolTip = "연속 캡처 모드";
+                NextCaptureButton.Visibility = Visibility.Visible;
             }
             else
             {
-                ModeStatusText.Text = "Single Capture";
+                ModeStatusIcon.Text = "📷";
+                ModeStatusText.Text = "Single";
                 ModeStatusBorder.Background = new System.Windows.Media.SolidColorBrush(
+                    (System.Windows.Media.Color)System.Windows.Media.ColorConverter.ConvertFromString("#E0E7FF"));
+                ModeStatusBorder.BorderBrush = new System.Windows.Media.SolidColorBrush(
                     (System.Windows.Media.Color)System.Windows.Media.ColorConverter.ConvertFromString("#3B82F6"));
+                ModeStatusText.Foreground = new System.Windows.Media.SolidColorBrush(
+                    (System.Windows.Media.Color)System.Windows.Media.ColorConverter.ConvertFromString("#3B82F6"));
+                ModeStatusBorder.ToolTip = "단일 캡처 모드";
+                NextCaptureButton.Visibility = Visibility.Collapsed;
             }
         }
         
@@ -60,13 +106,13 @@ namespace ScreenshotDrag.Windows
             // No count display in toolbar - removed per user request
         }
 
-        private void PositionAtTopCenter()
+        public void PositionAtTopCenter()
         {
             var primaryScreen = System.Windows.Forms.Screen.PrimaryScreen;
             var workingArea = primaryScreen.WorkingArea;
             
-            this.Width = 220;
-            this.Height = 55;
+            this.Width = 450;
+            this.Height = 70;
             
             this.Left = workingArea.Left + (workingArea.Width - this.Width) / 2;
             this.Top = workingArea.Top + 20;
@@ -113,6 +159,13 @@ namespace ScreenshotDrag.Windows
         {
             var hwnd = new System.Windows.Interop.WindowInteropHelper(this).Handle;
             SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW);
+        }
+
+        private void NextCaptureButton_Click(object sender, MouseButtonEventArgs e)
+        {
+            System.Diagnostics.Debug.WriteLine("🖱️ Next Capture button clicked in toolbar!");
+            TriggerNextCapture();
+            e.Handled = true;
         }
 
         private void CloseButton_Click(object sender, MouseButtonEventArgs e)

@@ -3,22 +3,55 @@ using System.Diagnostics;
 using System.IO;
 using System.Text;
 using System.Windows;
+using System.Windows.Input;
+using System.Windows.Media;
+using ScreenshotDrag.Utils;
 
 namespace ScreenshotDrag.Windows
 {
     public partial class FeedbackWindow : Window
     {
         private const int MaxMessageLength = 1000;
+        private int _selectedRating = 0;
+        private readonly SupabaseService _supabaseService;
         
         public FeedbackWindow()
         {
             InitializeComponent();
+            _supabaseService = new SupabaseService();
             UpdateSendButtonState();
             
             // Set placeholder texts
             EmailTextBox.Text = "";
             SubjectTextBox.Text = "";
             MessageTextBox.Text = "";
+        }
+        
+        private void Star_Click(object sender, MouseButtonEventArgs e)
+        {
+            if (sender is System.Windows.Controls.TextBlock star && star.Tag is string tagValue)
+            {
+                _selectedRating = int.Parse(tagValue);
+                UpdateStarDisplay();
+                UpdateSendButtonState();
+            }
+        }
+        
+        private void UpdateStarDisplay()
+        {
+            var stars = new[] { Star1, Star2, Star3, Star4, Star5 };
+            
+            for (int i = 0; i < stars.Length; i++)
+            {
+                if (i < _selectedRating)
+                {
+                    stars[i].Foreground = new SolidColorBrush(Color.FromRgb(251, 191, 36)); // Yellow
+                }
+                else
+                {
+                    stars[i].Foreground = new SolidColorBrush(Color.FromRgb(209, 213, 219)); // Gray
+                }
+            }
         }
         
         private void SubjectTextBox_TextChanged(object sender, System.Windows.Controls.TextChangedEventArgs e)
@@ -42,17 +75,15 @@ namespace ScreenshotDrag.Windows
         private void UpdateCharacterCount()
         {
             int currentLength = MessageTextBox.Text.Length;
-            CharacterCountText.Text = $"{currentLength} / {MaxMessageLength} 글자";
+            CharacterCountText.Text = $"{currentLength} / {MaxMessageLength} characters";
             
             if (currentLength > MaxMessageLength * 0.9)
             {
-                CharacterCountText.Foreground = new System.Windows.Media.SolidColorBrush(
-                    System.Windows.Media.Color.FromRgb(239, 68, 68)); // Red
+                CharacterCountText.Foreground = new SolidColorBrush(Color.FromRgb(239, 68, 68)); // Red
             }
             else
             {
-                CharacterCountText.Foreground = new System.Windows.Media.SolidColorBrush(
-                    System.Windows.Media.Color.FromRgb(107, 114, 128)); // Gray
+                CharacterCountText.Foreground = new SolidColorBrush(Color.FromRgb(107, 114, 128)); // Gray
             }
         }
         
@@ -61,8 +92,9 @@ namespace ScreenshotDrag.Windows
             bool hasSubject = !string.IsNullOrWhiteSpace(SubjectTextBox.Text);
             bool hasMessage = !string.IsNullOrWhiteSpace(MessageTextBox.Text) && 
                              MessageTextBox.Text.Length >= 10;
+            bool hasRating = _selectedRating > 0;
             
-            SendButton.IsEnabled = hasSubject && hasMessage;
+            SendButton.IsEnabled = hasSubject && hasMessage && hasRating;
         }
         
         private void CancelButton_Click(object sender, RoutedEventArgs e)
@@ -71,126 +103,124 @@ namespace ScreenshotDrag.Windows
             this.Close();
         }
         
-        private void SendButton_Click(object sender, RoutedEventArgs e)
+        private async void SendButton_Click(object sender, RoutedEventArgs e)
         {
             try
             {
-                string feedback = GenerateFeedbackText();
+                // Disable button to prevent double submission
+                SendButton.IsEnabled = false;
+                SendButton.Content = "Sending...";
                 
-                // Save to local file first
-                SaveFeedbackLocally(feedback);
+                // Get country info
+                var countryInfo = await GeoLocationService.GetCountryInfoAsync();
                 
-                // Try to open email client
-                bool emailOpened = TryOpenEmailClient(feedback);
+                // Determine feedback type
+                string feedbackType = "general";
+                if (BugReportRadio.IsChecked == true)
+                    feedbackType = "bug";
+                else if (FeatureRequestRadio.IsChecked == true)
+                    feedbackType = "feature";
+                else if (ImprovementRadio.IsChecked == true)
+                    feedbackType = "improvement";
                 
-                if (emailOpened)
+                // Prepare feedback data
+                var feedbackData = new FeedbackData
+                {
+                    FeedbackText = $"{SubjectTextBox.Text}\n\n{MessageTextBox.Text}",
+                    Rating = _selectedRating,
+                    FeedbackType = feedbackType,
+                    UserEmail = string.IsNullOrWhiteSpace(EmailTextBox.Text) ? null : EmailTextBox.Text,
+                    AppVersion = "1.4.1",
+                    OsVersion = Environment.OSVersion.ToString(),
+                    LicenseType = "Free", // TODO: Get from LicenseManager
+                    Country = countryInfo.Country,
+                    CountryCode = countryInfo.CountryCode
+                };
+                
+                // Submit to Supabase
+                bool success = await _supabaseService.SubmitFeedbackAsync(feedbackData);
+                
+                if (success)
                 {
                     MessageBox.Show(
-                        "피드백이 준비되었습니다!\n\n" +
-                        "1. 이메일 클라이언트가 열렸습니다\n" +
-                        "2. 피드백 내용이 자동으로 입력되었습니다\n" +
-                        "3. 이메일을 전송해주세요\n\n" +
-                        "또한 피드백이 로컬 파일로도 저장되었습니다.",
-                        "피드백 준비 완료",
+                        "Feedback sent successfully!\n\nThank you for your valuable input. 🙏",
+                        "Success",
                         MessageBoxButton.OK,
                         MessageBoxImage.Information);
+                    
+                    this.DialogResult = true;
+                    this.Close();
                 }
                 else
                 {
+                    // Fallback: Save locally
+                    SaveFeedbackLocally(feedbackData);
+                    
                     MessageBox.Show(
-                        "피드백이 준비되었습니다!\n\n" +
-                        "피드백 내용이 로컬 파일로 저장되었습니다.\n" +
-                        "파일 위치: " + GetFeedbackFilePath(),
-                        "피드백 저장 완료",
+                        "Failed to send feedback online.\n\n" +
+                        "Your feedback has been saved locally.\n" +
+                        "Please try again later or email us at support@screenshotdrag.com",
+                        "Send Failed",
                         MessageBoxButton.OK,
-                        MessageBoxImage.Information);
+                        MessageBoxImage.Warning);
+                    
+                    this.DialogResult = false;
+                    this.Close();
                 }
-                
-                this.DialogResult = true;
-                this.Close();
             }
             catch (Exception ex)
             {
                 MessageBox.Show(
-                    $"피드백 처리 중 오류가 발생했습니다:\n{ex.Message}",
-                    "오류",
+                    $"An error occurred while processing feedback:\n{ex.Message}",
+                    "Error",
                     MessageBoxButton.OK,
                     MessageBoxImage.Error);
+                
+                SendButton.IsEnabled = true;
+                SendButton.Content = "Send";
             }
         }
         
-        private string GenerateFeedbackText()
-        {
-            string category = BugReportRadio.IsChecked == true ? "버그 신고" : "기능 요청";
-            string email = string.IsNullOrWhiteSpace(EmailTextBox.Text) ? "미제공" : EmailTextBox.Text;
-            string timestamp = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss");
-            
-            StringBuilder feedback = new StringBuilder();
-            feedback.AppendLine("=== ScreenshotDrag 피드백 ===");
-            feedback.AppendLine($"카테고리: {category}");
-            feedback.AppendLine($"이메일: {email}");
-            feedback.AppendLine($"제목: {SubjectTextBox.Text}");
-            feedback.AppendLine($"시간: {timestamp}");
-            feedback.AppendLine($"앱 버전: 1.0.0");
-            feedback.AppendLine();
-            feedback.AppendLine("=== 피드백 내용 ===");
-            feedback.AppendLine(MessageTextBox.Text);
-            feedback.AppendLine();
-            feedback.AppendLine("=== 시스템 정보 ===");
-            feedback.AppendLine($"운영체제: {Environment.OSVersion}");
-            feedback.AppendLine($".NET 버전: {Environment.Version}");
-            feedback.AppendLine($"사용자: {Environment.UserName}");
-            
-            return feedback.ToString();
-        }
-        
-        private void SaveFeedbackLocally(string feedback)
-        {
-            string filePath = GetFeedbackFilePath();
-            string? directory = Path.GetDirectoryName(filePath);
-            
-            if (!string.IsNullOrEmpty(directory) && !Directory.Exists(directory))
-            {
-                Directory.CreateDirectory(directory);
-            }
-            
-            File.WriteAllText(filePath, feedback, Encoding.UTF8);
-        }
-        
-        private string GetFeedbackFilePath()
-        {
-            string timestamp = DateTime.Now.ToString("yyyyMMdd_HHmmss");
-            string category = BugReportRadio.IsChecked == true ? "Bug" : "Feature";
-            string fileName = $"Feedback_{category}_{timestamp}.txt";
-            
-            return Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments) ?? "",
-                "ScreenshotDrag",
-                "Feedback",
-                fileName);
-        }
-        
-        private bool TryOpenEmailClient(string feedback)
+        private void SaveFeedbackLocally(FeedbackData feedback)
         {
             try
             {
-                string subject = Uri.EscapeDataString($"[ScreenshotDrag] {SubjectTextBox.Text}");
-                string body = Uri.EscapeDataString(feedback);
-                string emailAddress = "support@screenshotdrag.com"; // 실제 지원 이메일로 변경
+                string timestamp = DateTime.Now.ToString("yyyyMMdd_HHmmss");
+                string fileName = $"Feedback_{feedback.FeedbackType}_{timestamp}.txt";
                 
-                string mailtoUrl = $"mailto:{emailAddress}?subject={subject}&body={body}";
+                string directory = Path.Combine(
+                    Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments) ?? "",
+                    "ScreenshotDrag",
+                    "Feedback");
                 
-                Process.Start(new ProcessStartInfo
+                if (!Directory.Exists(directory))
                 {
-                    FileName = mailtoUrl,
-                    UseShellExecute = true
-                });
+                    Directory.CreateDirectory(directory);
+                }
                 
-                return true;
+                string filePath = Path.Combine(directory, fileName);
+                
+                StringBuilder content = new StringBuilder();
+                content.AppendLine("=== ScreenshotDrag 피드백 ===");
+                content.AppendLine($"유형: {feedback.FeedbackType}");
+                content.AppendLine($"별점: {feedback.Rating}/5");
+                content.AppendLine($"이메일: {feedback.UserEmail ?? "미제공"}");
+                content.AppendLine($"시간: {DateTime.Now:yyyy-MM-dd HH:mm:ss}");
+                content.AppendLine($"앱 버전: {feedback.AppVersion}");
+                content.AppendLine($"OS: {feedback.OsVersion}");
+                content.AppendLine($"라이선스: {feedback.LicenseType}");
+                content.AppendLine($"국가: {feedback.Country} ({feedback.CountryCode})");
+                content.AppendLine();
+                content.AppendLine("=== 내용 ===");
+                content.AppendLine(feedback.FeedbackText);
+                
+                File.WriteAllText(filePath, content.ToString(), Encoding.UTF8);
+                
+                Debug.WriteLine($"✓ Feedback saved locally: {filePath}");
             }
-            catch
+            catch (Exception ex)
             {
-                return false;
+                Debug.WriteLine($"✗ Failed to save feedback locally: {ex.Message}");
             }
         }
     }

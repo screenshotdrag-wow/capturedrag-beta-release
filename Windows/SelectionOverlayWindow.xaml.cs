@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Drawing;
 using System.Drawing.Imaging;
 using System.Linq;
@@ -272,10 +272,18 @@ namespace ScreenshotDrag.Windows
 
                         if (width > 0 && height > 0)
                         {
-                            var originalBitmap = new Bitmap(width, height, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+                            // Use Format24bppRgb for better quality and smaller file size
+                            var originalBitmap = new Bitmap(width, height, System.Drawing.Imaging.PixelFormat.Format24bppRgb);
                             using (var graphics = Graphics.FromImage(originalBitmap))
                             {
-                                graphics.CopyFromScreen(screenX, screenY, 0, 0, new System.Drawing.Size(width, height));
+                                // Set high quality rendering
+                                graphics.CompositingQuality = System.Drawing.Drawing2D.CompositingQuality.HighQuality;
+                                graphics.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.HighQualityBicubic;
+                                graphics.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.HighQuality;
+                                graphics.PixelOffsetMode = System.Drawing.Drawing2D.PixelOffsetMode.HighQuality;
+                                
+                                // Capture with CopyPixelOperation for exact pixel copy
+                                graphics.CopyFromScreen(screenX, screenY, 0, 0, new System.Drawing.Size(width, height), System.Drawing.CopyPixelOperation.SourceCopy);
                             }
                             
                             CaptureCompleted?.Invoke(this, originalBitmap);
@@ -303,58 +311,6 @@ namespace ScreenshotDrag.Windows
             }
         }
 
-        private Bitmap ResizeToStandardResolution(Bitmap originalBitmap)
-        {
-            try
-            {
-                if (originalBitmap == null || originalBitmap.Width <= 0 || originalBitmap.Height <= 0)
-                {
-                    return originalBitmap ?? new System.Drawing.Bitmap(1, 1);
-                }
-
-                var resolutionSetting = SettingsWindow.StandardResolution;
-                
-                if (resolutionSetting == "original")
-                {
-                    return originalBitmap;
-                }
-                
-                var parts = resolutionSetting.Split('x');
-                if (parts.Length != 2 || 
-                    !int.TryParse(parts[0], out int standardWidth) || 
-                    !int.TryParse(parts[1], out int standardHeight) ||
-                    standardWidth <= 0 || standardHeight <= 0)
-                {
-                    standardWidth = 1920;
-                    standardHeight = 1080;
-                }
-                
-                if (originalBitmap.Width <= standardWidth && originalBitmap.Height <= standardHeight)
-                {
-                    return originalBitmap;
-                }
-                
-                double scaleX = (double)standardWidth / originalBitmap.Width;
-                double scaleY = (double)standardHeight / originalBitmap.Height;
-                double scale = Math.Min(scaleX, scaleY);
-                
-                int newWidth = Math.Max(1, (int)(originalBitmap.Width * scale));
-                int newHeight = Math.Max(1, (int)(originalBitmap.Height * scale));
-                
-                var resizedBitmap = new Bitmap(newWidth, newHeight, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
-                using (var graphics = Graphics.FromImage(resizedBitmap))
-                {
-                    BitmapHelper.SetHighQualityGraphics(graphics);
-                    graphics.DrawImage(originalBitmap, 0, 0, newWidth, newHeight);
-                }
-                
-                return resizedBitmap;
-            }
-            catch
-            {
-                return originalBitmap;
-            }
-        }
 
         protected override void OnClosed(EventArgs e)
         {
