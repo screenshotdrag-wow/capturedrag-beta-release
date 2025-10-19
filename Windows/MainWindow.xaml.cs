@@ -672,6 +672,7 @@ namespace ScreenshotDrag.Windows
             
             // Position windows in center of screen
             var screen = System.Windows.Forms.Screen.PrimaryScreen;
+            if (screen == null) return;
             var workingArea = screen.WorkingArea;
             
             if (willOpenEditor)
@@ -1104,7 +1105,7 @@ namespace ScreenshotDrag.Windows
                 try
                 {
                     // Apply watermark for Free users
-                    Bitmap finalBitmap = bitmap;
+                    Bitmap? finalBitmap = bitmap;
                     var currentLicense = LicenseManager.GetLicenseType();
                     System.Diagnostics.Debug.WriteLine($"📜 Current License: {currentLicense}");
                     
@@ -1116,6 +1117,12 @@ namespace ScreenshotDrag.Windows
                     else
                     {
                         System.Diagnostics.Debug.WriteLine("✨ No watermark (Pro license)");
+                    }
+                    
+                    if (finalBitmap == null)
+                    {
+                        System.Diagnostics.Debug.WriteLine("⚠️ Final bitmap is null after watermark processing");
+                        return;
                     }
                     
                     // 폴더에 자동 저장 (설정이 활성화된 경우)
@@ -3549,6 +3556,7 @@ namespace ScreenshotDrag.Windows
             // Use EXACT same position calculation as capture (HideCaptureToolbar method)
             bool willOpenEditor = EditModeCheckBox.IsChecked == true;
             var screen = System.Windows.Forms.Screen.PrimaryScreen;
+            if (screen == null) return;
             var workingArea = screen.WorkingArea;
             
             // Debug: Log window dimensions
@@ -3597,7 +3605,9 @@ namespace ScreenshotDrag.Windows
             // 화면 크기 가져오기
             var screenWidth = System.Windows.SystemParameters.PrimaryScreenWidth;
             var screenHeight = System.Windows.SystemParameters.PrimaryScreenHeight;
-            var workingArea = System.Windows.Forms.Screen.PrimaryScreen.WorkingArea;
+            var primaryScreen = System.Windows.Forms.Screen.PrimaryScreen;
+            if (primaryScreen == null) return;
+            var workingArea = primaryScreen.WorkingArea;
             
             // EditorWindow 크기
             var editorWindowWidth = _editorWindow.Width;

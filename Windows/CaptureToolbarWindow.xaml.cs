@@ -109,6 +109,7 @@ namespace ScreenshotDrag.Windows
         public void PositionAtTopCenter()
         {
             var primaryScreen = System.Windows.Forms.Screen.PrimaryScreen;
+            if (primaryScreen == null) return;
             var workingArea = primaryScreen.WorkingArea;
             
             this.Width = 450;

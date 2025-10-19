@@ -50,7 +50,7 @@ namespace ScreenshotDrag.Windows
                         MaxFileCountTextBox.Text = _maxFileCount.ToString();
                         MaxFolderSizeTextBox.Text = (_maxFolderSize / (1024 * 1024)).ToString();
                         
-                        string folderPath = key.GetValue("ScreenshotFolder") as string;
+                        string? folderPath = key.GetValue("ScreenshotFolder") as string;
                         if (!string.IsNullOrEmpty(folderPath))
                         {
                             CurrentPathText.Text = folderPath;

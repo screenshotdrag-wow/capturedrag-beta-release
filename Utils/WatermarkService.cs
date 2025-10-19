@@ -8,10 +8,10 @@ namespace ScreenshotDrag.Utils
 {
     public static class WatermarkService
     {
-        public static Bitmap AddWatermark(Bitmap originalImage)
+        public static Bitmap? AddWatermark(Bitmap? originalImage)
         {
             if (originalImage == null)
-                return originalImage;
+                return null;
 
             try
             {
