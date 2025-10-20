@@ -12,11 +12,11 @@ using System.Reflection;
 
 [assembly: System.Reflection.AssemblyCompanyAttribute("ScreenshotDrag")]
 [assembly: System.Reflection.AssemblyConfigurationAttribute("Debug")]
-[assembly: System.Reflection.AssemblyFileVersionAttribute("1.4.0.0")]
-[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+e7e696650632035f0e2a999d5880973cc2c6c04f")]
+[assembly: System.Reflection.AssemblyFileVersionAttribute("1.4.4.0")]
+[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+52da0ba60feb39b1d56a3be3e68076cc4f78eca7")]
 [assembly: System.Reflection.AssemblyProductAttribute("ScreenshotDrag")]
-[assembly: System.Reflection.AssemblyTitleAttribute("ScreenshotDrag")]
-[assembly: System.Reflection.AssemblyVersionAttribute("1.4.0.0")]
+[assembly: System.Reflection.AssemblyTitleAttribute("Capture Drag")]
+[assembly: System.Reflection.AssemblyVersionAttribute("1.4.4.0")]
 [assembly: System.Runtime.Versioning.TargetPlatformAttribute("Windows7.0")]
 [assembly: System.Runtime.Versioning.SupportedOSPlatformAttribute("Windows7.0")]
 

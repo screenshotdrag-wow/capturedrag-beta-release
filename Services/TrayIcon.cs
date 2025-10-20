@@ -6,20 +6,44 @@ using ScreenshotDrag.Windows;
 
 namespace ScreenshotDrag.Services
 {
+    /// <summary>
+    /// Manages the system tray icon for ScreenshotDrag application.
+    /// Provides context menu functionality and handles user interactions.
+    /// Implements IDisposable for proper resource cleanup.
+    /// </summary>
     public class TrayIcon : IDisposable
     {
         private NotifyIcon? _notifyIcon;
         private bool _disposed = false;
 
+        /// <summary>
+        /// Event triggered when user requests to open the main window
+        /// </summary>
         public event EventHandler? OpenRequested;
+        
+        /// <summary>
+        /// Event triggered when user requests a new capture
+        /// </summary>
         public event EventHandler? NewCaptureRequested;
+        
+        /// <summary>
+        /// Event triggered when user requests to exit the application
+        /// </summary>
         public event EventHandler? ExitRequested;
 
+        /// <summary>
+        /// Initializes a new instance of the TrayIcon class.
+        /// Sets up the system tray icon with context menu and event handlers.
+        /// </summary>
         public TrayIcon()
         {
             InitializeTrayIcon();
         }
 
+        /// <summary>
+        /// Initializes the system tray icon with context menu and event handlers.
+        /// Creates the NotifyIcon, sets up the context menu, and configures event handlers.
+        /// </summary>
         private void InitializeTrayIcon()
         {
             _notifyIcon = new NotifyIcon
@@ -45,6 +69,11 @@ namespace ScreenshotDrag.Services
             _notifyIcon.DoubleClick += (s, e) => OpenRequested?.Invoke(this, EventArgs.Empty);
         }
 
+        /// <summary>
+        /// Creates the tray icon from the application icon file.
+        /// Attempts to load and enhance the app.ico file, falls back to a custom icon if loading fails.
+        /// </summary>
+        /// <returns>An Icon object for the system tray</returns>
         private Icon CreateTrayIcon()
         {
             try
@@ -70,11 +99,19 @@ namespace ScreenshotDrag.Services
                     return enhancedIcon;
                 }
             }
-            catch { }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"⚠️ Failed to create enhanced tray icon: {ex.Message}");
+            }
             
             return CreateDragSelectIcon();
         }
         
+        /// <summary>
+        /// Creates a custom drag-and-select themed icon for the system tray.
+        /// Generates a 32x32 bitmap with drag-and-drop visual elements.
+        /// </summary>
+        /// <returns>A custom Icon object representing drag-and-select functionality</returns>
         private Icon CreateDragSelectIcon()
         {
             var bitmap = new Bitmap(32, 32);
@@ -104,11 +141,22 @@ namespace ScreenshotDrag.Services
             return Icon.FromHandle(bitmap.GetHicon());
         }
 
+        /// <summary>
+        /// Shows a balloon tip notification in the system tray.
+        /// </summary>
+        /// <param name="title">The notification title</param>
+        /// <param name="message">The notification message</param>
+        /// <param name="icon">The notification icon type (default: Info)</param>
         public void ShowNotification(string title, string message, System.Windows.Forms.ToolTipIcon icon = System.Windows.Forms.ToolTipIcon.Info)
         {
             _notifyIcon?.ShowBalloonTip(3000, title, message, icon);
         }
 
+        /// <summary>
+        /// Updates the tray icon with a new icon.
+        /// Disposes the current NotifyIcon and creates a new one with the provided icon.
+        /// </summary>
+        /// <param name="icon">The new icon to display in the system tray</param>
         public void UpdateIcon(Icon icon)
         {
             _notifyIcon?.Dispose();
@@ -120,6 +168,10 @@ namespace ScreenshotDrag.Services
             };
         }
 
+        /// <summary>
+        /// Disposes of the TrayIcon resources.
+        /// Implements IDisposable pattern to ensure proper cleanup of NotifyIcon.
+        /// </summary>
         public void Dispose()
         {
             if (!_disposed)

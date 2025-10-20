@@ -29,7 +29,7 @@ namespace ScreenshotDrag.Utils
 
                     graphics.DrawImage(originalImage, 0, 0, originalImage.Width, originalImage.Height);
 
-                    string watermarkText = "Screenshot Drag";
+                    string watermarkText = "Capture Drag";
                     string subText = "Removed in Pro version";
 
                     int fontSize = Math.Max(12, originalImage.Width / 80);

@@ -1,0 +1,71 @@
+<Window x:Class="ScreenshotDrag.Windows.UpgradeWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Go Pro – Lifetime" Height="320" Width="460"
+        WindowStartupLocation="CenterOwner"
+        ResizeMode="NoResize"
+        Background="#FFFFFF"
+        ShowInTaskbar="False">
+    <Grid Margin="22">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+
+        <StackPanel Orientation="Horizontal" Grid.Row="0" Margin="0,0,0,12">
+            <TextBlock Text="🚀" FontSize="18" Margin="0,0,6,0"/>
+            <TextBlock Text="Upgrade to Capture Drag Pro" FontWeight="Bold" FontSize="16"/>
+        </StackPanel>
+
+        <TextBlock Grid.Row="1"
+                   TextWrapping="Wrap"
+                   Foreground="#333333"
+                   Margin="0,0,0,8">
+            <Run Text="You've reached the free limit (8 screenshots). "/>
+            <Run Text="Unlock Pro with a one-time purchase (lifetime license)."/>
+        </TextBlock>
+
+        <StackPanel Grid.Row="2" Margin="0,8,0,12">
+            <TextBlock Text="What's included in Pro:" FontWeight="Bold"/>
+            <StackPanel Margin="8,6,0,0">
+                <TextBlock Text="• Unlimited screenshots"/>
+                <TextBlock Text="• No watermark on new captures"/>
+            </StackPanel>
+            <Border Background="#F5F7FB" CornerRadius="6" Padding="8" Margin="0,12,0,0">
+                <TextBlock TextWrapping="Wrap" Foreground="#555555"
+                           Text="Note: Existing saved images keep their current watermark."/>
+            </Border>
+        </StackPanel>
+
+        <StackPanel Grid.Row="3" Orientation="Horizontal" HorizontalAlignment="Right">
+            <Button x:Name="LaterButton" Content="Later" Width="96" Height="34" Margin="0,0,10,0">
+                <Button.Template>
+                    <ControlTemplate TargetType="Button">
+                        <Border CornerRadius="10" Background="#EFF2F7" BorderBrush="#D7DFEA" BorderThickness="1">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                    </ControlTemplate>
+                </Button.Template>
+            </Button>
+            <Button x:Name="UpgradeButton" Content="Upgrade" Width="106" Height="34" Margin="0,0,0,0" Foreground="White">
+                <Button.Background>
+                    <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                        <GradientStop Color="#3B82F6" Offset="0"/>
+                        <GradientStop Color="#2563EB" Offset="1"/>
+                    </LinearGradientBrush>
+                </Button.Background>
+                <Button.Template>
+                    <ControlTemplate TargetType="Button">
+                        <Border CornerRadius="10" Background="{TemplateBinding Background}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                    </ControlTemplate>
+                </Button.Template>
+            </Button>
+        </StackPanel>
+    </Grid>
+</Window>
+
+

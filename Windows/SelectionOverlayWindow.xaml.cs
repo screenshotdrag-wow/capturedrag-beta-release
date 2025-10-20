@@ -86,7 +86,10 @@ namespace ScreenshotDrag.Windows
                     );
                 }
             }
-            catch { }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"⚠️ Failed to capture full screen: {ex.Message}");
+            }
         }
 
         private void SetFrozenScreenBackground()
@@ -102,7 +105,10 @@ namespace ScreenshotDrag.Windows
                     SystemParameters.VirtualScreenTop,
                     0, 0);
             }
-            catch { }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"⚠️ Failed to set frozen screen background: {ex.Message}");
+            }
         }
 
         private void Window_KeyDown(object sender, KeyEventArgs e)
@@ -324,7 +330,10 @@ namespace ScreenshotDrag.Windows
                 _screenCapture?.Dispose();
                 _screenCapture = null;
             }
-            catch { }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"⚠️ Failed to dispose resources in OnClosed: {ex.Message}");
+            }
             
             base.OnClosed(e);
         }

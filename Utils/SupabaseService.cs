@@ -9,12 +9,14 @@ namespace ScreenshotDrag.Utils
     /// <summary>
     /// Service for interacting with Supabase backend
     /// Handles feedback submission and screenshot uploads
+    /// Implements IDisposable for proper HttpClient cleanup
     /// </summary>
-    public class SupabaseService
+    public class SupabaseService : IDisposable
     {
         private readonly HttpClient _httpClient;
         private readonly string _supabaseUrl;
         private readonly string _supabaseKey;
+        private bool _disposed = false;
         
         public SupabaseService()
         {
@@ -117,6 +119,19 @@ namespace ScreenshotDrag.Utils
             {
                 System.Diagnostics.Debug.WriteLine($"✗ Exception uploading screenshot: {ex.Message}");
                 return null;
+            }
+        }
+        
+        /// <summary>
+        /// Disposes of the SupabaseService resources.
+        /// Implements IDisposable pattern to ensure proper cleanup of HttpClient.
+        /// </summary>
+        public void Dispose()
+        {
+            if (!_disposed)
+            {
+                _httpClient?.Dispose();
+                _disposed = true;
             }
         }
     }

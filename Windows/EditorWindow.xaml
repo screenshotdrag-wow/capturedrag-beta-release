@@ -244,6 +244,16 @@
                             MouseMove="EditorCanvas_MouseMove"
                             MouseLeftButtonUp="EditorCanvas_MouseLeftButtonUp"
                             ClipToBounds="True"/>
+                    <!-- Free license: invisible hotspot near watermark area -->
+                    <Border Name="ProHotspot" Visibility="Collapsed"
+                            HorizontalAlignment="Right" VerticalAlignment="Bottom"
+                            Margin="10" Width="140" Height="40"
+                            Background="Transparent" Cursor="Hand"
+                            MouseLeftButtonDown="ProHotspot_Click">
+                        <Border.ToolTip>
+                            <ToolTip Content="Upgrade to Pro to remove watermark on new captures"/>
+                        </Border.ToolTip>
+                    </Border>
                 </Grid>
             </ScrollViewer>
         </Border>

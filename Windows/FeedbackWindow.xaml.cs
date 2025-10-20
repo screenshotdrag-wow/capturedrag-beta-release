@@ -21,6 +21,9 @@ namespace ScreenshotDrag.Windows
             _supabaseService = new SupabaseService();
             UpdateSendButtonState();
             
+            // Ensure SupabaseService is disposed when window closes
+            this.Closed += (s, e) => _supabaseService?.Dispose();
+            
             // Set placeholder texts
             EmailTextBox.Text = "";
             SubjectTextBox.Text = "";

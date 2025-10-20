@@ -14,7 +14,7 @@ namespace ScreenshotDrag.Windows
 {
     public partial class FolderManagerWindow : Window
     {
-        private const string REGISTRY_KEY = @"Software\ScreenshotDrag";
+        private const string REGISTRY_KEY = @"Software\CaptureDrag";
         private long _maxFolderSize = 500 * 1024 * 1024; // 500MB
         private int _maxFileCount = 1000;
 
@@ -75,7 +75,7 @@ namespace ScreenshotDrag.Windows
         private string GetDefaultScreenshotFolder()
         {
             var documentsPath = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
-            return Path.Combine(documentsPath, "ScreenshotDrag");
+            return Path.Combine(documentsPath, "CaptureDrag");
         }
 
         private void UpdateFolderInfo()
@@ -92,7 +92,7 @@ namespace ScreenshotDrag.Windows
                 var files = Directory.GetFiles(folderPath, "*.png");
                 var totalSize = files.Sum(f => new FileInfo(f).Length);
 
-                FileCountText.Text = $"{files.Length} 개";
+                FileCountText.Text = $"{files.Length} files";
                 FolderSizeText.Text = $"{totalSize / (1024.0 * 1024.0):F2} MB";
             }
             catch (Exception)
@@ -114,7 +114,10 @@ namespace ScreenshotDrag.Windows
                     }
                 }
             }
-            catch { }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"⚠️ Failed to save auto save setting: {ex.Message}");
+            }
         }
 
         private void AutoCleanupCheckBox_Changed(object sender, RoutedEventArgs e)
@@ -129,16 +132,19 @@ namespace ScreenshotDrag.Windows
                     }
                 }
             }
-            catch { }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"⚠️ Failed to save auto cleanup setting: {ex.Message}");
+            }
         }
 
-        private void ChangeFolderButton_Click(object sender, RoutedEventArgs e)
+        private void CurrentPathText_MouseLeftButtonDown(object sender, RoutedEventArgs e)
         {
             try
             {
                 using (var dialog = new FolderBrowserDialog())
                 {
-                    dialog.Description = "스크린샷을 저장할 폴더를 선택하세요";
+                    dialog.Description = "Select folder to save screenshots";
                     dialog.SelectedPath = CurrentPathText.Text;
                     dialog.ShowNewFolderButton = true;
 
@@ -169,8 +175,8 @@ namespace ScreenshotDrag.Windows
                         UpdateFolderInfo();
 
                         MessageBox.Show(
-                            $"저장 위치가 변경되었습니다:\n{newPath}",
-                            "설정 완료",
+                            $"Save location changed to:\n{newPath}",
+                            "Settings Updated",
                             MessageBoxButton.OK,
                             MessageBoxImage.Information);
                     }
@@ -179,8 +185,8 @@ namespace ScreenshotDrag.Windows
             catch (Exception ex)
             {
                 MessageBox.Show(
-                    $"폴더 변경 중 오류가 발생했습니다:\n{ex.Message}",
-                    "오류",
+                    $"Error changing folder:\n{ex.Message}",
+                    "Error",
                     MessageBoxButton.OK,
                     MessageBoxImage.Error);
             }
@@ -220,15 +226,18 @@ namespace ScreenshotDrag.Windows
                                 SetForegroundWindow(handle);
                             }
                         }
-                        catch { }
+                        catch (Exception ex)
+                        {
+                            System.Diagnostics.Debug.WriteLine($"⚠️ Failed to show/activate folder window: {ex.Message}");
+                        }
                     });
                 }
             }
             catch (Exception ex)
             {
                 MessageBox.Show(
-                    $"폴더를 열 수 없습니다:\n{ex.Message}",
-                    "오류",
+                    $"Cannot open folder:\n{ex.Message}",
+                    "Error",
                     MessageBoxButton.OK,
                     MessageBoxImage.Error);
             }
@@ -268,15 +277,18 @@ namespace ScreenshotDrag.Windows
                                 SetForegroundWindow(handle);
                             }
                         }
-                        catch { }
+                        catch (Exception ex)
+                        {
+                            System.Diagnostics.Debug.WriteLine($"⚠️ Failed to show/activate folder window: {ex.Message}");
+                        }
                     });
                 }
             }
             catch (Exception ex)
             {
                 MessageBox.Show(
-                    $"폴더를 열 수 없습니다:\n{ex.Message}",
-                    "오류",
+                    $"Cannot open folder:\n{ex.Message}",
+                    "Error",
                     MessageBoxButton.OK,
                     MessageBoxImage.Error);
             }
@@ -299,7 +311,10 @@ namespace ScreenshotDrag.Windows
                     }
                 }
             }
-            catch { }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"⚠️ Failed to save max file count setting: {ex.Message}");
+            }
         }
 
         private void MaxFolderSizeTextBox_TextChanged(object sender, System.Windows.Controls.TextChangedEventArgs e)
@@ -319,7 +334,10 @@ namespace ScreenshotDrag.Windows
                     }
                 }
             }
-            catch { }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"⚠️ Failed to save max file count setting: {ex.Message}");
+            }
         }
 
         public static int PerformCleanup(string folderPath)
@@ -344,7 +362,10 @@ namespace ScreenshotDrag.Windows
                         }
                     }
                 }
-                catch { }
+                catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"⚠️ Failed to save max file count setting: {ex.Message}");
+            }
 
                 var files = Directory.GetFiles(folderPath, "*.png")
                     .Select(f => new FileInfo(f))

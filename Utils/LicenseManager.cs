@@ -3,12 +3,21 @@ using Microsoft.Win32;
 
 namespace ScreenshotDrag.Utils
 {
+    /// <summary>
+    /// Manages license validation and activation for ScreenshotDrag application.
+    /// Handles registry-based license storage and validation.
+    /// </summary>
     public static class LicenseManager
     {
         private const string LICENSE_REGISTRY_KEY = @"Software\ScreenshotDrag\License";
         private const string LICENSE_TYPE_VALUE = "LicenseType";
         private static LicenseType? _cachedLicenseType = null;
 
+        /// <summary>
+        /// Gets the current license type from registry or cache.
+        /// Returns Free license as default if no valid license is found.
+        /// </summary>
+        /// <returns>The current license type</returns>
         public static LicenseType GetLicenseType()
         {
             if (_cachedLicenseType.HasValue)
@@ -29,12 +38,21 @@ namespace ScreenshotDrag.Utils
                     }
                 }
             }
-            catch { }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"⚠️ Failed to read license type from registry: {ex.Message}");
+            }
 
             _cachedLicenseType = LicenseType.Free;
             return LicenseType.Free;
         }
 
+        /// <summary>
+        /// Activates a Pro license with the provided license key.
+        /// Validates the key format and checksum before activation.
+        /// </summary>
+        /// <param name="licenseKey">The license key to activate</param>
+        /// <returns>True if activation was successful, false otherwise</returns>
         public static bool ActivateLicense(string licenseKey)
         {
             if (string.IsNullOrWhiteSpace(licenseKey))
@@ -55,7 +73,10 @@ namespace ScreenshotDrag.Utils
                     }
                 }
             }
-            catch { }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"⚠️ Failed to activate license in registry: {ex.Message}");
+            }
 
             return false;
         }

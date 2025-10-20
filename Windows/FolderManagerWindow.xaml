@@ -1,7 +1,7 @@
 <Window x:Class="ScreenshotDrag.Windows.FolderManagerWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="폴더 관리" 
+        Title="Folder Manager" 
         Width="500" Height="550"
         WindowStartupLocation="CenterOwner"
         ResizeMode="NoResize"
@@ -16,7 +16,7 @@
         
         <!-- Title -->
         <TextBlock Grid.Row="0" 
-                   Text="📂 스크린샷 폴더 관리" 
+                   Text="📂 Screenshot Folder Management" 
                    FontSize="20" 
                    FontWeight="Bold" 
                    Margin="0,0,0,20"/>
@@ -33,12 +33,12 @@
                         Padding="15" 
                         Margin="0,0,0,15">
                     <StackPanel>
-                        <TextBlock Text="자동 저장" 
+                        <TextBlock Text="Auto Save" 
                                    FontSize="14" 
                                    FontWeight="SemiBold" 
                                    Margin="0,0,0,10"/>
                         <CheckBox Name="AutoSaveCheckBox" 
-                                  Content="캡처 시 자동으로 폴더에 저장"
+                                  Content="Automatically save to folder when capturing"
                                   IsChecked="True"
                                   Checked="AutoSaveCheckBox_Changed"
                                   Unchecked="AutoSaveCheckBox_Changed"/>
@@ -53,83 +53,42 @@
                         Padding="15" 
                         Margin="0,0,0,15">
                     <StackPanel>
-                        <TextBlock Text="저장 위치" 
+                        <TextBlock Text="Change Screenshot Save Location" 
                                    FontSize="14" 
                                    FontWeight="SemiBold" 
                                    Margin="0,0,0,10"/>
-                        <TextBlock Name="CurrentPathText" 
-                                   Text="C:\Users\...\Documents\ScreenshotDrag" 
-                                   FontSize="12" 
-                                   Foreground="#6B7280" 
-                                   TextWrapping="Wrap"
-                                   Margin="0,0,0,10"/>
-                        <StackPanel Orientation="Horizontal">
-                            <Button Name="ChangeFolderButton" 
-                                    Content="📁 폴더 변경" 
-                                    Width="120" 
-                                    Height="35"
-                                    Margin="0,0,10,0"
-                                    Click="ChangeFolderButton_Click"
-                                    Background="#3B82F6"
-                                    Foreground="White"
-                                    BorderThickness="0"
-                                    FontWeight="Medium"
-                                    Cursor="Hand">
-                                <Button.Style>
-                                    <Style TargetType="Button">
-                                        <Setter Property="Template">
-                                            <Setter.Value>
-                                                <ControlTemplate TargetType="Button">
-                                                    <Border Background="{TemplateBinding Background}" 
-                                                            CornerRadius="6" 
-                                                            Padding="10,5">
-                                                        <ContentPresenter HorizontalAlignment="Center" 
-                                                                        VerticalAlignment="Center"/>
-                                                    </Border>
-                                                </ControlTemplate>
-                                            </Setter.Value>
-                                        </Setter>
-                                        <Style.Triggers>
-                                            <Trigger Property="IsMouseOver" Value="True">
-                                                <Setter Property="Background" Value="#2563EB"/>
-                                            </Trigger>
-                                        </Style.Triggers>
-                                    </Style>
-                                </Button.Style>
-                            </Button>
-                            <Button Name="OpenFolderButton" 
-                                    Content="🔍 폴더 열기" 
-                                    Width="120" 
-                                    Height="35"
-                                    Click="OpenFolderButton_Click"
-                                    Background="#10B981"
-                                    Foreground="White"
-                                    BorderThickness="0"
-                                    FontWeight="Medium"
-                                    Cursor="Hand">
-                                <Button.Style>
-                                    <Style TargetType="Button">
-                                        <Setter Property="Template">
-                                            <Setter.Value>
-                                                <ControlTemplate TargetType="Button">
-                                                    <Border Background="{TemplateBinding Background}" 
-                                                            CornerRadius="6" 
-                                                            Padding="10,5">
-                                                        <ContentPresenter HorizontalAlignment="Center" 
-                                                                        VerticalAlignment="Center"/>
-                                                    </Border>
-                                                </ControlTemplate>
-                                            </Setter.Value>
-                                        </Setter>
-                                        <Style.Triggers>
-                                            <Trigger Property="IsMouseOver" Value="True">
-                                                <Setter Property="Background" Value="#059669"/>
-                                            </Trigger>
-                                        </Style.Triggers>
-                                    </Style>
-                                </Button.Style>
-                            </Button>
-                        </StackPanel>
+                        <Border Background="#F9FAFB" 
+                                BorderBrush="#E5E7EB" 
+                                BorderThickness="1" 
+                                CornerRadius="6" 
+                                Padding="12,8"
+                                Cursor="Hand"
+                                MouseLeftButtonDown="CurrentPathText_MouseLeftButtonDown">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Name="CurrentPathText" 
+                                           Text="C:\Users\...\Documents\ScreenshotDrag" 
+                                           FontSize="12" 
+                                           Foreground="#374151" 
+                                           TextWrapping="Wrap"
+                                           VerticalAlignment="Center"
+                                           Margin="0,0,8,0"/>
+                                <TextBlock Text="⋯" 
+                                           FontSize="16" 
+                                           Foreground="#6B7280" 
+                                           VerticalAlignment="Center"
+                                           FontWeight="Bold"/>
+                            </StackPanel>
+                            <Border.Style>
+                                <Style TargetType="Border">
+                                    <Style.Triggers>
+                                        <Trigger Property="IsMouseOver" Value="True">
+                                            <Setter Property="Background" Value="#F3F4F6"/>
+                                            <Setter Property="BorderBrush" Value="#3B82F6"/>
+                                        </Trigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Border.Style>
+                        </Border>
                     </StackPanel>
                 </Border>
                 
@@ -143,7 +102,7 @@
                         Cursor="Hand"
                         MouseLeftButtonDown="FolderInfoBorder_Click">
                     <StackPanel>
-                        <TextBlock Text="📊 폴더 정보 (클릭하여 폴더 열기)" 
+                        <TextBlock Text="📊 Folder Info (Click to open folder)" 
                                    FontSize="14" 
                                    FontWeight="SemiBold" 
                                    Margin="0,0,0,10"/>
@@ -153,18 +112,18 @@
                                 <ColumnDefinition Width="*"/>
                             </Grid.ColumnDefinitions>
                             <StackPanel Grid.Column="0" Margin="0,0,10,0">
-                                <TextBlock Text="파일 개수" 
+                                <TextBlock Text="File Count" 
                                            FontSize="11" 
                                            Foreground="#9CA3AF" 
                                            Margin="0,0,0,5"/>
                                 <TextBlock Name="FileCountText" 
-                                           Text="0 개" 
+                                           Text="0 files" 
                                            FontSize="18" 
                                            FontWeight="Bold" 
                                            Foreground="#3B82F6"/>
                             </StackPanel>
                             <StackPanel Grid.Column="1">
-                                <TextBlock Text="폴더 크기" 
+                                <TextBlock Text="Folder Size" 
                                            FontSize="11" 
                                            Foreground="#9CA3AF" 
                                            Margin="0,0,0,5"/>
@@ -195,12 +154,12 @@
                         CornerRadius="8" 
                         Padding="15">
                     <StackPanel>
-                        <TextBlock Text="폴더 자동 정리" 
+                        <TextBlock Text="Auto Folder Cleanup" 
                                    FontSize="14" 
                                    FontWeight="SemiBold" 
                                    Margin="0,0,0,10"/>
                         <CheckBox Name="AutoCleanupCheckBox" 
-                                  Content="폴더 자동 정리 활성화"
+                                  Content="Enable automatic folder cleanup"
                                   IsChecked="False"
                                   Margin="0,0,0,15"
                                   Checked="AutoCleanupCheckBox_Changed"
@@ -208,7 +167,7 @@
                         
                         <!-- File Count Limit -->
                         <StackPanel Margin="0,0,0,15">
-                            <TextBlock Text="파일 개수 제한" 
+                            <TextBlock Text="File Count Limit" 
                                        FontSize="12" 
                                        FontWeight="Medium" 
                                        Foreground="#374151" 
@@ -222,7 +181,7 @@
                                          Padding="8,0"
                                          FontSize="13"
                                          TextChanged="MaxFileCountTextBox_TextChanged"/>
-                                <TextBlock Text="개 초과 시 오래된 파일 삭제" 
+                                <TextBlock Text="files, delete oldest files when exceeded" 
                                            FontSize="12" 
                                            Foreground="#6B7280" 
                                            VerticalAlignment="Center"
@@ -232,7 +191,7 @@
                         
                         <!-- Folder Size Limit -->
                         <StackPanel>
-                            <TextBlock Text="폴더 크기 제한" 
+                            <TextBlock Text="Folder Size Limit" 
                                        FontSize="12" 
                                        FontWeight="Medium" 
                                        Foreground="#374151" 
@@ -246,7 +205,7 @@
                                          Padding="8,0"
                                          FontSize="13"
                                          TextChanged="MaxFolderSizeTextBox_TextChanged"/>
-                                <TextBlock Text="MB 초과 시 오래된 파일 삭제" 
+                                <TextBlock Text="MB, delete oldest files when exceeded" 
                                            FontSize="12" 
                                            Foreground="#6B7280" 
                                            VerticalAlignment="Center"
@@ -261,7 +220,7 @@
         
         <!-- Close Button -->
         <Button Grid.Row="2" 
-                Content="닫기" 
+                Content="Close" 
                 Width="100" 
                 Height="40"
                 HorizontalAlignment="Right"

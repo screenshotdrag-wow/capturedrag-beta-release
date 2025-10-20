@@ -1,5 +1,9 @@
 namespace ScreenshotDrag.Utils
 {
+    /// <summary>
+    /// Contains all application constants including hotkeys, window flags, UI settings, and registry keys.
+    /// Centralized location for all magic numbers and configuration values.
+    /// </summary>
     public static class Constants
     {
         // Hotkey Constants
@@ -48,7 +52,7 @@ namespace ScreenshotDrag.Utils
         public const double ZOOM_STEP = 0.1;
         
         // Registry Keys
-        public const string REGISTRY_KEY = @"Software\ScreenshotDrag";
+        public const string REGISTRY_KEY = @"Software\CaptureDrag";
         public const string REGISTRY_VALUE_SAVE_TO_FOLDER = "SaveToLocalFolder";
         public const string REGISTRY_VALUE_START_WITH_WINDOWS = "StartWithWindows";
         public const string REGISTRY_VALUE_MINIMIZE_TO_TRAY = "MinimizeToTray";

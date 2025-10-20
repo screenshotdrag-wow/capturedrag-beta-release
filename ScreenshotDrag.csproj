@@ -5,13 +5,13 @@
     <TargetFramework>net8.0-windows</TargetFramework>
     <UseWPF>true</UseWPF>
     <ApplicationIcon>app.ico</ApplicationIcon>
-    <AssemblyTitle>ScreenshotDrag</AssemblyTitle>
+    <AssemblyTitle>Capture Drag</AssemblyTitle>
     <AssemblyDescription>Advanced Screenshot Capture with Drag and Drop</AssemblyDescription>
-    <AssemblyCompany>ScreenshotDrag</AssemblyCompany>
-    <AssemblyProduct>ScreenshotDrag</AssemblyProduct>
+    <AssemblyCompany>Capture Drag</AssemblyCompany>
+    <AssemblyProduct>Capture Drag</AssemblyProduct>
     <AssemblyCopyright>Copyright (c) 2025</AssemblyCopyright>
-    <AssemblyVersion>1.4.0.0</AssemblyVersion>
-    <FileVersion>1.4.0.0</FileVersion>
+    <AssemblyVersion>1.4.4.0</AssemblyVersion>
+    <FileVersion>1.4.4.0</FileVersion>
     <PublishSingleFile>true</PublishSingleFile>
     <SelfContained>true</SelfContained>
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>

@@ -30,6 +30,17 @@ namespace ScreenshotDrag.Windows
             SetupHotkeySupport();
             SetWindowPosition();
             UpdateLicenseStatus();
+
+            // Show/Hide banner upgrade button depending on license
+            try
+            {
+                var type = LicenseManager.GetLicenseType();
+                if (type == LicenseType.Free && BannerUpgradeButton != null)
+                    BannerUpgradeButton.Visibility = Visibility.Visible;
+                else if (BannerUpgradeButton != null)
+                    BannerUpgradeButton.Visibility = Visibility.Collapsed;
+            }
+            catch { }
         }
 
         private void SetWindowPosition()
@@ -194,7 +205,10 @@ namespace ScreenshotDrag.Windows
                 {
                     SetStartupWithWindows(StartWithWindows);
                 }
-                catch { }
+                catch (Exception ex)
+                {
+                    System.Diagnostics.Debug.WriteLine($"⚠️ Failed to set startup with Windows: {ex.Message}");
+                }
             }
             catch
             {
@@ -237,7 +251,10 @@ namespace ScreenshotDrag.Windows
                     }
                 }
             }
-            catch { }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"⚠️ Failed to remove startup registry entry: {ex.Message}");
+            }
         }
 
         private void FolderPathTextBlock_MouseLeftButtonDown(object sender, System.Windows.Input.MouseButtonEventArgs e)
@@ -291,7 +308,34 @@ namespace ScreenshotDrag.Windows
 
         private void UpdateLicenseStatus()
         {
-            LicenseStatusText.Text = LicenseManager.GetLicenseInfo();
+            var info = LicenseManager.GetLicenseInfo();
+            LicenseStatusText.Text = info;
+            if (LicenseBannerText != null)
+            {
+                var type = LicenseManager.GetLicenseType();
+                LicenseBannerText.Text = $"License: {type}";
+                if (BannerUpgradeButton != null)
+                    BannerUpgradeButton.Visibility = type == LicenseType.Free ? Visibility.Visible : Visibility.Collapsed;
+            }
+        }
+
+        private void BannerUpgradeButton_Click(object sender, RoutedEventArgs e)
+        {
+            try
+            {
+                if (LicenseManager.GetLicenseType() == LicenseType.Pro) return;
+                var win = new UpgradeWindow { Owner = this };
+                var result = win.ShowDialog();
+                if (result == true && win.GoUpgrade)
+                {
+                    // Open activation section
+                    ActivateLicenseButton.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+                }
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show($"Failed to open upgrade: {ex.Message}", "Error", MessageBoxButton.OK, MessageBoxImage.Error);
+            }
         }
 
         private void ActivateLicenseButton_Click(object sender, RoutedEventArgs e)
@@ -354,10 +398,11 @@ namespace ScreenshotDrag.Windows
                 if (LicenseManager.ActivateLicense(licenseKey))
                 {
                     MessageBox.Show(
-                        "License activated successfully! 🎉\n\n" +
-                        "All Pro features are now enabled.\n" +
-                        "Please restart the app to apply changes.",
-                        "Activation Success",
+                        "🎉 Pro activated!\n\n" +
+                        "You now have a lifetime Pro license.\n" +
+                        "New captures will be saved without a watermark.\n\n" +
+                        "Note: Existing saved images keep their current watermark.",
+                        "Pro Activation – Lifetime",
                         MessageBoxButton.OK,
                         MessageBoxImage.Information);
                     
@@ -405,7 +450,10 @@ namespace ScreenshotDrag.Windows
             {
                 Clipboard.SetText(testKey);
             }
-            catch { }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"⚠️ Failed to copy test key to clipboard: {ex.Message}");
+            }
             
             // 화면에 표시
             TestKeyText.Text = $"테스트 키 생성됨 (클립보드에 복사됨):\n{testKey}\n\n" +

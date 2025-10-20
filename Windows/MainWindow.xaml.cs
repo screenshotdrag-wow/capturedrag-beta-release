@@ -63,6 +63,11 @@ namespace ScreenshotDrag.Windows
             "screenshotdrag_detailed_debug.log"
         );
         
+        /// <summary>
+        /// Writes a debug message to both console and log file.
+        /// Safely handles file I/O errors without affecting application flow.
+        /// </summary>
+        /// <param name="message">The debug message to write</param>
         private void WriteDebugLog(string message)
         {
             try
@@ -71,9 +76,17 @@ namespace ScreenshotDrag.Windows
                 System.Diagnostics.Debug.WriteLine(logMessage);
                 File.AppendAllText(_debugLogPath, logMessage + Environment.NewLine);
             }
-            catch { }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"⚠️ Failed to write debug log: {ex.Message}");
+            }
         }
         
+        /// <summary>
+        /// Logs current memory usage for debugging purposes.
+        /// Safely handles process access errors without affecting application flow.
+        /// </summary>
+        /// <param name="context">Context description for the memory usage log</param>
         private void LogMemoryUsage(string context)
         {
             try
@@ -84,7 +97,10 @@ namespace ScreenshotDrag.Windows
                 System.Diagnostics.Debug.WriteLine(logMessage);
                 File.AppendAllText(_debugLogPath, logMessage + Environment.NewLine);
             }
-            catch { }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"⚠️ Failed to log memory usage: {ex.Message}");
+            }
         }
 
         public MainWindow()
@@ -112,6 +128,12 @@ namespace ScreenshotDrag.Windows
             var licenseType = LicenseManager.GetLicenseType();
             System.Diagnostics.Debug.WriteLine($"🚀 App started with license: {licenseType}");
             System.Diagnostics.Debug.WriteLine($"💧 Watermark will be {(licenseType == LicenseType.Free ? "APPLIED" : "SKIPPED")}");
+            
+            // Update app title style based on license
+            UpdateAppTitleStyle(licenseType);
+            
+            // Update license badge
+            UpdateLicenseBadge(licenseType);
             
             // Add horizontal scroll wheel support for captures panel
             // CapturesScrollViewer.PreviewMouseWheel += CapturesScrollViewer_PreviewMouseWheel;
@@ -500,7 +522,10 @@ namespace ScreenshotDrag.Windows
                 // Single optimized flush - no sleep to avoid flicker
                 DwmFlush();
             }
-            catch { }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"⚠️ Failed to flush DWM in NewCaptureButton_Click: {ex.Message}");
+            }
             
             System.Diagnostics.Debug.WriteLine("🪟 Main window hidden (minimize + hide + Windows API + multiple DWM Flush + Desktop redraw)");
             
@@ -531,7 +556,10 @@ namespace ScreenshotDrag.Windows
                     _editorWindow = null;
                     WriteDebugLog("🎨 Editor window CLOSED completely for continuous capture");
                 }
-                catch { }
+                catch (Exception ex)
+                {
+                    System.Diagnostics.Debug.WriteLine($"⚠️ Failed to close editor window in ContinuousCaptureButton_Click: {ex.Message}");
+                }
             }
             
             // Minimize to avoid any visual artifacts (don't move off screen)
@@ -556,7 +584,10 @@ namespace ScreenshotDrag.Windows
                 // Single optimized flush - no sleep to avoid flicker
                 DwmFlush();
             }
-            catch { }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"⚠️ Failed to flush DWM in ContinuousCaptureButton_Click: {ex.Message}");
+            }
             
             System.Diagnostics.Debug.WriteLine("🪟 Main window hidden (minimize + hide + Windows API + multiple DWM Flush + Desktop redraw)");
             
@@ -615,7 +646,7 @@ namespace ScreenshotDrag.Windows
                 }
                 
                 // Force DWM flush
-                try { DwmFlush(); } catch { }
+                try { DwmFlush(); } catch (Exception ex) { System.Diagnostics.Debug.WriteLine($"⚠️ Failed to flush DWM in ShowCaptureToolbar: {ex.Message}"); }
                 
                 System.Diagnostics.Debug.WriteLine("🪟 Main window hidden in ShowCaptureToolbar (backup + Windows API + DWM Flush)");
             }
@@ -1307,15 +1338,17 @@ namespace ScreenshotDrag.Windows
         
         private void ShowCapturedImage(Bitmap bitmap, string? filePath = null)
         {
-            // Check capture limit for Free users
+            // Check capture limit for Free users (allow 8 captures, show popup on 9th attempt)
             var currentLicense = LicenseManager.GetLicenseType();
             if (currentLicense == LicenseType.Free)
             {
                 int currentCount = CapturedImagesPanel.Children.Count;
-                int maxCaptures = LicenseManager.GetMaxThumbnails();
+                int maxCaptures = LicenseManager.GetMaxThumbnails(); // 8
                 
+                // Show popup when trying to capture the 9th image (currentCount == 8)
                 if (currentCount >= maxCaptures)
                 {
+                    System.Diagnostics.Debug.WriteLine($"🚫 Free version limit reached: {currentCount}/{maxCaptures} captures");
                     ShowUpgradePopup();
                     return;
                 }
@@ -1932,6 +1965,11 @@ namespace ScreenshotDrag.Windows
             return bitmapImage;
         }
 
+        /// <summary>
+        /// Copies the bitmap to the system clipboard.
+        /// Safely handles clipboard access errors without affecting application flow.
+        /// </summary>
+        /// <param name="bitmap">The bitmap to copy to clipboard</param>
         private void CopyBitmapToClipboard(Bitmap bitmap)
         {
             try
@@ -1940,9 +1978,18 @@ namespace ScreenshotDrag.Windows
                 var bitmapSource = BitmapHelper.ConvertToBitmapSource(bitmap);
                 System.Windows.Clipboard.SetImage(bitmapSource);
             }
-            catch { }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"⚠️ Failed to copy bitmap to clipboard: {ex.Message}");
+            }
         }
 
+        /// <summary>
+        /// Saves the bitmap to the configured screenshot folder.
+        /// Safely handles file I/O errors and returns null if saving fails.
+        /// </summary>
+        /// <param name="bitmap">The bitmap to save</param>
+        /// <returns>The full path of the saved file, or null if saving failed</returns>
         private string? SaveScreenshotToFolder(Bitmap bitmap)
         {
             try
@@ -1961,7 +2008,10 @@ namespace ScreenshotDrag.Windows
                     return fullPath;
                 }
             }
-            catch { }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"⚠️ Failed to save screenshot to folder: {ex.Message}");
+            }
             return null;
         }
 
@@ -2198,26 +2248,17 @@ namespace ScreenshotDrag.Windows
         {
             try
             {
-                // Get the screenshots folder path
-                var screenshotsFolder = Path.Combine(
-                    Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),
-                    "ScreenshotDrag"
-                );
+                // Open the folder manager window
+                var folderManagerWindow = new FolderManagerWindow();
+                folderManagerWindow.Owner = this;
+                folderManagerWindow.ShowDialog();
                 
-                // Create folder if it doesn't exist
-                if (!Directory.Exists(screenshotsFolder))
-                {
-                    Directory.CreateDirectory(screenshotsFolder);
-                }
-                
-                // Open the folder in Windows Explorer
-                System.Diagnostics.Process.Start("explorer.exe", screenshotsFolder);
-                System.Diagnostics.Debug.WriteLine($"Opened folder: {screenshotsFolder}");
+                System.Diagnostics.Debug.WriteLine("📂 Folder Manager window opened");
             }
             catch (Exception ex)
             {
-                System.Diagnostics.Debug.WriteLine($"Failed to open folder: {ex.Message}");
-                System.Windows.MessageBox.Show($"Failed to open folder: {ex.Message}", "Error", 
+                System.Diagnostics.Debug.WriteLine($"⚠️ Failed to open folder manager: {ex.Message}");
+                System.Windows.MessageBox.Show($"폴더 관리 창을 열 수 없습니다: {ex.Message}", "오류", 
                     System.Windows.MessageBoxButton.OK, System.Windows.MessageBoxImage.Error);
             }
         }
@@ -2241,7 +2282,10 @@ namespace ScreenshotDrag.Windows
                 {
                     bitmap?.Dispose();
                 }
-                catch { }
+                catch (Exception ex)
+                {
+                    System.Diagnostics.Debug.WriteLine($"⚠️ Failed to dispose bitmap in ClearAllButton_Click: {ex.Message}");
+                }
             }
             _thumbnailBitmaps.Clear();
             
@@ -4082,29 +4126,6 @@ namespace ScreenshotDrag.Windows
             }
         }
 
-        // License refresh method
-        public void RefreshLicenseStatus()
-        {
-            try
-            {
-                System.Diagnostics.Debug.WriteLine("🔄 Refreshing license status...");
-                
-                // Clear cached license type and reload from registry
-                LicenseManager.ClearCache();
-                var licenseType = LicenseManager.GetLicenseType();
-                System.Diagnostics.Debug.WriteLine($"📜 Current license: {licenseType}");
-                
-                // Update UI based on license
-                if (licenseType == LicenseType.Pro)
-                {
-                    System.Diagnostics.Debug.WriteLine("✅ Pro license detected - watermark will be removed on next capture");
-                }
-            }
-            catch (Exception ex)
-            {
-                System.Diagnostics.Debug.WriteLine($"⚠️ Error refreshing license: {ex.Message}");
-            }
-        }
 
         // Show upgrade popup when Free user reaches limit
         private void ShowUpgradePopup()
@@ -4125,32 +4146,20 @@ namespace ScreenshotDrag.Windows
                     System.Diagnostics.Debug.WriteLine("🔧 Hidden capture toolbar due to upgrade popup");
                 }
 
-                var result = MessageBox.Show(
-                    "🎯 Free Version Limit Reached!\n\n" +
-                    "You've captured 8 screenshots with the free version.\n" +
-                    "Upgrade to Pro for unlimited captures!\n\n" +
-                    "✨ Pro Features:\n" +
-                    "• Unlimited screenshots\n" +
-                    "• No watermarks\n" +
-                    "• Advanced editing tools\n" +
-                    "• Priority support\n\n" +
-                    "Would you like to upgrade now?",
-                    "Upgrade to Pro",
-                    MessageBoxButton.YesNo,
-                    MessageBoxImage.Information);
+                var upgradeWindow = new UpgradeWindow();
+                upgradeWindow.Owner = this;
+                var dialogResult = upgradeWindow.ShowDialog();
 
-                if (result == MessageBoxResult.Yes)
+                if (dialogResult == true && upgradeWindow.GoUpgrade)
                 {
-                    // Open settings window to license section
                     var settingsWindow = new SettingsWindow();
                     settingsWindow.Owner = this;
                     settingsWindow.Show();
-                    
-                    System.Diagnostics.Debug.WriteLine("🚀 Upgrade popup - Settings opened");
+                    System.Diagnostics.Debug.WriteLine("🚀 Upgrade modal - Settings opened");
                 }
                 else
                 {
-                    System.Diagnostics.Debug.WriteLine("❌ Upgrade popup - User declined");
+                    System.Diagnostics.Debug.WriteLine("❌ Upgrade modal - User declined");
                 }
 
                 // Ensure main window is visible and activated
@@ -4162,6 +4171,245 @@ namespace ScreenshotDrag.Windows
             catch (Exception ex)
             {
                 System.Diagnostics.Debug.WriteLine($"⚠️ Error showing upgrade popup: {ex.Message}");
+            }
+        }
+
+        /// <summary>
+        /// Refreshes the license status and updates UI elements.
+        /// Called when license is activated/deactivated from Settings window.
+        /// </summary>
+        public void RefreshLicenseStatus()
+        {
+            try
+            {
+                // Clear license cache to force fresh read
+                LicenseManager.ClearCache();
+                
+                // Get updated license type
+                var licenseType = LicenseManager.GetLicenseType();
+                System.Diagnostics.Debug.WriteLine($"🔄 License status refreshed: {licenseType}");
+                
+                // Update UI elements
+                UpdateAppTitleStyle(licenseType);
+                UpdateLicenseBadge(licenseType);
+                
+                // If upgraded to Pro, remove watermarks from existing images
+                if (licenseType == LicenseType.Pro)
+                {
+                    RemoveWatermarksFromExistingImages();
+                }
+                
+                System.Diagnostics.Debug.WriteLine($"✅ License UI updated for {licenseType} license");
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"⚠️ Failed to refresh license status: {ex.Message}");
+            }
+        }
+        
+        /// <summary>
+        /// Removes watermarks from all existing thumbnail images when upgraded to Pro.
+        /// Reloads images from saved files without watermarks.
+        /// </summary>
+        private void RemoveWatermarksFromExistingImages()
+        {
+            try
+            {
+                System.Diagnostics.Debug.WriteLine("🎨 Removing watermarks from existing images...");
+                
+                int processedCount = 0;
+                int totalCount = _thumbnailFilePaths.Count;
+                
+                // Process each thumbnail that has a saved file
+                for (int i = 0; i < _thumbnailFilePaths.Count && i < CapturedImagesPanel.Children.Count; i++)
+                {
+                    try
+                    {
+                        string filePath = _thumbnailFilePaths[i];
+                        if (string.IsNullOrEmpty(filePath) || !System.IO.File.Exists(filePath))
+                        {
+                            System.Diagnostics.Debug.WriteLine($"⚠️ File not found for image {i + 1}: {filePath}");
+                            continue;
+                        }
+                        
+                        // Get the border container
+                        var border = CapturedImagesPanel.Children[i] as System.Windows.Controls.Border;
+                        if (border == null) continue;
+                        
+                        // Find the Image control inside
+                        var image = border.Child as System.Windows.Controls.Image;
+                        if (image == null) continue;
+                        
+                        // Load original image from file (without watermark)
+                        using (var originalBitmap = new System.Drawing.Bitmap(filePath))
+                        {
+                            // Update stored bitmap (remove watermarked version)
+                            if (i < _thumbnailBitmaps.Count && _thumbnailBitmaps[i] != null)
+                            {
+                                _thumbnailBitmaps[i].Dispose();
+                                _thumbnailBitmaps[i] = new System.Drawing.Bitmap(originalBitmap);
+                            }
+                            
+                            // Recreate thumbnail without watermark
+                            var bitmapImage = ConvertBitmapToBitmapImage(originalBitmap);
+                            image.Source = bitmapImage;
+                        }
+                        
+                        processedCount++;
+                        System.Diagnostics.Debug.WriteLine($"✨ Removed watermark from image {i + 1}/{totalCount}");
+                    }
+                    catch (Exception ex)
+                    {
+                        System.Diagnostics.Debug.WriteLine($"⚠️ Failed to process image {i}: {ex.Message}");
+                    }
+                }
+                
+                System.Diagnostics.Debug.WriteLine($"🎉 Watermark removal complete: {processedCount}/{totalCount} images processed");
+                
+                // Show notification
+                if (processedCount > 0)
+                {
+                    MessageBox.Show(
+                        $"Watermarks removed from {processedCount} existing images! ✨\n\n" +
+                        "All your screenshots are now watermark-free.",
+                        "Pro Upgrade Complete",
+                        MessageBoxButton.OK,
+                        MessageBoxImage.Information);
+                }
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"⚠️ Error removing watermarks: {ex.Message}");
+            }
+        }
+
+        /// <summary>
+        /// Updates the license badge display based on license type.
+        /// Free version: Shows "FREE" badge
+        /// Pro version: Shows "PRO" badge with premium styling
+        /// </summary>
+        /// <param name="licenseType">The current license type</param>
+        private void UpdateLicenseBadge(LicenseType licenseType)
+        {
+            try
+            {
+                if (LicenseStatusBadge == null || LicenseBadge == null) return;
+
+                if (licenseType == LicenseType.Pro)
+                {
+                    // Pro version: Premium styling
+                    LicenseStatusBadge.Text = "PRO";
+                    LicenseStatusBadge.Foreground = new System.Windows.Media.SolidColorBrush(
+                        (System.Windows.Media.Color)System.Windows.Media.ColorConverter.ConvertFromString("#FFFFFF"));
+                    
+                    // Premium gradient background for Pro badge
+                    var proGradient = new System.Windows.Media.LinearGradientBrush
+                    {
+                        StartPoint = new System.Windows.Point(0, 0),
+                        EndPoint = new System.Windows.Point(1, 0)
+                    };
+                    proGradient.GradientStops.Add(new System.Windows.Media.GradientStop(
+                        (System.Windows.Media.Color)System.Windows.Media.ColorConverter.ConvertFromString("#1E40AF"), 0));
+                    proGradient.GradientStops.Add(new System.Windows.Media.GradientStop(
+                        (System.Windows.Media.Color)System.Windows.Media.ColorConverter.ConvertFromString("#3B82F6"), 1));
+                    
+                    LicenseBadge.Background = proGradient;
+                    LicenseBadge.BorderBrush = new System.Windows.Media.SolidColorBrush(
+                        (System.Windows.Media.Color)System.Windows.Media.ColorConverter.ConvertFromString("#1E40AF"));
+                    
+                    // Add premium shadow effect
+                    LicenseBadge.Effect = new System.Windows.Media.Effects.DropShadowEffect
+                    {
+                        Color = (System.Windows.Media.Color)System.Windows.Media.ColorConverter.ConvertFromString("#3B82F6"),
+                        ShadowDepth = 0,
+                        Direction = 270,
+                        BlurRadius = 4,
+                        Opacity = 0.4
+                    };
+                }
+                else
+                {
+                    // Free version: Standard styling
+                    LicenseStatusBadge.Text = "FREE";
+                    LicenseStatusBadge.Foreground = new System.Windows.Media.SolidColorBrush(
+                        (System.Windows.Media.Color)System.Windows.Media.ColorConverter.ConvertFromString("#1976D2"));
+                    
+                    // Standard background for Free badge
+                    LicenseBadge.Background = new System.Windows.Media.SolidColorBrush(
+                        (System.Windows.Media.Color)System.Windows.Media.ColorConverter.ConvertFromString("#E3F2FD"));
+                    LicenseBadge.BorderBrush = new System.Windows.Media.SolidColorBrush(
+                        (System.Windows.Media.Color)System.Windows.Media.ColorConverter.ConvertFromString("#2196F3"));
+                    
+                    // Remove shadow effect for Free version
+                    LicenseBadge.Effect = null;
+                }
+                
+                System.Diagnostics.Debug.WriteLine($"🏷️ License badge updated for {licenseType} license");
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"⚠️ Failed to update license badge: {ex.Message}");
+            }
+        }
+
+        /// <summary>
+        /// Updates the app title text style based on license type.
+        /// Free version: Standard blue gradient
+        /// Pro version: Enhanced blue gradient with premium effects
+        /// </summary>
+        /// <param name="licenseType">The current license type</param>
+        private void UpdateAppTitleStyle(LicenseType licenseType)
+        {
+            try
+            {
+                if (AppTitleText == null) return;
+
+                if (licenseType == LicenseType.Pro)
+                {
+                    // Pro version: Enhanced blue gradient with premium effects
+                    var proGradient = new System.Windows.Media.LinearGradientBrush
+                    {
+                        StartPoint = new System.Windows.Point(0, 0),
+                        EndPoint = new System.Windows.Point(1, 0)
+                    };
+                    
+                    proGradient.GradientStops.Add(new System.Windows.Media.GradientStop(
+                        (System.Windows.Media.Color)System.Windows.Media.ColorConverter.ConvertFromString("#0F172A"), 0));
+                    proGradient.GradientStops.Add(new System.Windows.Media.GradientStop(
+                        (System.Windows.Media.Color)System.Windows.Media.ColorConverter.ConvertFromString("#1E40AF"), 0.3));
+                    proGradient.GradientStops.Add(new System.Windows.Media.GradientStop(
+                        (System.Windows.Media.Color)System.Windows.Media.ColorConverter.ConvertFromString("#3B82F6"), 0.6));
+                    proGradient.GradientStops.Add(new System.Windows.Media.GradientStop(
+                        (System.Windows.Media.Color)System.Windows.Media.ColorConverter.ConvertFromString("#60A5FA"), 1));
+
+                    AppTitleText.Foreground = proGradient;
+                    
+                    // Enhanced shadow effect for Pro
+                    AppTitleText.Effect = new System.Windows.Media.Effects.DropShadowEffect
+                    {
+                        Color = (System.Windows.Media.Color)System.Windows.Media.ColorConverter.ConvertFromString("#3B82F6"),
+                        ShadowDepth = 0,
+                        Direction = 270,
+                        BlurRadius = 5,
+                        Opacity = 0.5
+                    };
+                    
+                    // Slightly larger font for Pro
+                    AppTitleText.FontSize = 22;
+                    AppTitleText.FontWeight = System.Windows.FontWeights.ExtraBold;
+                }
+                else
+                {
+                    // Free version: Standard blue gradient (already set in XAML)
+                    AppTitleText.FontSize = 20;
+                    AppTitleText.FontWeight = System.Windows.FontWeights.Bold;
+                }
+                
+                System.Diagnostics.Debug.WriteLine($"🎨 App title style updated for {licenseType} license");
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"⚠️ Failed to update app title style: {ex.Message}");
             }
         }
 

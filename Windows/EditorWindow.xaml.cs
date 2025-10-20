@@ -34,6 +34,7 @@ namespace ScreenshotDrag.Windows
         
         private Stack<List<UIElement>> _undoStack = new Stack<List<UIElement>>();
         private Stack<List<UIElement>> _redoStack = new Stack<List<UIElement>>();
+        private const int MAX_UNDO_STACK_SIZE = 20; // 최대 Undo 스택 크기 제한
         
         private System.Windows.Media.Brush _currentBrush = new SolidColorBrush(Colors.Red);
         private double _strokeWidth = 3;
@@ -48,9 +49,6 @@ namespace ScreenshotDrag.Windows
         private TextBox? _activeTextBox = null;
         
         private double _zoomLevel = 1.0;
-        private const double MIN_ZOOM = 0.1;
-        private const double MAX_ZOOM = 5.0;
-        private const double ZOOM_STEP = 0.1;
         
         public EditorWindow(System.Drawing.Bitmap bitmap)
         {
@@ -61,8 +59,24 @@ namespace ScreenshotDrag.Windows
             
             LoadImage();
             SetupEventHandlers();
+
+            // Show invisible hotspot for Free license
+            var license = LicenseManager.GetLicenseType();
+            if (license == LicenseType.Free)
+            {
+                ProHotspot.Visibility = Visibility.Visible;
+            }
+            else
+            {
+                ProHotspot.Visibility = Visibility.Collapsed;
+            }
         }
         
+        /// <summary>
+        /// Loads a new image into the editor, disposing of previous images.
+        /// Clears the undo/redo stacks and resets the editor state.
+        /// </summary>
+        /// <param name="bitmap">The new bitmap to load</param>
         public void LoadNewImage(System.Drawing.Bitmap bitmap)
         {
             _originalBitmap?.Dispose();
@@ -131,6 +145,30 @@ namespace ScreenshotDrag.Windows
             
             ImageSizeText.Text = $"{_workingBitmap.Width} x {_workingBitmap.Height} px";
         }
+
+        private void ProHotspot_Click(object sender, System.Windows.Input.MouseButtonEventArgs e)
+        {
+            try
+            {
+                if (LicenseManager.GetLicenseType() == LicenseType.Pro)
+                    return;
+
+                var upgrade = new UpgradeWindow();
+                upgrade.Owner = this;
+                var result = upgrade.ShowDialog();
+                if (result == true && upgrade.GoUpgrade)
+                {
+                    // Open settings for activation
+                    var settings = new SettingsWindow();
+                    settings.Owner = this;
+                    settings.Show();
+                }
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"⚠️ Failed to show upgrade from editor: {ex.Message}");
+            }
+        }
         
         private void SetupEventHandlers()
         {
@@ -155,8 +193,8 @@ namespace ScreenshotDrag.Windows
         {
             if (Keyboard.Modifiers == ModifierKeys.Control)
             {
-                double delta = e.Delta > 0 ? ZOOM_STEP : -ZOOM_STEP;
-                double newZoom = Math.Max(MIN_ZOOM, Math.Min(MAX_ZOOM, _zoomLevel + delta));
+                double delta = e.Delta > 0 ? Constants.ZOOM_STEP : -Constants.ZOOM_STEP;
+                double newZoom = Math.Max(Constants.MIN_ZOOM, Math.Min(Constants.MAX_ZOOM, _zoomLevel + delta));
                 
                 if (newZoom != _zoomLevel)
                 {
@@ -543,46 +581,77 @@ namespace ScreenshotDrag.Windows
         {
             int blockSize = _effectIntensity;
             
-            for (int i = y; i < y + height; i += blockSize)
+            // LockBits를 사용하여 성능 향상 (GetPixel/SetPixel보다 훨씬 빠름)
+            var rect = new System.Drawing.Rectangle(0, 0, _workingBitmap.Width, _workingBitmap.Height);
+            var bitmapData = _workingBitmap.LockBits(rect, ImageLockMode.ReadWrite, _workingBitmap.PixelFormat);
+            
+            try
             {
-                for (int j = x; j < x + width; j += blockSize)
+                unsafe
                 {
-                    int blockWidth = Math.Min(blockSize, x + width - j);
-                    int blockHeight = Math.Min(blockSize, y + height - i);
+                    byte* ptr = (byte*)bitmapData.Scan0;
+                    int bytesPerPixel = System.Drawing.Image.GetPixelFormatSize(_workingBitmap.PixelFormat) / 8;
+                    int stride = bitmapData.Stride;
                     
-                    int r = 0, g = 0, b = 0, count = 0;
-                    
-                    for (int by = 0; by < blockHeight; by++)
+                    for (int i = y; i < y + height; i += blockSize)
                     {
-                        for (int bx = 0; bx < blockWidth; bx++)
+                        for (int j = x; j < x + width; j += blockSize)
                         {
-                            if (i + by < _workingBitmap.Height && j + bx < _workingBitmap.Width)
+                            int blockWidth = Math.Min(blockSize, x + width - j);
+                            int blockHeight = Math.Min(blockSize, y + height - i);
+                            
+                            int r = 0, g = 0, b = 0, count = 0;
+                            
+                            // 평균 색상 계산
+                            for (int by = 0; by < blockHeight; by++)
                             {
-                                var pixel = _workingBitmap.GetPixel(j + bx, i + by);
-                                r += pixel.R;
-                                g += pixel.G;
-                                b += pixel.B;
-                                count++;
-                            }
-                        }
-                    }
-                    
-                    if (count > 0)
-                    {
-                        var avgColor = System.Drawing.Color.FromArgb(r / count, g / count, b / count);
-                        
-                        for (int by = 0; by < blockHeight; by++)
-                        {
-                            for (int bx = 0; bx < blockWidth; bx++)
-                            {
-                                if (i + by < _workingBitmap.Height && j + bx < _workingBitmap.Width)
+                                for (int bx = 0; bx < blockWidth; bx++)
                                 {
-                                    _workingBitmap.SetPixel(j + bx, i + by, avgColor);
+                                    int py = i + by;
+                                    int px = j + bx;
+                                    
+                                    if (py < _workingBitmap.Height && px < _workingBitmap.Width)
+                                    {
+                                        byte* pixel = ptr + py * stride + px * bytesPerPixel;
+                                        b += pixel[0];
+                                        g += pixel[1];
+                                        r += pixel[2];
+                                        count++;
+                                    }
+                                }
+                            }
+                            
+                            if (count > 0)
+                            {
+                                byte avgR = (byte)(r / count);
+                                byte avgG = (byte)(g / count);
+                                byte avgB = (byte)(b / count);
+                                
+                                // 평균 색상 적용
+                                for (int by = 0; by < blockHeight; by++)
+                                {
+                                    for (int bx = 0; bx < blockWidth; bx++)
+                                    {
+                                        int py = i + by;
+                                        int px = j + bx;
+                                        
+                                        if (py < _workingBitmap.Height && px < _workingBitmap.Width)
+                                        {
+                                            byte* pixel = ptr + py * stride + px * bytesPerPixel;
+                                            pixel[0] = avgB;
+                                            pixel[1] = avgG;
+                                            pixel[2] = avgR;
+                                        }
+                                    }
                                 }
                             }
                         }
                     }
                 }
+            }
+            finally
+            {
+                _workingBitmap.UnlockBits(bitmapData);
             }
         }
         
@@ -593,39 +662,63 @@ namespace ScreenshotDrag.Windows
             
             var original = (System.Drawing.Bitmap)_workingBitmap.Clone();
             
-            for (int i = y; i < y + height; i++)
+            // LockBits를 사용하여 성능 향상
+            var rect = new System.Drawing.Rectangle(0, 0, _workingBitmap.Width, _workingBitmap.Height);
+            var originalData = original.LockBits(rect, ImageLockMode.ReadOnly, original.PixelFormat);
+            var workingData = _workingBitmap.LockBits(rect, ImageLockMode.WriteOnly, _workingBitmap.PixelFormat);
+            
+            try
             {
-                for (int j = x; j < x + width; j++)
+                unsafe
                 {
-                    if (i < 0 || i >= _workingBitmap.Height || j < 0 || j >= _workingBitmap.Width)
-                        continue;
+                    byte* originalPtr = (byte*)originalData.Scan0;
+                    byte* workingPtr = (byte*)workingData.Scan0;
+                    int bytesPerPixel = System.Drawing.Image.GetPixelFormatSize(_workingBitmap.PixelFormat) / 8;
+                    int stride = originalData.Stride;
                     
-                    int r = 0, g = 0, b = 0, count = 0;
-                    
-                    for (int ky = -blurSize; ky <= blurSize; ky++)
+                    for (int i = y; i < y + height; i++)
                     {
-                        for (int kx = -blurSize; kx <= blurSize; kx++)
+                        for (int j = x; j < x + width; j++)
                         {
-                            int py = i + ky;
-                            int px = j + kx;
+                            if (i < 0 || i >= _workingBitmap.Height || j < 0 || j >= _workingBitmap.Width)
+                                continue;
                             
-                            if (py >= 0 && py < _workingBitmap.Height && px >= 0 && px < _workingBitmap.Width)
+                            int r = 0, g = 0, b = 0, count = 0;
+                            
+                            for (int ky = -blurSize; ky <= blurSize; ky++)
                             {
-                                var pixel = original.GetPixel(px, py);
-                                r += pixel.R;
-                                g += pixel.G;
-                                b += pixel.B;
-                                count++;
+                                for (int kx = -blurSize; kx <= blurSize; kx++)
+                                {
+                                    int py = i + ky;
+                                    int px = j + kx;
+                                    
+                                    if (py >= 0 && py < _workingBitmap.Height && px >= 0 && px < _workingBitmap.Width)
+                                    {
+                                        byte* pixel = originalPtr + py * stride + px * bytesPerPixel;
+                                        b += pixel[0];
+                                        g += pixel[1];
+                                        r += pixel[2];
+                                        count++;
+                                    }
+                                }
+                            }
+                            
+                            if (count > 0)
+                            {
+                                byte* targetPixel = workingPtr + i * stride + j * bytesPerPixel;
+                                targetPixel[0] = (byte)(b / count);
+                                targetPixel[1] = (byte)(g / count);
+                                targetPixel[2] = (byte)(r / count);
                             }
                         }
                     }
-                    
-                    if (count > 0)
-                    {
-                        var blurColor = System.Drawing.Color.FromArgb(r / count, g / count, b / count);
-                        _workingBitmap.SetPixel(j, i, blurColor);
-                    }
                 }
+            }
+            finally
+            {
+                original.UnlockBits(originalData);
+                _workingBitmap.UnlockBits(workingData);
+                original.Dispose();
             }
         }
         
@@ -748,6 +841,10 @@ namespace ScreenshotDrag.Windows
                 EffectIntensityValue.Text = $"{_effectIntensity}";
         }
         
+        /// <summary>
+        /// Saves the current state of the canvas for undo functionality.
+        /// Limits the undo stack size to prevent excessive memory usage.
+        /// </summary>
         private void SaveState()
         {
             var currentState = new List<UIElement>();
@@ -755,41 +852,22 @@ namespace ScreenshotDrag.Windows
             {
                 currentState.Add(element);
             }
+            
             _undoStack.Push(currentState);
+            
+            // 스택 크기 제한 - 메모리 사용량 방지
+            while (_undoStack.Count > MAX_UNDO_STACK_SIZE)
+            {
+                _undoStack.Pop();
+            }
+            
             _redoStack.Clear();
         }
         
-        
-        
-        private System.Drawing.Bitmap RenderCanvasToBitmap()
-        {
-            var renderBitmap = new RenderTargetBitmap(
-                (int)EditorCanvas.Width,
-                (int)EditorCanvas.Height,
-                96, 96,
-                PixelFormats.Pbgra32);
-            
-            renderBitmap.Render(EditorCanvas);
-            
-            var encoder = new PngBitmapEncoder();
-            encoder.Frames.Add(BitmapFrame.Create(renderBitmap));
-            
-            using (var memoryStream = new MemoryStream())
-            {
-                encoder.Save(memoryStream);
-                memoryStream.Position = 0;
-                
-                var overlayBitmap = new System.Drawing.Bitmap(memoryStream);
-                
-                using (var graphics = Graphics.FromImage(_workingBitmap))
-                {
-                    graphics.DrawImage(overlayBitmap, 0, 0);
-                }
-            }
-            
-            return (System.Drawing.Bitmap)_workingBitmap.Clone();
-        }
-        
+        /// <summary>
+        /// Notifies subscribers that the image has been changed.
+        /// Safely invokes the ImageChanged event with the current bitmap.
+        /// </summary>
         private void NotifyImageChanged()
         {
             try
@@ -797,9 +875,17 @@ namespace ScreenshotDrag.Windows
                 var updatedBitmap = GetCurrentBitmap();
                 ImageChanged?.Invoke(updatedBitmap);
             }
-            catch { }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"⚠️ Error in NotifyImageChanged: {ex.Message}");
+            }
         }
         
+        /// <summary>
+        /// Gets the current bitmap with all canvas overlays rendered.
+        /// Combines the original image with all drawing elements on the canvas.
+        /// </summary>
+        /// <returns>A new bitmap containing the original image with all overlays</returns>
         private System.Drawing.Bitmap GetCurrentBitmap()
         {
             var result = (System.Drawing.Bitmap)_originalBitmap.Clone();
@@ -809,6 +895,7 @@ namespace ScreenshotDrag.Windows
                 return result;
             }
             
+            // RenderTargetBitmap을 사용하여 캔버스 렌더링
             var renderBitmap = new RenderTargetBitmap(
                 (int)EditorCanvas.Width,
                 (int)EditorCanvas.Height,
@@ -825,11 +912,12 @@ namespace ScreenshotDrag.Windows
                 encoder.Save(memoryStream);
                 memoryStream.Position = 0;
                 
-                var overlayBitmap = new System.Drawing.Bitmap(memoryStream);
-                
-                using (var graphics = Graphics.FromImage(result))
+                using (var overlayBitmap = new System.Drawing.Bitmap(memoryStream))
                 {
-                    graphics.DrawImage(overlayBitmap, 0, 0);
+                    using (var graphics = Graphics.FromImage(result))
+                    {
+                        graphics.DrawImage(overlayBitmap, 0, 0);
+                    }
                 }
             }
             

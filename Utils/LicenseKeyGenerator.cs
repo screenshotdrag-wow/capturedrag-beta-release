@@ -3,10 +3,19 @@ using System.Text;
 
 namespace ScreenshotDrag.Utils
 {
+    /// <summary>
+    /// Generates valid license keys for ScreenshotDrag application.
+    /// Creates keys with checksum validation for license activation.
+    /// </summary>
     public static class LicenseKeyGenerator
     {
         private static Random _random = new Random();
 
+        /// <summary>
+        /// Generates a valid license key with checksum validation.
+        /// Format: XXXX-XXXX-XXXX-XXXX where the last part is the checksum.
+        /// </summary>
+        /// <returns>A valid license key string</returns>
         public static string GenerateValidKey()
         {
             string part1 = GenerateRandomPart();
