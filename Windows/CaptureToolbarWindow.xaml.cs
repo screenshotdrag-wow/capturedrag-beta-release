@@ -2,6 +2,8 @@ using System;
 using System.Windows;
 using System.Windows.Input;
 using System.Windows.Controls;
+using System.Windows.Media;
+using System.Windows.Media.Animation;
 
 namespace ScreenshotDrag.Windows
 {
@@ -51,6 +53,10 @@ namespace ScreenshotDrag.Windows
             }
         }
 
+        /// <summary>
+        /// Triggers the next capture in continuous mode.
+        /// Safely invokes the MainWindow's TriggerNextCapture method on the UI thread.
+        /// </summary>
         private void TriggerNextCapture()
         {
             if (_mainWindow != null)
@@ -63,6 +69,10 @@ namespace ScreenshotDrag.Windows
             }
         }
 
+        /// <summary>
+        /// Sets the reference to the main window for communication.
+        /// </summary>
+        /// <param name="mainWindow">The main window instance</param>
         public void SetMainWindow(MainWindow mainWindow)
         {
             _mainWindow = mainWindow;
@@ -101,9 +111,14 @@ namespace ScreenshotDrag.Windows
             }
         }
         
+        /// <summary>
+        /// Updates the capture count display in the toolbar.
+        /// Currently disabled per user request - no count display shown.
+        /// </summary>
         public void UpdateCaptureCount()
         {
-            // No count display in toolbar - removed per user request
+            // Count display functionality removed per user request
+            // This method is kept for API compatibility
         }
 
         public void PositionAtTopCenter()
@@ -165,6 +180,46 @@ namespace ScreenshotDrag.Windows
         private void NextCaptureButton_Click(object sender, MouseButtonEventArgs e)
         {
             System.Diagnostics.Debug.WriteLine("🖱️ Next Capture button clicked in toolbar!");
+            
+            // Add simple "click" feedback - lightweight and fast
+            var button = sender as Border;
+            if (button != null)
+            {
+                // Simple scale transform for quick feedback
+                var scaleTransform = new ScaleTransform(1.0, 1.0);
+                button.RenderTransform = scaleTransform;
+                
+                // Quick scale down and up for "click" feel
+                var scaleDownAnimation = new DoubleAnimation
+                {
+                    To = 0.95,
+                    Duration = TimeSpan.FromMilliseconds(50),
+                    EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
+                };
+                
+                var scaleUpAnimation = new DoubleAnimation
+                {
+                    To = 1.0,
+                    Duration = TimeSpan.FromMilliseconds(50),
+                    EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
+                };
+                
+                // Set targets
+                Storyboard.SetTarget(scaleDownAnimation, scaleTransform);
+                Storyboard.SetTargetProperty(scaleDownAnimation, new PropertyPath("ScaleX"));
+                Storyboard.SetTarget(scaleUpAnimation, scaleTransform);
+                Storyboard.SetTargetProperty(scaleUpAnimation, new PropertyPath("ScaleX"));
+                
+                // Set timing
+                scaleUpAnimation.BeginTime = TimeSpan.FromMilliseconds(50);
+                
+                // Create and start simple storyboard
+                var storyboard = new Storyboard();
+                storyboard.Children.Add(scaleDownAnimation);
+                storyboard.Children.Add(scaleUpAnimation);
+                storyboard.Begin();
+            }
+            
             TriggerNextCapture();
             e.Handled = true;
         }
@@ -276,17 +331,18 @@ namespace ScreenshotDrag.Windows
                 
                 PreviewImagesContainer.Children.Insert(0, imageBorder);
                 
-                while (PreviewImagesContainer.Children.Count > 5)
-                {
-                    PreviewImagesContainer.Children.RemoveAt(PreviewImagesContainer.Children.Count - 1);
-                }
-                
                 // Update the count display in toolbar
                 UpdateCaptureCount();
                 
+                // Dynamically adjust toolbar size based on thumbnail count
+                AdjustToolbarSize();
+                
                 PositionAtTopCenter();
             }
-            catch { }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"⚠️ Error in AddImagePreview: {ex.Message}");
+            }
         }
         
         public void ClearImagePreviews()
@@ -300,6 +356,39 @@ namespace ScreenshotDrag.Windows
         protected override void OnClosing(System.ComponentModel.CancelEventArgs e)
         {
             base.OnClosing(e);
+        }
+
+        private void AdjustToolbarSize()
+        {
+            try
+            {
+                var thumbnailCount = PreviewImagesContainer.Children.Count;
+                if (thumbnailCount == 0)
+                {
+                    // No thumbnails - use default size
+                    this.Width = 450;
+                    return;
+                }
+
+                // Calculate required width based on thumbnail count
+                var thumbnailWidth = 60; // Each thumbnail width
+                var thumbnailSpacing = 4; // Spacing between thumbnails
+                var toolbarPadding = 20; // Toolbar padding
+                var buttonsWidth = 200; // Width for buttons (Multi + Next Capture + Close)
+                
+                var thumbnailsWidth = (thumbnailCount * thumbnailWidth) + ((thumbnailCount - 1) * thumbnailSpacing);
+                var totalWidth = Math.Max(450, buttonsWidth + thumbnailsWidth + toolbarPadding);
+                
+                // Limit maximum width to prevent toolbar from becoming too wide
+                var maxWidth = SystemParameters.WorkArea.Width * 0.8; // Max 80% of screen width
+                this.Width = Math.Min(totalWidth, maxWidth);
+                
+                System.Diagnostics.Debug.WriteLine($"🔧 Adjusted toolbar width: {this.Width}px for {thumbnailCount} thumbnails");
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"⚠️ Error adjusting toolbar size: {ex.Message}");
+            }
         }
     }
 }

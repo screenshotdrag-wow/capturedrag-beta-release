@@ -10,10 +10,10 @@ namespace ScreenshotDrag.Windows
     public partial class SettingsWindow : Window
     {
 
-        public static bool SaveToLocalFolder { get; private set; } = false;
-        public static bool StartWithWindows { get; private set; } = false;
-        public static bool MinimizeToTray { get; private set; } = false;
-        public static bool AutoCleanup { get; private set; } = false;
+        public static bool SaveToLocalFolder { get; private set; } = true;
+        public static bool StartWithWindows { get; private set; } = true;
+        public static bool MinimizeToTray { get; private set; } = true;
+        public static bool AutoCleanup { get; private set; } = true;
         public static string StandardResolution { get; private set; } = "1920x1080";
 
         [DllImport("user32.dll")]
@@ -30,6 +30,7 @@ namespace ScreenshotDrag.Windows
             SetupHotkeySupport();
             SetWindowPosition();
             UpdateLicenseStatus();
+            UpdateCaptureInformation();
 
             // Show/Hide banner upgrade button depending on license
             try
@@ -98,10 +99,66 @@ namespace ScreenshotDrag.Windows
                 {
                     if (key != null)
                     {
-                        SaveToLocalFolder = (bool)(key.GetValue(Constants.REGISTRY_VALUE_SAVE_TO_FOLDER) ?? false);
-                        StartWithWindows = (bool)(key.GetValue(Constants.REGISTRY_VALUE_START_WITH_WINDOWS) ?? false);
-                        MinimizeToTray = (bool)(key.GetValue(Constants.REGISTRY_VALUE_MINIMIZE_TO_TRAY) ?? true);
-                        AutoCleanup = (bool)(key.GetValue(Constants.REGISTRY_VALUE_AUTO_CLEANUP) ?? false);
+                        // SaveToLocalFolder - default true for new users
+                        var saveToFolderValue = key.GetValue(Constants.REGISTRY_VALUE_SAVE_TO_FOLDER);
+                        if (saveToFolderValue == null)
+                        {
+                            SaveToLocalFolder = true;
+                            using (var writeKey = Registry.CurrentUser.CreateSubKey(Constants.REGISTRY_KEY))
+                            {
+                                writeKey?.SetValue(Constants.REGISTRY_VALUE_SAVE_TO_FOLDER, true);
+                            }
+                        }
+                        else
+                        {
+                            SaveToLocalFolder = (bool)saveToFolderValue;
+                        }
+
+                        // StartWithWindows - default true for new users
+                        var startWithWindowsValue = key.GetValue(Constants.REGISTRY_VALUE_START_WITH_WINDOWS);
+                        if (startWithWindowsValue == null)
+                        {
+                            StartWithWindows = true;
+                            using (var writeKey = Registry.CurrentUser.CreateSubKey(Constants.REGISTRY_KEY))
+                            {
+                                writeKey?.SetValue(Constants.REGISTRY_VALUE_START_WITH_WINDOWS, true);
+                            }
+                        }
+                        else
+                        {
+                            StartWithWindows = (bool)startWithWindowsValue;
+                        }
+
+                        // MinimizeToTray - default true for new users
+                        var minimizeToTrayValue = key.GetValue(Constants.REGISTRY_VALUE_MINIMIZE_TO_TRAY);
+                        if (minimizeToTrayValue == null)
+                        {
+                            MinimizeToTray = true;
+                            using (var writeKey = Registry.CurrentUser.CreateSubKey(Constants.REGISTRY_KEY))
+                            {
+                                writeKey?.SetValue(Constants.REGISTRY_VALUE_MINIMIZE_TO_TRAY, true);
+                            }
+                        }
+                        else
+                        {
+                            MinimizeToTray = (bool)minimizeToTrayValue;
+                        }
+
+                        // AutoCleanup - default true for new users
+                        var autoCleanupValue = key.GetValue(Constants.REGISTRY_VALUE_AUTO_CLEANUP);
+                        if (autoCleanupValue == null)
+                        {
+                            AutoCleanup = true;
+                            using (var writeKey = Registry.CurrentUser.CreateSubKey(Constants.REGISTRY_KEY))
+                            {
+                                writeKey?.SetValue(Constants.REGISTRY_VALUE_AUTO_CLEANUP, true);
+                            }
+                        }
+                        else
+                        {
+                            AutoCleanup = (bool)autoCleanupValue;
+                        }
+
                         StandardResolution = (string)(key.GetValue(Constants.REGISTRY_VALUE_STANDARD_RESOLUTION) ?? "1920x1080");
                     }
                 }
@@ -111,7 +168,6 @@ namespace ScreenshotDrag.Windows
             }
 
             // Update UI
-            SaveToLocalFolderCheckBox.IsChecked = SaveToLocalFolder;
             StartWithWindowsCheckBox.IsChecked = StartWithWindows;
             MinimizeToTrayCheckBox.IsChecked = MinimizeToTray;
             
@@ -129,20 +185,11 @@ namespace ScreenshotDrag.Windows
             {
                 ResolutionComboBox.SelectedIndex = 1; // Default to 1920x1080
             }
-            
-            UpdateFolderVisibility();
         }
 
         private void SetupEventHandlers()
         {
-            SaveToLocalFolderCheckBox.Checked += (s, e) => UpdateFolderVisibility();
-            SaveToLocalFolderCheckBox.Unchecked += (s, e) => UpdateFolderVisibility();
-        }
-
-        private void UpdateFolderVisibility()
-        {
-            bool isChecked = SaveToLocalFolderCheckBox.IsChecked ?? false;
-            FolderPathTextBlock.Visibility = isChecked ? Visibility.Visible : Visibility.Collapsed;
+            // Event handlers for other controls can be added here
         }
 
         private void OKButton_Click(object sender, RoutedEventArgs e)
@@ -170,7 +217,6 @@ namespace ScreenshotDrag.Windows
             try
             {
                 // Update static properties first
-                SaveToLocalFolder = SaveToLocalFolderCheckBox.IsChecked ?? false;
                 StartWithWindows = StartWithWindowsCheckBox.IsChecked ?? false;
                 MinimizeToTray = MinimizeToTrayCheckBox.IsChecked ?? true;
                 
@@ -497,6 +543,80 @@ namespace ScreenshotDrag.Windows
                     "Reset Complete",
                     MessageBoxButton.OK,
                     MessageBoxImage.Information);
+            }
+        }
+
+        private void RefreshCaptureInfoButton_Click(object sender, RoutedEventArgs e)
+        {
+            UpdateCaptureInformation();
+        }
+
+        private void UpdateCaptureInformation()
+        {
+            try
+            {
+                // Get screen resolution information
+                var screenWidth = (int)SystemParameters.VirtualScreenWidth;
+                var screenHeight = (int)SystemParameters.VirtualScreenHeight;
+                var screenLeft = (int)SystemParameters.VirtualScreenLeft;
+                var screenTop = (int)SystemParameters.VirtualScreenTop;
+
+                // Update resolution text
+                CurrentResolutionText.Text = $"{screenWidth} × {screenHeight} pixels";
+
+                // Update format text (PNG is always used)
+                CurrentFormatText.Text = "PNG (Lossless Compression)";
+
+                // Update quality text
+                CurrentQualityText.Text = "Maximum (Lossless)";
+
+                // Calculate estimated file size
+                // PNG typically uses 3-4 bytes per pixel for RGB images
+                var estimatedBytesPerPixel = 3.5; // Average for PNG compression
+                var totalPixels = screenWidth * screenHeight;
+                var estimatedBytes = totalPixels * estimatedBytesPerPixel;
+                var estimatedMB = estimatedBytes / (1024.0 * 1024.0);
+                
+                if (estimatedMB >= 1.0)
+                {
+                    CurrentFileSizeText.Text = $"{estimatedMB:F1} MB (estimated)";
+                }
+                else
+                {
+                    var estimatedKB = estimatedBytes / 1024.0;
+                    CurrentFileSizeText.Text = $"{estimatedKB:F0} KB (estimated)";
+                }
+
+                // Update monitor information
+                var screens = System.Windows.Forms.Screen.AllScreens;
+                if (screens.Length == 1)
+                {
+                    var screen = screens[0];
+                    CurrentMonitorText.Text = $"1 Monitor: {screen.Bounds.Width}×{screen.Bounds.Height} @ {screen.Bounds.X},{screen.Bounds.Y}";
+                }
+                else
+                {
+                    var monitorInfo = $"{screens.Length} Monitors: ";
+                    for (int i = 0; i < screens.Length; i++)
+                    {
+                        var screen = screens[i];
+                        var isPrimary = screen.Primary ? " (Primary)" : "";
+                        monitorInfo += $"{screen.Bounds.Width}×{screen.Bounds.Height}{isPrimary}";
+                        if (i < screens.Length - 1) monitorInfo += ", ";
+                    }
+                    CurrentMonitorText.Text = monitorInfo;
+                }
+            }
+            catch (Exception ex)
+            {
+                // Fallback values if there's an error
+                CurrentResolutionText.Text = "Unable to detect";
+                CurrentFormatText.Text = "PNG (Lossless)";
+                CurrentQualityText.Text = "Maximum (Lossless)";
+                CurrentFileSizeText.Text = "Unknown";
+                CurrentMonitorText.Text = "Unable to detect";
+                
+                System.Diagnostics.Debug.WriteLine($"⚠️ Failed to update capture information: {ex.Message}");
             }
         }
     }

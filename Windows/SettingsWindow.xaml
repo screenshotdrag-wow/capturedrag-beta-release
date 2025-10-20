@@ -3,7 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="Settings" 
         Width="560" Height="720"
-        WindowStartupLocation="Manual"
+        WindowStartupLocation="CenterScreen"
         ResizeMode="CanResize">
     
     <Grid Margin="20">
@@ -39,21 +39,73 @@
                            FontWeight="Bold" 
                            Margin="0,0,0,14"/>
 
+                <!-- Current Capture Information -->
+                <GroupBox Header="📸 Current Capture Information" Margin="0,0,0,10" MinHeight="140">
+                    <StackPanel Margin="10">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="Auto"/>
+                            </Grid.RowDefinitions>
+                            
+                            <!-- Resolution -->
+                            <TextBlock Grid.Row="0" Grid.Column="0" Text="🖥️ Resolution:" FontWeight="SemiBold" Margin="0,0,10,5"/>
+                            <TextBlock Name="CurrentResolutionText" Grid.Row="0" Grid.Column="1" Text="Loading..." FontSize="11" Foreground="#4B5563" Margin="0,0,0,5"/>
+                            
+                            <!-- Format -->
+                            <TextBlock Grid.Row="1" Grid.Column="0" Text="📄 Format:" FontWeight="SemiBold" Margin="0,0,10,5"/>
+                            <TextBlock Name="CurrentFormatText" Grid.Row="1" Grid.Column="1" Text="PNG (Lossless)" FontSize="11" Foreground="#4B5563" Margin="0,0,0,5"/>
+                            
+                            <!-- Quality -->
+                            <TextBlock Grid.Row="2" Grid.Column="0" Text="⭐ Quality:" FontWeight="SemiBold" Margin="0,0,10,5"/>
+                            <TextBlock Name="CurrentQualityText" Grid.Row="2" Grid.Column="1" Text="Maximum (Lossless)" FontSize="11" Foreground="#4B5563" Margin="0,0,0,5"/>
+                            
+                            <!-- File Size -->
+                            <TextBlock Grid.Row="3" Grid.Column="0" Text="💾 Est. Size:" FontWeight="SemiBold" Margin="0,0,10,5"/>
+                            <TextBlock Name="CurrentFileSizeText" Grid.Row="3" Grid.Column="1" Text="Calculating..." FontSize="11" Foreground="#4B5563" Margin="0,0,0,5"/>
+                            
+                            <!-- Multi-Monitor -->
+                            <TextBlock Grid.Row="4" Grid.Column="0" Text="🖥️ Monitors:" FontWeight="SemiBold" Margin="0,0,10,0"/>
+                            <TextBlock Name="CurrentMonitorText" Grid.Row="4" Grid.Column="1" Text="Loading..." FontSize="11" Foreground="#4B5563"/>
+                        </Grid>
+                        
+                        <Button Name="RefreshCaptureInfoButton" 
+                                Content="🔄 Refresh Info" 
+                                Height="28" 
+                                Width="120" 
+                                FontSize="10" 
+                                Margin="0,10,0,0" 
+                                HorizontalAlignment="Left"
+                                Click="RefreshCaptureInfoButton_Click"
+                                ToolTip="Refresh current capture information"/>
+                    </StackPanel>
+                </GroupBox>
+
                 <!-- Screenshot Settings -->
-                <GroupBox Header="Screenshot Settings" Margin="0,0,0,10" MinHeight="120">
+                <GroupBox Header="Screenshot Settings" Margin="0,0,0,10" MinHeight="80">
             <StackPanel Margin="10">
-                <CheckBox Name="SaveToLocalFolderCheckBox" 
-                          Content="Save automatically to folder"
-                          IsChecked="False"
-                          Margin="0,0,0,5"/>
+                <TextBlock Text="📁 Screenshots are automatically saved to:" 
+                           FontSize="12" 
+                           FontWeight="SemiBold"
+                           Margin="0,0,0,5"/>
                 <TextBlock Name="FolderPathTextBlock"
-                           Text="📁 Folder: Documents\ScreenshotDrag"
-                           FontSize="10" 
-                           Foreground="Gray" 
-                           Margin="20,0,0,0"
-                           Visibility="Collapsed"
+                           Text="Documents\ScreenshotDrag"
+                           FontSize="11" 
+                           Foreground="#4B5563" 
+                           Margin="0,0,0,5"
                            MouseLeftButtonDown="FolderPathTextBlock_MouseLeftButtonDown"
                            Cursor="Hand"/>
+                <TextBlock Text="💡 Use Folder Manager to change settings" 
+                           FontSize="10" 
+                           Foreground="#6B7280" 
+                           FontStyle="Italic"/>
             </StackPanel>
         </GroupBox>
 

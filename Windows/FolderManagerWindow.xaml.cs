@@ -41,8 +41,32 @@ namespace ScreenshotDrag.Windows
                 {
                     if (key != null)
                     {
-                        AutoSaveCheckBox.IsChecked = (bool)(key.GetValue("SaveToLocalFolder") ?? true);
-                        AutoCleanupCheckBox.IsChecked = (bool)(key.GetValue("AutoCleanup") ?? false);
+                        // Check if SaveToLocalFolder value exists in registry
+                        var autoSaveValue = key.GetValue("SaveToLocalFolder");
+                        if (autoSaveValue == null)
+                        {
+                            // First time - set default to true and save it
+                            AutoSaveCheckBox.IsChecked = true;
+                            // Save the new default value
+                            using (var writeKey = Registry.CurrentUser.CreateSubKey(REGISTRY_KEY))
+                            {
+                                writeKey?.SetValue("SaveToLocalFolder", true);
+                            }
+                        }
+                        else
+                        {
+                            // Use existing value (respect user's previous choice)
+                            AutoSaveCheckBox.IsChecked = (bool)autoSaveValue;
+                        }
+                        
+                        // Always set AutoCleanup to true by default for better user experience
+                        AutoCleanupCheckBox.IsChecked = true;
+                        
+                        // Save the default value to registry
+                        using (var writeKey = Registry.CurrentUser.CreateSubKey(REGISTRY_KEY))
+                        {
+                            writeKey?.SetValue("AutoCleanup", true);
+                        }
                         
                         _maxFileCount = (int)(key.GetValue("MaxFileCount") ?? 1000);
                         _maxFolderSize = (long)(key.GetValue("MaxFolderSize") ?? (500L * 1024 * 1024));

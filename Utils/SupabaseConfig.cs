@@ -59,7 +59,9 @@ namespace ScreenshotDrag.Utils
             return !string.IsNullOrEmpty(url) && 
                    !string.IsNullOrEmpty(key) &&
                    url != "YOUR_SUPABASE_URL_HERE" &&
-                   key != "YOUR_SUPABASE_ANON_KEY_HERE";
+                   key != "YOUR_SUPABASE_ANON_KEY_HERE" &&
+                   url.StartsWith("https://") &&
+                   key.Length > 50; // Basic validation for JWT token length
         }
         
         /// <summary>

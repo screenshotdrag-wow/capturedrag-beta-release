@@ -3,7 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="Folder Manager" 
         Width="500" Height="550"
-        WindowStartupLocation="CenterOwner"
+        WindowStartupLocation="CenterScreen"
         ResizeMode="NoResize"
         Background="#F9FAFB">
     
@@ -160,7 +160,7 @@
                                    Margin="0,0,0,10"/>
                         <CheckBox Name="AutoCleanupCheckBox" 
                                   Content="Enable automatic folder cleanup"
-                                  IsChecked="False"
+                                  IsChecked="True"
                                   Margin="0,0,0,15"
                                   Checked="AutoCleanupCheckBox_Changed"
                                   Unchecked="AutoCleanupCheckBox_Changed"/>

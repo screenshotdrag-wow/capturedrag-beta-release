@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using System.Net.Http;
 using System.Text;
 using System.Text.Json;
@@ -36,18 +37,25 @@ namespace ScreenshotDrag.Utils
         {
             try
             {
+                FileLogger.Log("🔍 Starting feedback submission...");
+                
                 if (!SupabaseConfig.IsConfigured())
                 {
-                    System.Diagnostics.Debug.WriteLine("⚠ Supabase not configured. Feedback not sent.");
+                    FileLogger.Log("⚠ Supabase not configured. Feedback not sent.");
+                    FileLogger.Log($"  URL: {_supabaseUrl}");
+                    FileLogger.Log($"  Key length: {_supabaseKey?.Length ?? 0}");
                     return false;
                 }
                 
+                FileLogger.Log($"✓ Supabase configured - URL: {_supabaseUrl}");
+                
                 string url = $"{_supabaseUrl}/rest/v1/feedbacks";
+                FileLogger.Log($"📡 Target URL: {url}");
                 
                 var payload = new
                 {
                     feedback_text = feedback.FeedbackText,
-                    rating = feedback.Rating,
+                    // rating = null, // rating is now nullable in database - remove from payload
                     feedback_type = feedback.FeedbackType,
                     user_email = feedback.UserEmail,
                     user_name = feedback.UserName,
@@ -60,26 +68,36 @@ namespace ScreenshotDrag.Utils
                 };
                 
                 string json = JsonSerializer.Serialize(payload);
+                FileLogger.Log($"📦 Payload size: {json.Length} characters");
+                FileLogger.Log($"📦 Payload preview: {json.Substring(0, Math.Min(200, json.Length))}...");
+                
                 var content = new StringContent(json, Encoding.UTF8, "application/json");
                 
+                FileLogger.Log("🚀 Sending HTTP POST request...");
                 HttpResponseMessage response = await _httpClient.PostAsync(url, content);
+                
+                FileLogger.Log($"📡 Response status: {response.StatusCode}");
+                FileLogger.Log($"📡 Response headers: {response.Headers.Count()} headers received");
                 
                 if (response.IsSuccessStatusCode)
                 {
-                    System.Diagnostics.Debug.WriteLine("✓ Feedback submitted successfully");
+                    FileLogger.Log("✓ Feedback submitted successfully");
                     return true;
                 }
                 else
                 {
                     string error = await response.Content.ReadAsStringAsync();
-                    System.Diagnostics.Debug.WriteLine($"✗ Feedback submission failed: {response.StatusCode}");
-                    System.Diagnostics.Debug.WriteLine($"  Error: {error}");
+                    FileLogger.Log($"✗ Feedback submission failed: {response.StatusCode}");
+                    FileLogger.Log($"  Error details: {error}");
+                    FileLogger.Log($"  Request URL: {url}");
+                    FileLogger.Log($"  Request headers: apikey={_supabaseKey?.Substring(0, Math.Min(20, _supabaseKey?.Length ?? 0))}...");
                     return false;
                 }
             }
             catch (Exception ex)
             {
-                System.Diagnostics.Debug.WriteLine($"✗ Exception submitting feedback: {ex.Message}");
+                FileLogger.Log($"✗ Exception submitting feedback: {ex.Message}");
+                FileLogger.Log($"  Stack trace: {ex.StackTrace}");
                 return false;
             }
         }
@@ -91,33 +109,47 @@ namespace ScreenshotDrag.Utils
         {
             try
             {
+                FileLogger.Log($"📤 Starting screenshot upload: {fileName} ({imageData.Length} bytes)");
+                
                 if (!SupabaseConfig.IsConfigured())
                 {
+                    FileLogger.Log("⚠ Supabase not configured. Screenshot upload skipped.");
                     return null;
                 }
                 
                 string url = $"{_supabaseUrl}/storage/v1/object/feedback-screenshots/{fileName}";
+                FileLogger.Log($"📡 Upload URL: {url}");
                 
                 var content = new ByteArrayContent(imageData);
                 content.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("image/png");
                 
-                HttpResponseMessage response = await _httpClient.PostAsync(url, content);
+                var request = new HttpRequestMessage(HttpMethod.Post, url);
+                request.Content = content;
+                request.Headers.Add("Authorization", $"Bearer {_supabaseKey}");
+                
+                FileLogger.Log("🚀 Sending screenshot upload request...");
+                HttpResponseMessage response = await _httpClient.SendAsync(request);
+                
+                FileLogger.Log($"📡 Upload response status: {response.StatusCode}");
                 
                 if (response.IsSuccessStatusCode)
                 {
                     string publicUrl = $"{_supabaseUrl}/storage/v1/object/public/feedback-screenshots/{fileName}";
-                    System.Diagnostics.Debug.WriteLine($"✓ Screenshot uploaded: {publicUrl}");
+                    FileLogger.Log($"✓ Screenshot uploaded successfully: {publicUrl}");
                     return publicUrl;
                 }
                 else
                 {
-                    System.Diagnostics.Debug.WriteLine($"✗ Screenshot upload failed: {response.StatusCode}");
+                    string error = await response.Content.ReadAsStringAsync();
+                    FileLogger.Log($"✗ Screenshot upload failed: {response.StatusCode}");
+                    FileLogger.Log($"  Error details: {error}");
                     return null;
                 }
             }
             catch (Exception ex)
             {
-                System.Diagnostics.Debug.WriteLine($"✗ Exception uploading screenshot: {ex.Message}");
+                FileLogger.Log($"✗ Exception uploading screenshot: {ex.Message}");
+                FileLogger.Log($"  Stack trace: {ex.StackTrace}");
                 return null;
             }
         }
