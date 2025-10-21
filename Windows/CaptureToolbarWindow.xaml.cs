@@ -11,6 +11,8 @@ namespace ScreenshotDrag.Windows
     {
         private MainWindow? _mainWindow;
         private bool _isContinuousMode = false;
+        private static double _savedLeft = -1; // 저장된 X 위치 (-1이면 기본값)
+        private static double _savedTop = -1;  // 저장된 Y 위치 (-1이면 기본값)
 
         public CaptureToolbarWindow()
         {
@@ -28,11 +30,11 @@ namespace ScreenshotDrag.Windows
             this.KeyDown += CaptureToolbarWindow_KeyDown;
             this.Focusable = true;
             
-            this.Loaded += (s, e) => PositionAtTopCenter();
+            this.Loaded += (s, e) => PositionToolbar();
             this.IsVisibleChanged += (s, e) => {
                 if (this.IsVisible)
                 {
-                    PositionAtTopCenter();
+                    PositionToolbar();
                 }
             };
         }
@@ -84,29 +86,12 @@ namespace ScreenshotDrag.Windows
             
             if (isContinuousMode)
             {
-                // Multi Capture mode - show next capture button
-                ModeStatusIcon.Text = "🔄";
-                ModeStatusText.Text = "Multi";
-                ModeStatusBorder.Background = new System.Windows.Media.SolidColorBrush(
-                    (System.Windows.Media.Color)System.Windows.Media.ColorConverter.ConvertFromString("#D1FAE5"));
-                ModeStatusBorder.BorderBrush = new System.Windows.Media.SolidColorBrush(
-                    (System.Windows.Media.Color)System.Windows.Media.ColorConverter.ConvertFromString("#10B981"));
-                ModeStatusText.Foreground = new System.Windows.Media.SolidColorBrush(
-                    (System.Windows.Media.Color)System.Windows.Media.ColorConverter.ConvertFromString("#059669"));
-                ModeStatusBorder.ToolTip = "연속 캡처 모드";
+                // Continuous Capture mode - show next capture button
                 NextCaptureButton.Visibility = Visibility.Visible;
             }
             else
             {
-                ModeStatusIcon.Text = "📷";
-                ModeStatusText.Text = "Single";
-                ModeStatusBorder.Background = new System.Windows.Media.SolidColorBrush(
-                    (System.Windows.Media.Color)System.Windows.Media.ColorConverter.ConvertFromString("#E0E7FF"));
-                ModeStatusBorder.BorderBrush = new System.Windows.Media.SolidColorBrush(
-                    (System.Windows.Media.Color)System.Windows.Media.ColorConverter.ConvertFromString("#3B82F6"));
-                ModeStatusText.Foreground = new System.Windows.Media.SolidColorBrush(
-                    (System.Windows.Media.Color)System.Windows.Media.ColorConverter.ConvertFromString("#3B82F6"));
-                ModeStatusBorder.ToolTip = "단일 캡처 모드";
+                // Single mode - hide next capture button
                 NextCaptureButton.Visibility = Visibility.Collapsed;
             }
         }
@@ -121,7 +106,7 @@ namespace ScreenshotDrag.Windows
             // This method is kept for API compatibility
         }
 
-        public void PositionAtTopCenter()
+        public void PositionToolbar()
         {
             var primaryScreen = System.Windows.Forms.Screen.PrimaryScreen;
             if (primaryScreen == null) return;
@@ -130,8 +115,21 @@ namespace ScreenshotDrag.Windows
             this.Width = 450;
             this.Height = 70;
             
-            this.Left = workingArea.Left + (workingArea.Width - this.Width) / 2;
-            this.Top = workingArea.Top + 20;
+            // 저장된 위치가 있으면 사용, 없으면 기본 위치 (화면 상단 중앙)
+            if (_savedLeft >= 0 && _savedTop >= 0)
+            {
+                // 저장된 위치 사용 (화면 경계 내에 있는지 확인)
+                this.Left = Math.Max(workingArea.Left, Math.Min(_savedLeft, workingArea.Right - this.Width));
+                this.Top = Math.Max(workingArea.Top, Math.Min(_savedTop, workingArea.Bottom - this.Height));
+                System.Diagnostics.Debug.WriteLine($"📍 Toolbar positioned at saved location: ({this.Left}, {this.Top})");
+            }
+            else
+            {
+                // 기본 위치 (화면 상단 중앙)
+                this.Left = workingArea.Left + (workingArea.Width - this.Width) / 2;
+                this.Top = workingArea.Top + 20;
+                System.Diagnostics.Debug.WriteLine($"📍 Toolbar positioned at default location: ({this.Left}, {this.Top})");
+            }
             
             if (this.Top + this.Height > workingArea.Bottom)
             {
@@ -247,12 +245,33 @@ namespace ScreenshotDrag.Windows
 
         private void Toolbar_MouseEnter(object sender, MouseEventArgs e)
         {
-            Mouse.OverrideCursor = Cursors.Arrow;
+            // 툴바 영역에서는 커서 오버라이드 하지 않음 (XAML의 Cursor="Hand" 사용)
+            Mouse.OverrideCursor = null;
         }
 
         private void Toolbar_MouseLeave(object sender, MouseEventArgs e)
         {
-            Mouse.OverrideCursor = Cursors.Cross;
+            // 툴바에서 벗어나도 커서 오버라이드 하지 않음
+            Mouse.OverrideCursor = null;
+        }
+
+        private void Toolbar_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+        {
+            // 툴바 드래그 기능
+            try
+            {
+                this.DragMove();
+                
+                // 드래그 후 위치 저장
+                _savedLeft = this.Left;
+                _savedTop = this.Top;
+                
+                System.Diagnostics.Debug.WriteLine($"🖱️ Toolbar dragged to new position: ({_savedLeft}, {_savedTop})");
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"⚠️ Failed to drag toolbar: {ex.Message}");
+            }
         }
 
         private int _totalCaptureCount = 0;
@@ -337,7 +356,7 @@ namespace ScreenshotDrag.Windows
                 // Dynamically adjust toolbar size based on thumbnail count
                 AdjustToolbarSize();
                 
-                PositionAtTopCenter();
+                PositionToolbar();
             }
             catch (Exception ex)
             {
@@ -350,7 +369,7 @@ namespace ScreenshotDrag.Windows
             PreviewImagesContainer.Children.Clear();
             ImagePreviewPanel.Visibility = Visibility.Collapsed;
             _totalCaptureCount = 0;
-            PositionAtTopCenter();
+            PositionToolbar();
         }
 
         protected override void OnClosing(System.ComponentModel.CancelEventArgs e)

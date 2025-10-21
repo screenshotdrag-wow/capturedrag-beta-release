@@ -2,11 +2,173 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="Settings" 
-        Width="560" Height="720"
+        Width="820" Height="720"
         WindowStartupLocation="CenterScreen"
         ResizeMode="CanResize">
     
-    <Grid Margin="20">
+    <Grid>
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="200"/>
+            <ColumnDefinition Width="*"/>
+        </Grid.ColumnDefinitions>
+        
+        <!-- Left Navigation Panel -->
+        <Border Grid.Column="0" Background="#F8F9FA" BorderBrush="#E5E7EB" BorderThickness="0,0,1,0">
+            <StackPanel Margin="0,20,0,20">
+                <TextBlock Text="Settings" 
+                           FontSize="18" 
+                           FontWeight="Bold" 
+                           Foreground="#1F2937"
+                           Margin="20,0,20,20"/>
+                
+                <Button Name="NavGeneralButton" 
+                        Content="⚙️ General" 
+                        Height="40" 
+                        HorizontalContentAlignment="Left"
+                        Padding="20,0,0,0"
+                        Background="White"
+                        BorderThickness="0"
+                        FontSize="13"
+                        Cursor="Hand"
+                        Click="NavGeneralButton_Click">
+                    <Button.Style>
+                        <Style TargetType="Button">
+                            <Setter Property="Background" Value="Transparent"/>
+                            <Setter Property="Foreground" Value="#4B5563"/>
+                            <Setter Property="Template">
+                                <Setter.Value>
+                                    <ControlTemplate TargetType="Button">
+                                        <Border Background="{TemplateBinding Background}" 
+                                                BorderThickness="3,0,0,0"
+                                                BorderBrush="{TemplateBinding BorderBrush}">
+                                            <ContentPresenter HorizontalAlignment="Left" 
+                                                            VerticalAlignment="Center"
+                                                            Margin="17,0,0,0"/>
+                                        </Border>
+                                    </ControlTemplate>
+                                </Setter.Value>
+                            </Setter>
+                            <Style.Triggers>
+                                <Trigger Property="IsMouseOver" Value="True">
+                                    <Setter Property="Background" Value="#F3F4F6"/>
+                                </Trigger>
+                            </Style.Triggers>
+                        </Style>
+                    </Button.Style>
+                </Button>
+                
+                <Button Name="NavCaptureButton" 
+                        Content="📸 Capture" 
+                        Height="40" 
+                        HorizontalContentAlignment="Left"
+                        Padding="20,0,0,0"
+                        Background="Transparent"
+                        BorderThickness="0"
+                        FontSize="13"
+                        Cursor="Hand"
+                        Click="NavCaptureButton_Click">
+                    <Button.Style>
+                        <Style TargetType="Button">
+                            <Setter Property="Background" Value="Transparent"/>
+                            <Setter Property="Foreground" Value="#4B5563"/>
+                            <Setter Property="Template">
+                                <Setter.Value>
+                                    <ControlTemplate TargetType="Button">
+                                        <Border Background="{TemplateBinding Background}" 
+                                                BorderThickness="3,0,0,0"
+                                                BorderBrush="{TemplateBinding BorderBrush}">
+                                            <ContentPresenter HorizontalAlignment="Left" 
+                                                            VerticalAlignment="Center"
+                                                            Margin="17,0,0,0"/>
+                                        </Border>
+                                    </ControlTemplate>
+                                </Setter.Value>
+                            </Setter>
+                            <Style.Triggers>
+                                <Trigger Property="IsMouseOver" Value="True">
+                                    <Setter Property="Background" Value="#F3F4F6"/>
+                                </Trigger>
+                            </Style.Triggers>
+                        </Style>
+                    </Button.Style>
+                </Button>
+                
+                <Button Name="NavLicenseButton" 
+                        Content="🔑 License" 
+                        Height="40" 
+                        HorizontalContentAlignment="Left"
+                        Padding="20,0,0,0"
+                        Background="Transparent"
+                        BorderThickness="0"
+                        FontSize="13"
+                        Cursor="Hand"
+                        Click="NavLicenseButton_Click">
+                    <Button.Style>
+                        <Style TargetType="Button">
+                            <Setter Property="Background" Value="Transparent"/>
+                            <Setter Property="Foreground" Value="#4B5563"/>
+                            <Setter Property="Template">
+                                <Setter.Value>
+                                    <ControlTemplate TargetType="Button">
+                                        <Border Background="{TemplateBinding Background}" 
+                                                BorderThickness="3,0,0,0"
+                                                BorderBrush="{TemplateBinding BorderBrush}">
+                                            <ContentPresenter HorizontalAlignment="Left" 
+                                                            VerticalAlignment="Center"
+                                                            Margin="17,0,0,0"/>
+                                        </Border>
+                                    </ControlTemplate>
+                                </Setter.Value>
+                            </Setter>
+                            <Style.Triggers>
+                                <Trigger Property="IsMouseOver" Value="True">
+                                    <Setter Property="Background" Value="#F3F4F6"/>
+                                </Trigger>
+                            </Style.Triggers>
+                        </Style>
+                    </Button.Style>
+                </Button>
+                
+                <Button Name="NavSystemButton" 
+                        Content="🖥️ System" 
+                        Height="40" 
+                        HorizontalContentAlignment="Left"
+                        Padding="20,0,0,0"
+                        Background="Transparent"
+                        BorderThickness="0"
+                        FontSize="13"
+                        Cursor="Hand"
+                        Click="NavSystemButton_Click">
+                    <Button.Style>
+                        <Style TargetType="Button">
+                            <Setter Property="Background" Value="Transparent"/>
+                            <Setter Property="Foreground" Value="#4B5563"/>
+                            <Setter Property="Template">
+                                <Setter.Value>
+                                    <ControlTemplate TargetType="Button">
+                                        <Border Background="{TemplateBinding Background}" 
+                                                BorderThickness="3,0,0,0"
+                                                BorderBrush="{TemplateBinding BorderBrush}">
+                                            <ContentPresenter HorizontalAlignment="Left" 
+                                                            VerticalAlignment="Center"
+                                                            Margin="17,0,0,0"/>
+                                        </Border>
+                                    </ControlTemplate>
+                                </Setter.Value>
+                            </Setter>
+                            <Style.Triggers>
+                                <Trigger Property="IsMouseOver" Value="True">
+                                    <Setter Property="Background" Value="#F3F4F6"/>
+                                </Trigger>
+                            </Style.Triggers>
+                        </Style>
+                    </Button.Style>
+                </Button>
+            </StackPanel>
+        </Border>
+        
+        <!-- Right Content Panel -->
+        <Grid Grid.Column="1" Margin="20">
         <Grid.RowDefinitions>
             <RowDefinition Height="*"/>
             <RowDefinition Height="Auto"/>
@@ -15,6 +177,8 @@
         <!-- Scrollable Content -->
         <ScrollViewer Grid.Row="0" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
             <StackPanel>
+                <!-- ========== GENERAL SECTION ========== -->
+                <StackPanel Name="GeneralSection" Visibility="Visible">
                 <!-- License banner (top, prominent) -->
                 <Border Background="#EEF2FF" BorderBrush="#C7D2FE" BorderThickness="1" CornerRadius="10" Padding="18,22" Margin="0,0,0,14" MinHeight="96">
                     <Grid VerticalAlignment="Center">
@@ -33,13 +197,7 @@
                     </Grid>
                 </Border>
 
-                <!-- Title -->
-                <TextBlock Text="Settings" 
-                           FontSize="18" 
-                           FontWeight="Bold" 
-                           Margin="0,0,0,14"/>
-
-                <!-- Current Capture Information -->
+                <!-- Current Capture Information moved to Capture Section -->
                 <GroupBox Header="📸 Current Capture Information" Margin="0,0,0,10" MinHeight="140">
                     <StackPanel Margin="10">
                         <Grid>
@@ -94,7 +252,7 @@
                 <TextBlock Text="📁 Screenshots are automatically saved to:" 
                            FontSize="12" 
                            FontWeight="SemiBold"
-                           Margin="0,0,0,5"/>
+                          Margin="0,0,0,5"/>
                 <TextBlock Name="FolderPathTextBlock"
                            Text="Documents\ScreenshotDrag"
                            FontSize="11" 
@@ -119,7 +277,26 @@
                           IsChecked="True"/>
             </StackPanel>
         </GroupBox>
+                </StackPanel>
+                <!-- END GENERAL SECTION -->
 
+                <!-- ========== CAPTURE SECTION ========== -->
+                <StackPanel Name="CaptureSection" Visibility="Collapsed">
+                    <!-- Current Capture Information moved to Capture Section -->
+                    <!-- (원래 위치에서 유지, 섹션만 분리) -->
+                    <TextBlock Text="📸 Capture Settings" 
+                               FontSize="16" 
+                               FontWeight="Bold" 
+                               Margin="0,0,0,14"/>
+                    <TextBlock Text="Capture-related settings will appear here when navigation is fully implemented." 
+                               FontSize="12" 
+                               Foreground="Gray" 
+                               Margin="0,0,0,10"/>
+                </StackPanel>
+                <!-- END CAPTURE SECTION -->
+
+                <!-- ========== LICENSE SECTION ========== -->
+                <StackPanel Name="LicenseSection" Visibility="Collapsed">
                 <!-- License Settings (moved after startup/screenshot) -->
                 <GroupBox Header="License Information" Margin="0,10,0,10">
                     <StackPanel Margin="10">
@@ -161,7 +338,308 @@
                     </StackPanel>
                 </GroupBox>
 
-                <!-- Capture Settings -->
+                <!-- Pro 버전 캡처 한도 조절 -->
+                <GroupBox Name="ProCaptureLimitPanel" 
+                          Header="Capture Limit (Pro Only)" 
+                          Margin="0,10,0,10"
+                          Visibility="Collapsed">
+                    <StackPanel Margin="10">
+                        <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
+                            <TextBlock Text="Max Captures:"
+                                       FontSize="14"
+                                       Foreground="#374151"
+                                       VerticalAlignment="Center"
+                                       Margin="0,0,10,0"/>
+                            <TextBlock Name="MaxCapturesValue"
+                                       Text="30"
+                                       FontSize="16"
+                                       FontWeight="Bold"
+                                       Foreground="#059669"
+                                       VerticalAlignment="Center"/>
+                            <TextBlock Name="CaptureWarningText"
+                                       Text=""
+                                       FontSize="12"
+                                       FontWeight="SemiBold"
+                                       Margin="10,0,0,0"
+                                       VerticalAlignment="Center"
+                                       Visibility="Collapsed"/>
+                        </StackPanel>
+                        
+                        <Slider Name="MaxCapturesSlider"
+                                Minimum="10"
+                                Maximum="150"
+                                Value="30"
+                                TickFrequency="10"
+                                IsSnapToTickEnabled="True"
+                                ValueChanged="MaxCapturesSlider_ValueChanged"
+                                Margin="0,0,0,15"/>
+                        
+                        <Border Background="#F9FAFB"
+                                BorderBrush="#E5E7EB"
+                                BorderThickness="1"
+                                CornerRadius="8"
+                                Padding="12">
+                            <StackPanel>
+                                <TextBlock Text="📊 Expected Load"
+                                           FontSize="13"
+                                           FontWeight="SemiBold"
+                                           Foreground="#374151"
+                                           Margin="0,0,0,8"/>
+                                
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="110"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+                                    <Grid.RowDefinitions>
+                                        <RowDefinition Height="Auto"/>
+                                        <RowDefinition Height="Auto"/>
+                                        <RowDefinition Height="Auto"/>
+                                        <RowDefinition Height="Auto"/>
+                                        <RowDefinition Height="Auto"/>
+                                        <RowDefinition Height="Auto"/>
+                                    </Grid.RowDefinitions>
+                                    
+                                    <TextBlock Grid.Row="0" Grid.Column="0"
+                                               Text="Memory:"
+                                               FontSize="12"
+                                               Foreground="#6B7280"
+                                               Margin="0,0,0,4"/>
+                                    <TextBlock Name="MemoryUsageText"
+                                               Grid.Row="0" Grid.Column="1"
+                                               Text="~230MB"
+                                               FontSize="12"
+                                               FontWeight="SemiBold"
+                                               Foreground="#059669"
+                                               Margin="0,0,0,4"/>
+                                    
+                                    <TextBlock Grid.Row="1" Grid.Column="0"
+                                               Text="Storage:"
+                                               FontSize="12"
+                                               Foreground="#6B7280"
+                                               Margin="0,0,0,4"/>
+                                    <TextBlock Name="StorageUsageText"
+                                               Grid.Row="1" Grid.Column="1"
+                                               Text="~1.4GB"
+                                               FontSize="12"
+                                               FontWeight="SemiBold"
+                                               Foreground="#059669"
+                                               Margin="0,0,0,4"/>
+                                    
+                                    <TextBlock Grid.Row="2" Grid.Column="0"
+                                               Text="CPU:"
+                                               FontSize="12"
+                                               Foreground="#6B7280"
+                                               Margin="0,0,0,4"/>
+                                    <TextBlock Name="CpuUsageText"
+                                               Grid.Row="2" Grid.Column="1"
+                                               Text="~45%"
+                                               FontSize="12"
+                                               FontWeight="SemiBold"
+                                               Foreground="#059669"
+                                               Margin="0,0,0,4"/>
+                                    
+                                    <TextBlock Grid.Row="3" Grid.Column="0"
+                                               Text="GPU:"
+                                               FontSize="12"
+                                               Foreground="#6B7280"
+                                               Margin="0,0,0,4"/>
+                                    <TextBlock Name="GpuUsageText"
+                                               Grid.Row="3" Grid.Column="1"
+                                               Text="~360MB"
+                                               FontSize="12"
+                                               FontWeight="SemiBold"
+                                               Foreground="#059669"
+                                               Margin="0,0,0,4"/>
+                                    
+                                    <TextBlock Grid.Row="4" Grid.Column="0"
+                                               Text="Performance:"
+                                               FontSize="12"
+                                               Foreground="#6B7280"
+                                               Margin="0,0,0,4"/>
+                                    <TextBlock Name="PerformanceText"
+                                               Grid.Row="4" Grid.Column="1"
+                                               Text="보통"
+                                               FontSize="12"
+                                               FontWeight="SemiBold"
+                                               Foreground="#3B82F6"
+                                               Margin="0,0,0,4"/>
+                                    
+                                    <TextBlock Grid.Row="5" Grid.Column="0"
+                                               Text="Recommended:"
+                                               FontSize="12"
+                                               Foreground="#6B7280"/>
+                                    <TextBlock Name="RecommendationText"
+                                               Grid.Row="5" Grid.Column="1"
+                                               Text="적극적 사용"
+                                               FontSize="12"
+                                               FontWeight="SemiBold"
+                                               Foreground="#7C3AED"/>
+                                </Grid>
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+                </GroupBox>
+
+                <!-- ========== SYSTEM SECTION ========== -->
+                <StackPanel Name="SystemSection" Visibility="Collapsed">
+                    <!-- System Stability Analysis -->
+                    <GroupBox Header="🖥️ System Stability Analysis" Margin="0,10,0,10">
+                    <StackPanel Margin="10">
+                        <!-- Safe Limit Recommendation (MOVED TO TOP) -->
+                        <Border Background="#DCFCE7"
+                                BorderBrush="#86EFAC"
+                                BorderThickness="1"
+                                CornerRadius="8"
+                                Padding="12"
+                                Margin="0,0,0,12">
+                            <StackPanel>
+                                <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
+                                    <TextBlock Text="✅"
+                                               FontSize="16"
+                                               Margin="0,0,8,0"/>
+                                    <StackPanel>
+                                        <TextBlock Text="Recommended Safe Limit"
+                                                   FontSize="13"
+                                                   FontWeight="SemiBold"
+                                                   Foreground="#14532D"/>
+                                        <TextBlock Name="SafeLimitText"
+                                                   Text="150 captures"
+                                                   FontSize="14"
+                                                   FontWeight="Bold"
+                                                   Foreground="#15803D"
+                                                   Margin="0,2,0,0"/>
+                                    </StackPanel>
+                                </StackPanel>
+                                
+                                <TextBlock Text="Based on your system specifications, this is the recommended maximum number of captures for stable performance."
+                                           FontSize="10"
+                                           Foreground="#166534"
+                                           TextWrapping="Wrap"/>
+                            </StackPanel>
+                        </Border>
+                        
+                        <!-- System Info -->
+                        <Border Background="#F0F9FF"
+                                BorderBrush="#BAE6FD"
+                                BorderThickness="1"
+                                CornerRadius="8"
+                                Padding="12"
+                                Margin="0,0,0,12">
+                            <StackPanel>
+                                <TextBlock Text="💻 Your System"
+                                           FontSize="13"
+                                           FontWeight="SemiBold"
+                                           Foreground="#0C4A6E"
+                                           Margin="0,0,0,8"/>
+                                
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="100"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+                                    <Grid.RowDefinitions>
+                                        <RowDefinition Height="Auto"/>
+                                        <RowDefinition Height="Auto"/>
+                                        <RowDefinition Height="Auto"/>
+                                        <RowDefinition Height="Auto"/>
+                                        <RowDefinition Height="Auto"/>
+                                        <RowDefinition Height="Auto"/>
+                                    </Grid.RowDefinitions>
+                                    
+                                    <TextBlock Grid.Row="0" Grid.Column="0"
+                                               Text="RAM:"
+                                               FontSize="11"
+                                               Foreground="#334155"
+                                               Margin="0,0,0,4"/>
+                                    <TextBlock Name="SystemRAMText"
+                                               Grid.Row="0" Grid.Column="1"
+                                               Text="16GB (8GB available)"
+                                               FontSize="11"
+                                               FontWeight="Medium"
+                                               Foreground="#0F172A"
+                                               Margin="0,0,0,4"/>
+                                    
+                                    <TextBlock Grid.Row="1" Grid.Column="0"
+                                               Text="CPU:"
+                                               FontSize="11"
+                                               Foreground="#334155"
+                                               Margin="0,0,0,4"/>
+                                    <TextBlock Name="SystemCPUText"
+                                               Grid.Row="1" Grid.Column="1"
+                                               Text="Intel Core i7 (8 cores)"
+                                               FontSize="11"
+                                               FontWeight="Medium"
+                                               Foreground="#0F172A"
+                                               Margin="0,0,0,4"/>
+                                    
+                                    <TextBlock Grid.Row="2" Grid.Column="0"
+                                               Text="Storage:"
+                                               FontSize="11"
+                                               Foreground="#334155"
+                                               Margin="0,0,0,4"/>
+                                    <TextBlock Name="SystemStorageText"
+                                               Grid.Row="2" Grid.Column="1"
+                                               Text="500GB (200GB free)"
+                                               FontSize="11"
+                                               FontWeight="Medium"
+                                               Foreground="#0F172A"
+                                               Margin="0,0,0,4"/>
+                                    
+                                    <TextBlock Grid.Row="3" Grid.Column="0"
+                                               Text="Type:"
+                                               FontSize="11"
+                                               Foreground="#334155"
+                                               Margin="0,0,0,4"/>
+                                    <TextBlock Name="SystemTypeText"
+                                               Grid.Row="3" Grid.Column="1"
+                                               Text="Desktop"
+                                               FontSize="11"
+                                               FontWeight="Medium"
+                                               Foreground="#0F172A"
+                                               Margin="0,0,0,4"/>
+                                    
+                                    <TextBlock Grid.Row="4" Grid.Column="0"
+                                               Text="Processes:"
+                                               FontSize="11"
+                                               Foreground="#334155"
+                                               Margin="0,0,0,4"/>
+                                    <TextBlock Name="SystemProcessesText"
+                                               Grid.Row="4" Grid.Column="1"
+                                               Text="85 running"
+                                               FontSize="11"
+                                               FontWeight="Medium"
+                                               Foreground="#0F172A"
+                                               Margin="0,0,0,4"/>
+                                    
+                                    <TextBlock Grid.Row="5" Grid.Column="0"
+                                               Text="Resolution:"
+                                               FontSize="11"
+                                               Foreground="#334155"/>
+                                    <TextBlock Name="SystemResolutionText"
+                                               Grid.Row="5" Grid.Column="1"
+                                               Text="1920x1080"
+                                               FontSize="11"
+                                               FontWeight="Medium"
+                                               Foreground="#0F172A"/>
+                                </Grid>
+                            </StackPanel>
+                        </Border>
+                        
+                        <Button Name="RefreshRiskAnalysisButton"
+                                Content="🔄 Refresh Analysis"
+                                Height="32"
+                                FontSize="12"
+                                Margin="0,12,0,0"
+                                HorizontalAlignment="Center"
+                                Click="RefreshRiskAnalysisButton_Click"
+                                ToolTip="Re-analyze system stability and update recommendations"/>
+                    </StackPanel>
+                </GroupBox>
+                </StackPanel>
+                <!-- END SYSTEM SECTION -->
+
+                <!-- Capture Settings (Temporarily here, will move to Capture section) -->
                 <GroupBox Header="Capture Settings" Margin="0,10,0,0">
             <StackPanel>
                 <TextBlock Text="Standard resolution for saved images:" 
@@ -182,6 +660,7 @@
             </StackPanel>
         </GroupBox>
             </StackPanel>
+            </StackPanel>
         </ScrollViewer>
 
         <!-- Buttons -->
@@ -197,5 +676,6 @@
                     Width="80"
                     Click="CancelButton_Click"/>
         </StackPanel>
+        </Grid>
     </Grid>
 </Window>

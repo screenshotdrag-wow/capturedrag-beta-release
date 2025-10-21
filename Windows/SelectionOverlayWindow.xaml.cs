@@ -193,10 +193,10 @@ namespace ScreenshotDrag.Windows
                     return;
                 }
                 
-                var cropX = (int)left;
-                var cropY = (int)top;
-                var cropWidth = Math.Min((int)width, _screenCapture.Width - cropX);
-                var cropHeight = Math.Min((int)height, _screenCapture.Height - cropY);
+                int cropX = Math.Max(0, (int)left);
+                int cropY = Math.Max(0, (int)top);
+                int cropWidth = Math.Min((int)width, _screenCapture.Width - cropX);
+                int cropHeight = Math.Min((int)height, _screenCapture.Height - cropY);
                 
                 if (cropWidth <= 0 || cropHeight <= 0) 
                 {
@@ -216,8 +216,9 @@ namespace ScreenshotDrag.Windows
                     SelectionPreviewImage.Visibility = Visibility.Visible;
                 }
             }
-            catch
+            catch (Exception ex)
             {
+                System.Diagnostics.Debug.WriteLine($"⚠️ UpdateSelectionPreview error: {ex.Message}");
                 SelectionPreviewImage.Visibility = Visibility.Collapsed;
             }
         }

@@ -111,35 +111,63 @@ namespace ScreenshotDrag.Windows
                 
                 FileLogger.Log($"🔍 Selected feedback type: {feedbackType}");
                 
-                // Upload screenshots if any
+                // Upload screenshots/videos if any
                 string? screenshotUrl = null;
-                FileLogger.Log($"🔍 Checking for attached images: {_droppedImagePaths.Count} images found");
+                FileLogger.Log($"🔍 Checking for attached files: {_droppedImagePaths.Count} files found");
                 if (_droppedImagePaths.Count > 0)
                 {
-                    // Upload the first image (we'll support single image for now)
-                    var firstImagePath = _droppedImagePaths[0];
-                    FileLogger.Log($"🔍 First image path: {firstImagePath}");
-                    FileLogger.Log($"🔍 File exists: {File.Exists(firstImagePath)}");
-                    if (File.Exists(firstImagePath))
+                    // Upload the first file (image or video)
+                    var firstFilePath = _droppedImagePaths[0];
+                    FileLogger.Log($"🔍 First file path: {firstFilePath}");
+                    FileLogger.Log($"🔍 File exists: {File.Exists(firstFilePath)}");
+                    if (File.Exists(firstFilePath))
                     {
                         try
                         {
-                            byte[] imageData = await File.ReadAllBytesAsync(firstImagePath);
-                            string fileName = $"{Guid.NewGuid()}_{Path.GetFileName(firstImagePath)}";
-                            screenshotUrl = await _supabaseService.UploadScreenshotAsync(imageData, fileName);
+                            var fileInfo = new FileInfo(firstFilePath);
+                            var extension = fileInfo.Extension.ToLowerInvariant();
                             
-                            if (screenshotUrl != null)
+                            // Check file size (limit: 50MB for videos, 10MB for images)
+                            long maxSizeBytes = (extension == ".mp4" || extension == ".mov" || extension == ".webm") 
+                                ? 50 * 1024 * 1024  // 50MB for videos
+                                : 10 * 1024 * 1024; // 10MB for images
+                            
+                            if (fileInfo.Length > maxSizeBytes)
                             {
-                                FileLogger.Log($"✓ Screenshot uploaded successfully: {screenshotUrl}");
+                                FileLogger.Log($"⚠ File too large: {fileInfo.Length / 1024 / 1024}MB (max: {maxSizeBytes / 1024 / 1024}MB)");
+                                MessageBox.Show(
+                                    $"File is too large: {fileInfo.Length / 1024 / 1024}MB\n\n" +
+                                    $"Maximum size: {maxSizeBytes / 1024 / 1024}MB\n" +
+                                    "Please use a smaller file.",
+                                    "File Too Large",
+                                    MessageBoxButton.OK,
+                                    MessageBoxImage.Warning);
                             }
                             else
                             {
-                                FileLogger.Log("⚠ Screenshot upload failed, but continuing with feedback submission");
+                                byte[] fileData = await File.ReadAllBytesAsync(firstFilePath);
+                                
+                                // Create URL-safe filename (remove non-ASCII characters)
+                                string originalFileName = Path.GetFileName(firstFilePath);
+                                string safeFileName = CreateUrlSafeFileName(originalFileName);
+                                string fileName = $"{Guid.NewGuid()}_{safeFileName}";
+                                
+                                FileLogger.Log($"📤 Uploading {extension} file: {fileName} ({fileData.Length / 1024}KB)");
+                                screenshotUrl = await _supabaseService.UploadScreenshotAsync(fileData, fileName);
+                                
+                                if (screenshotUrl != null)
+                                {
+                                    FileLogger.Log($"✓ File uploaded successfully: {screenshotUrl}");
+                                }
+                                else
+                                {
+                                    FileLogger.Log("⚠ File upload failed, but continuing with feedback submission");
+                                }
                             }
                         }
                         catch (Exception ex)
                         {
-                            FileLogger.Log($"✗ Error uploading screenshot: {ex.Message}");
+                            FileLogger.Log($"✗ Error uploading file: {ex.Message}");
                         }
                     }
                 }
@@ -208,6 +236,7 @@ namespace ScreenshotDrag.Windows
         }
 
         private readonly List<string> _droppedImagePaths = new List<string>();
+        private bool _hasVideo = false; // Track if video is already attached
         private class ThumbItem
         {
             public string FilePath { get; set; } = string.Empty;
@@ -245,6 +274,38 @@ namespace ScreenshotDrag.Windows
                         var ext = System.IO.Path.GetExtension(path).ToLowerInvariant();
                         if (ext == ".png" || ext == ".jpg" || ext == ".jpeg" || ext == ".mp4" || ext == ".mov" || ext == ".webm")
                         {
+                            // Check if trying to add video when one already exists
+                            bool isVideo = (ext == ".mp4" || ext == ".mov" || ext == ".webm");
+                            if (isVideo && _hasVideo)
+                            {
+                                MessageBox.Show(
+                                    "Only one video file can be attached per feedback.\n\n" +
+                                    "Please remove the existing video first, or use images instead.",
+                                    "Video Limit Reached",
+                                    MessageBoxButton.OK,
+                                    MessageBoxImage.Information);
+                                continue; // Skip this video file
+                            }
+                            // Check file size limits (50MB for videos, 10MB for images)
+                            var fileInfo = new FileInfo(path);
+                            long maxSizeBytes = (ext == ".mp4" || ext == ".mov" || ext == ".webm") 
+                                ? 50 * 1024 * 1024  // 50MB for videos
+                                : 10 * 1024 * 1024; // 10MB for images
+                            
+                            if (fileInfo.Length > maxSizeBytes)
+                            {
+                                MessageBox.Show(
+                                    $"File is too large: {fileInfo.Length / 1024 / 1024}MB\n\n" +
+                                    $"Maximum size:\n" +
+                                    $"- Images: 10MB\n" +
+                                    $"- Videos: 50MB\n\n" +
+                                    "Please use a smaller file.",
+                                    "File Too Large",
+                                    MessageBoxButton.OK,
+                                    MessageBoxImage.Warning);
+                                continue; // Skip this file
+                            }
+                            
                             // 이미지 파일인 경우 압축 시도
                             if (Utils.ImageCompressor.IsImageFile(path))
                             {
@@ -270,6 +331,13 @@ namespace ScreenshotDrag.Windows
                             File.Copy(path, permanentPath, true);
                             
                             _droppedImagePaths.Add(permanentPath);
+                            
+                            // Track video attachment
+                            if (isVideo)
+                            {
+                                _hasVideo = true;
+                            }
+                            
                             FileLogger.Log($"📁 File copied to permanent location: {permanentPath}");
                         }
                     }
@@ -298,6 +366,13 @@ namespace ScreenshotDrag.Windows
 
                 if (!string.IsNullOrEmpty(pathToRemove))
                 {
+                    // Check if removing a video file
+                    var ext = System.IO.Path.GetExtension(pathToRemove).ToLowerInvariant();
+                    if (ext == ".mp4" || ext == ".mov" || ext == ".webm")
+                    {
+                        _hasVideo = false; // Reset video flag
+                    }
+                    
                     _droppedImagePaths.Remove(pathToRemove);
                     RefreshThumbnails();
                 }
@@ -349,6 +424,59 @@ namespace ScreenshotDrag.Windows
                 this.Top += 40;
             }
             catch { }
+        }
+
+        /// <summary>
+        /// URL-safe 파일명을 생성합니다. 한글 및 특수문자를 제거합니다.
+        /// </summary>
+        private string CreateUrlSafeFileName(string originalFileName)
+        {
+            try
+            {
+                FileLogger.Log($"🔧 Creating safe filename from: {originalFileName}");
+                
+                // 파일 확장자 분리
+                string extension = Path.GetExtension(originalFileName);
+                string nameWithoutExtension = Path.GetFileNameWithoutExtension(originalFileName);
+                
+                FileLogger.Log($"🔧 Original name: '{nameWithoutExtension}', Extension: '{extension}'");
+                
+                // ASCII 문자만 유지 (영문, 숫자, 일부 특수문자)
+                var safeChars = nameWithoutExtension
+                    .Where(c => (c >= 32 && c <= 126)) // ASCII 범위만 허용
+                    .Where(c => char.IsLetterOrDigit(c) || c == '-' || c == '_' || c == '.')
+                    .ToArray();
+                
+                string safeName = new string(safeChars);
+                
+                FileLogger.Log($"🔧 Safe name after filtering: '{safeName}'");
+                
+                // 빈 문자열이면 기본 이름 사용
+                if (string.IsNullOrWhiteSpace(safeName))
+                {
+                    safeName = "file";
+                    FileLogger.Log($"🔧 Using default name: '{safeName}'");
+                }
+                
+                // 길이 제한 (Supabase Storage 제한 고려)
+                if (safeName.Length > 50)
+                {
+                    safeName = safeName.Substring(0, 50);
+                    FileLogger.Log($"🔧 Truncated to 50 chars: '{safeName}'");
+                }
+                
+                string finalName = safeName + extension;
+                FileLogger.Log($"🔧 Final safe filename: '{finalName}'");
+                
+                return finalName;
+            }
+            catch (Exception ex)
+            {
+                FileLogger.Log($"⚠ Error creating safe filename: {ex.Message}");
+                string fallbackName = $"file_{DateTime.Now:yyyyMMddHHmmss}{Path.GetExtension(originalFileName)}";
+                FileLogger.Log($"🔧 Using fallback name: '{fallbackName}'");
+                return fallbackName;
+            }
         }
         
         private void SaveFeedbackLocally(FeedbackData feedback)

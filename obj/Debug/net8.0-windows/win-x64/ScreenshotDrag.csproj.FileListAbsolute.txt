@@ -493,3 +493,5 @@ C:\Users\USER\Desktop\screenshotdrag\obj\Debug\net8.0-windows\win-x64\refint\Scr
 C:\Users\USER\Desktop\screenshotdrag\obj\Debug\net8.0-windows\win-x64\ScreenshotDrag.pdb
 C:\Users\USER\Desktop\screenshotdrag\obj\Debug\net8.0-windows\win-x64\ScreenshotDrag.genruntimeconfig.cache
 C:\Users\USER\Desktop\screenshotdrag\obj\Debug\net8.0-windows\win-x64\ref\ScreenshotDrag.dll
+C:\Users\USER\Desktop\screenshotdrag\bin\Debug\net8.0-windows\win-x64\System.Management.dll
+C:\Users\USER\Desktop\screenshotdrag\obj\Debug\net8.0-windows\win-x64\ScreenshotDrag.csproj.AssemblyReference.cache

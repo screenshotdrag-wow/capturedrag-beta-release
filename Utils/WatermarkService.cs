@@ -37,6 +37,9 @@ namespace ScreenshotDrag.Utils
                     
                     using (var font = new Font("Arial", fontSize, FontStyle.Bold))
                     using (var subFont = new Font("Arial", subFontSize, FontStyle.Regular))
+                    using (var backgroundBrush = new SolidBrush(Color.FromArgb(100, 0, 0, 0)))
+                    using (var textBrush = new SolidBrush(Color.FromArgb(150, 255, 255, 255)))
+                    using (var subTextBrush = new SolidBrush(Color.FromArgb(100, 255, 255, 255)))
                     {
                         var textSize = graphics.MeasureString(watermarkText, font);
                         var subTextSize = graphics.MeasureString(subText, subFont);
@@ -48,30 +51,14 @@ namespace ScreenshotDrag.Utils
                         float y = originalImage.Height - totalHeight - 10;
 
                         // Background for both texts
-                        using (var backgroundBrush = new SolidBrush(Color.FromArgb(100, 0, 0, 0)))
-                        {
-                            var backgroundRect = new RectangleF(
-                                x - 5,
-                                y - 2,
-                                maxWidth + 10,
-                                totalHeight + 4
-                            );
-                            graphics.FillRectangle(backgroundBrush, backgroundRect);
-                        }
+                        var backgroundRect = new RectangleF(x - 5, y - 2, maxWidth + 10, totalHeight + 4);
+                        graphics.FillRectangle(backgroundBrush, backgroundRect);
 
                         // Main watermark text
-                        using (var textBrush = new SolidBrush(Color.FromArgb(150, 255, 255, 255)))
-                        {
-                            graphics.DrawString(watermarkText, font, textBrush, x, y);
-                        }
+                        graphics.DrawString(watermarkText, font, textBrush, x, y);
 
                         // Sub text (smaller, more transparent)
-                        using (var subTextBrush = new SolidBrush(Color.FromArgb(100, 255, 255, 255)))
-                        {
-                            float subX = x;
-                            float subY = y + textSize.Height + 2;
-                            graphics.DrawString(subText, subFont, subTextBrush, subX, subY);
-                        }
+                        graphics.DrawString(subText, subFont, subTextBrush, x, y + textSize.Height + 2);
                     }
                 }
 

@@ -30,19 +30,19 @@ namespace ScreenshotDrag.Windows
         // Current active selection window
         private SelectionOverlayWindow? _currentSelectionWindow = null;
         
-        // Thumbnail selection
+        // Thumbnail selection (pre-allocate for 8 items to reduce reallocations)
         private int _selectedThumbnailIndex = -1;
-        private List<System.Windows.Controls.Border> _thumbnailBorders = new List<System.Windows.Controls.Border>();
-        private List<string> _thumbnailFilePaths = new List<string>();
-        private List<System.Drawing.Bitmap> _thumbnailBitmaps = new List<System.Drawing.Bitmap>();
-        private HashSet<int> _selectedThumbnailIndices = new HashSet<int>();
+        private readonly List<System.Windows.Controls.Border> _thumbnailBorders = new List<System.Windows.Controls.Border>(8);
+        private readonly List<string> _thumbnailFilePaths = new List<string>(8);
+        private readonly List<System.Drawing.Bitmap> _thumbnailBitmaps = new List<System.Drawing.Bitmap>(8);
+        private readonly HashSet<int> _selectedThumbnailIndices = new HashSet<int>();
         
         // Selection number display controls
-        private List<System.Windows.Controls.Border> _selectionNumberBackgrounds = new List<System.Windows.Controls.Border>();
-        private List<System.Windows.Controls.TextBlock> _selectionNumbers = new List<System.Windows.Controls.TextBlock>();
+        private readonly List<System.Windows.Controls.Border> _selectionNumberBackgrounds = new List<System.Windows.Controls.Border>(8);
+        private readonly List<System.Windows.Controls.TextBlock> _selectionNumbers = new List<System.Windows.Controls.TextBlock>(8);
         
         // Track selection order (click order)
-        private List<int> _selectionOrder = new List<int>();
+        private readonly List<int> _selectionOrder = new List<int>(8);
         
         // Range selection
         private bool _isRangeSelecting = false;
@@ -65,15 +65,17 @@ namespace ScreenshotDrag.Windows
         
 
 
-        // 디버그 로그 파일 경로
-        private string _debugLogPath = Path.Combine(
+        // 디버그 로그 파일 경로 (DEBUG 모드에서만 사용)
+#if DEBUG
+        private readonly string _debugLogPath = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.Desktop), 
             "screenshotdrag_detailed_debug.log"
         );
+#endif
         
         /// <summary>
         /// Writes a debug message to both console and log file.
-        /// Safely handles file I/O errors without affecting application flow.
+        /// File logging only occurs in DEBUG builds.
         /// </summary>
         /// <param name="message">The debug message to write</param>
         private void WriteDebugLog(string message)
@@ -82,7 +84,9 @@ namespace ScreenshotDrag.Windows
             {
                 string logMessage = $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss.fff}] {message}";
                 System.Diagnostics.Debug.WriteLine(logMessage);
+#if DEBUG
                 File.AppendAllText(_debugLogPath, logMessage + Environment.NewLine);
+#endif
             }
             catch (Exception ex)
             {
@@ -92,7 +96,7 @@ namespace ScreenshotDrag.Windows
         
         /// <summary>
         /// Logs current memory usage for debugging purposes.
-        /// Safely handles process access errors without affecting application flow.
+        /// File logging only occurs in DEBUG builds.
         /// </summary>
         /// <param name="context">Context description for the memory usage log</param>
         private void LogMemoryUsage(string context)
@@ -103,7 +107,9 @@ namespace ScreenshotDrag.Windows
                 var memoryMB = process.WorkingSet64 / 1024 / 1024;
                 var logMessage = $"🧠 Memory Usage [{context}]: {memoryMB} MB";
                 System.Diagnostics.Debug.WriteLine(logMessage);
+#if DEBUG
                 File.AppendAllText(_debugLogPath, logMessage + Environment.NewLine);
+#endif
             }
             catch (Exception ex)
             {
@@ -149,21 +155,6 @@ namespace ScreenshotDrag.Windows
             // Cache styles for performance
             _cachedThumbnailBorderStyle = (System.Windows.Style)this.FindResource("ThumbnailBorderStyle");
             _cachedSelectedThumbnailBorderStyle = (System.Windows.Style)this.FindResource("SelectedThumbnailBorderStyle");
-            
-            // Add horizontal scroll wheel support for captures panel
-            // CapturesScrollViewer.PreviewMouseWheel += CapturesScrollViewer_PreviewMouseWheel;
-            
-            // Improve scrollbar dragging behavior
-            // CapturesScrollViewer.CanContentScroll = false;
-            // CapturesScrollViewer.PanningMode = System.Windows.Controls.PanningMode.HorizontalOnly;
-            // CapturesScrollViewer.IsManipulationEnabled = true;
-            
-            // Add drag and drop support for the drag area
-            // CapturesScrollViewer.DragEnter += CapturesScrollViewer_DragEnter;
-            // CapturesScrollViewer.DragOver += CapturesScrollViewer_DragOver;
-            // CapturesScrollViewer.Drop += CapturesScrollViewer_Drop;
-            
-            // ScrollViewer 제거됨 - Border 직접 사용
             
             // Add keyboard event handlers for thumbnail navigation
             this.KeyDown += MainWindow_KeyDown;
@@ -274,36 +265,37 @@ namespace ScreenshotDrag.Windows
             var spacing = 8.0;
             var padding = 25.0;
             
-            // 창 크기에 따라 동적으로 열 수 결정
+            var currentWindowWidth = this.ActualWidth;
+            bool isMaximized = this.WindowState == System.Windows.WindowState.Maximized;
+            bool isLargeWindow = currentWindowWidth >= 1200;
+            
             double itemsPerRow;
             double thumbnailWidth;
             
-            // 현재 창의 실제 너비를 기준으로 계산
-            var currentWindowWidth = this.ActualWidth;
-            var margin = 40.0; // 좌우 마진 (20px * 2)
-            var availableWidth = currentWindowWidth - margin;
-            var availableWidthForThumbnails = availableWidth - padding;
-            
-            // 최소 썸네일 크기 (80px)를 기준으로 몇 열이 들어갈 수 있는지 계산
-            var minThumbnailWidth = 80.0;
-            var maxPossibleColumns = (int)Math.Floor((availableWidthForThumbnails + spacing) / (minThumbnailWidth + spacing));
-            
-            if (this.WindowState == System.Windows.WindowState.Maximized)
+            if (isMaximized && isLargeWindow)
             {
-                // 전체창: 최대 12열까지, 최소 6열
-                itemsPerRow = Math.Max(6, Math.Min(12, maxPossibleColumns));
+                // 전체창이면서 큰 창: 동적으로 10개 정도까지 확장
+                var availableWidth = currentWindowWidth - (padding * 2);
+                itemsPerRow = Math.Max(4, Math.Min(10, (int)((availableWidth + spacing) / (120 + spacing)))); // 120px 기준으로 계산
+                thumbnailWidth = 120; // 큰 창에서는 고정 크기
             }
             else
             {
-                // 기본창: 최대 6열까지, 최소 4열
-                itemsPerRow = Math.Max(4, Math.Min(6, maxPossibleColumns));
+            // 기본창: 4열 고정, 창 크기에 맞춰 썸네일 크기 조정
+            itemsPerRow = 4.0;
+            var availableWidth = currentWindowWidth - (padding * 2);
+            var requiredSpacing = (itemsPerRow - 1) * spacing;
+            thumbnailWidth = (availableWidth - requiredSpacing) / itemsPerRow;
+            
+            // 500px 창 기준으로 정확한 계산: (500 - 50 - 24) / 4 = 426 / 4 = 106.5px
+            // 안전하게 여유를 두고 100px로 고정
+            thumbnailWidth = 100;
             }
             
-            // 계산된 열 수에 맞춰 썸네일 크기 조정
-            thumbnailWidth = (availableWidthForThumbnails - (itemsPerRow - 1) * spacing) / itemsPerRow;
-            thumbnailWidth = Math.Max(60, thumbnailWidth); // 최소 60px 보장
-            
             var thumbnailHeight = thumbnailWidth * 0.75; // 4:3 비율 유지
+            
+            // 디버깅 로그
+            System.Diagnostics.Debug.WriteLine($"📐 Thumbnail Calc: Window={currentWindowWidth}, isMaximized={isMaximized}, itemsPerRow={itemsPerRow}, thumbnailWidth={thumbnailWidth}");
             
             return new ThumbnailSizeInfo
             {
@@ -328,12 +320,15 @@ namespace ScreenshotDrag.Windows
                     grid.Width = sizeInfo.ThumbnailWidth;
                     grid.Height = sizeInfo.ThumbnailHeight;
                     
-                    // Update image size within grid
-                    var image = grid.Children.OfType<System.Windows.Controls.Image>().FirstOrDefault();
-                    if (image != null)
+                    // Optimized image search - avoid LINQ overhead
+                    foreach (var gridChild in grid.Children)
                     {
-                        image.Width = sizeInfo.ThumbnailWidth - 10;  // 버튼을 위한 공간 확보
-                        image.Height = sizeInfo.ThumbnailHeight - 10;
+                        if (gridChild is System.Windows.Controls.Image image)
+                        {
+                            image.Width = sizeInfo.ThumbnailWidth - 10;  // 버튼을 위한 공간 확보
+                            image.Height = sizeInfo.ThumbnailHeight - 10;
+                            break; // Only one image per grid
+                        }
                     }
                 }
             }
@@ -1399,8 +1394,8 @@ namespace ScreenshotDrag.Windows
                 int currentCount = CapturedImagesPanel.Children.Count;
                 int maxCaptures = LicenseManager.GetMaxThumbnails(); // 8
                 
-                // Show popup when trying to capture the 9th image (currentCount == 8)
-                if (currentCount >= maxCaptures)
+                // Show popup when trying to capture the 9th image (currentCount > 8)
+                if (currentCount > maxCaptures - 1) // Allow exactly 8 captures (0-7 index = 8 items)
                 {
                     System.Diagnostics.Debug.WriteLine($"🚫 Free version limit reached: {currentCount}/{maxCaptures} captures");
                     ShowUpgradePopup();
@@ -1598,7 +1593,7 @@ namespace ScreenshotDrag.Windows
                     renameBtn.Background = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromArgb(240, 59, 130, 246)); // Original blue
                 };
 
-                // Add borderContainer to the list for selection management
+                // Add borderContainer to the list for selection management (최신 것이 맨 앞에)
                 _thumbnailBorders.Insert(0, borderContainer);
                 _thumbnailFilePaths.Insert(0, filePath ?? "");
                 _thumbnailBitmaps.Insert(0, bitmap);
@@ -1606,7 +1601,7 @@ namespace ScreenshotDrag.Windows
                 // Log memory usage after adding new bitmap
                 LogMemoryUsage($"After Adding Bitmap #{_thumbnailBitmaps.Count}");
                 
-                // Add selection number controls to the lists
+                // Add selection number controls to the lists (최신 것이 맨 앞에)
                 _selectionNumberBackgrounds.Insert(0, numberBackground);
                 _selectionNumbers.Insert(0, selectionNumber);
                 
@@ -1919,7 +1914,7 @@ namespace ScreenshotDrag.Windows
                 
                 borderContainer.ContextMenu = contextMenu;
 
-                // Add to the canvas with proper positioning
+                // Add to the canvas with proper positioning (최신 캡처가 왼쪽 상단에 오도록 맨 앞에 추가)
                 CapturedImagesPanel.Children.Insert(0, borderContainer);
                 
                 // Position the thumbnail after loaded
@@ -1929,7 +1924,7 @@ namespace ScreenshotDrag.Windows
 
                 // Limit the number of displayed captures based on license
                 var licenseType = LicenseManager.GetLicenseType();
-                int MAX_CAPTURES = LicenseManager.GetMaxThumbnails(); // Free: 8, Pro: 1000
+                int MAX_CAPTURES = LicenseManager.GetMaxThumbnails(); // Free: 8, Pro: 10~150 (default: 30)
                 
                 if (CapturedImagesPanel.Children.Count > MAX_CAPTURES)
                 {
@@ -2500,20 +2495,7 @@ namespace ScreenshotDrag.Windows
             }
             
             // Adjust CapturesGroupBox based on window state
-            if (this.WindowState == System.Windows.WindowState.Maximized)
-            {
-                // When maximized, remove MinHeight to allow it to expand
-                CapturesGroupBox.MinHeight = 0;
-                CapturesGroupBox.Height = double.NaN; // Auto height
-                System.Diagnostics.Debug.WriteLine("📐 Maximized - CapturesGroupBox expanded");
-            }
-            else
-            {
-                // When normal, set MinHeight for consistent layout
-                CapturesGroupBox.MinHeight = 260;
-                CapturesGroupBox.Height = double.NaN; // Auto height
-                System.Diagnostics.Debug.WriteLine("📐 Normal - CapturesGroupBox min height set");
-            }
+            // CapturesContainer 제거됨 - ScrollViewer만 사용
             
             // Update Canvas size after state change
             this.Dispatcher.BeginInvoke(new Action(() => {
@@ -3080,7 +3062,7 @@ namespace ScreenshotDrag.Windows
         {
             // 공통 함수를 사용하여 썸네일 크기 계산
             var sizeInfo = CalculateThumbnailSize();
-            var itemsPerRow = sizeInfo.ItemsPerRow;
+            var itemsPerRow = (int)sizeInfo.ItemsPerRow; // double을 int로 명시적 변환
             var THUMBNAIL_WIDTH = sizeInfo.ThumbnailWidth;
             var THUMBNAIL_HEIGHT = sizeInfo.ThumbnailHeight;
             var SPACING = sizeInfo.Spacing;
@@ -3088,9 +3070,7 @@ namespace ScreenshotDrag.Windows
             
             // Calculate available canvas dimensions based on actual window size
             var currentWindowWidth = this.ActualWidth;
-            var margin = 40.0; // 좌우 마진 (20px * 2)
-            var borderPadding = 20.0; // Border 패딩 (10px * 2)
-            var availableWidth = currentWindowWidth - margin - borderPadding;
+            var availableWidth = currentWindowWidth - (padding * 2); // padding 값과 일치
             var availableHeight = Math.Max(CapturedImagesPanel.ActualHeight - 50, 400);
             
             // Count thumbnails for grid calculation
@@ -3103,28 +3083,25 @@ namespace ScreenshotDrag.Windows
                 }
             }
             
-            // Calculate grid layout - 정확히 4열로 제한
+            var startY = 25.0; // 위쪽 여백
+            var startX = 25; // 왼쪽 여백
+            
+            // CalculateThumbnailSize에서 이미 itemsPerRow가 계산되었으므로 그대로 사용
+            // 중앙 정렬은 큰 창에서만 적용
+            bool isMaximized = this.WindowState == System.Windows.WindowState.Maximized;
+            if (isMaximized && currentWindowWidth >= 1200)
+            {
+                startX = (int)((availableWidth - (itemsPerRow * THUMBNAIL_WIDTH + (itemsPerRow - 1) * SPACING)) / 2);
+            }
+            
+            // Calculate grid layout
             var rows = (int)Math.Ceiling((double)thumbnailCount / itemsPerRow);
-            var startX = padding / 2; // 왼쪽 여백
-            var startY = 25.0; // 위쪽 여백 (XAML 패딩과 일치)
             
-            // 기본 창에서 4열 정렬을 위한 정확한 계산
-            if (this.WindowState != System.Windows.WindowState.Maximized)
-            {
-                // 기본 창: 4열로 정확히 정렬하여 캔버스 너비를 최대한 활용
-                var totalThumbnailWidth = 4 * THUMBNAIL_WIDTH + 3 * SPACING; // 4개 썸네일 + 3개 간격
-                startX = (availableWidth - totalThumbnailWidth) / 2;
-                startX = Math.Max(0, startX); // 음수 방지
-            }
-            else
-            {
-                // 전체 창: 동적 열 수에 맞춰 중앙 정렬
-                var totalThumbnailWidth = itemsPerRow * THUMBNAIL_WIDTH + (itemsPerRow - 1) * SPACING;
-                startX = (availableWidth - totalThumbnailWidth) / 2;
-                startX = Math.Max(padding / 2, startX); // 최소 여백 보장
-            }
+            // 디버깅 로그 추가
+            System.Diagnostics.Debug.WriteLine($"🔧 Layout Debug: thumbnailCount={thumbnailCount}, itemsPerRow={itemsPerRow}, rows={rows}");
+            System.Diagnostics.Debug.WriteLine($"🔧 Size Debug: THUMBNAIL_WIDTH={THUMBNAIL_WIDTH}, SPACING={SPACING}, startX={startX}, startY={startY}");
             
-            // Process thumbnails in grid layout (newest first - index 0 is newest)
+            // Process thumbnails in 4-column grid layout (Canvas-based)
             int currentIndex = 0;
             for (int i = 0; i < CapturedImagesPanel.Children.Count; i++)
             {
@@ -3135,41 +3112,50 @@ namespace ScreenshotDrag.Windows
                 var child = CapturedImagesPanel.Children[i] as System.Windows.Controls.Border;
                 if (child != null)
                 {
-                    // Calculate grid position
-                    var row = currentIndex / (int)itemsPerRow;
-                    var col = currentIndex % (int)itemsPerRow;
+                    // 동적 그리드 계산
+                    var row = currentIndex / itemsPerRow;
+                    var col = currentIndex % itemsPerRow;
                     
-                    // 기본 창에서는 4열로 강제 제한
-                    if (this.WindowState != System.Windows.WindowState.Maximized)
-                    {
-                        col = currentIndex % 4; // 강제로 4열
-                        row = currentIndex / 4;
-                    }
-                    else
-                    {
-                        // 전체 창에서는 동적 열 수 사용
-                        if (col >= itemsPerRow)
-                        {
-                            col = 0;
-                            row++;
-                        }
-                    }
-                    
+                    // 정확한 픽셀 위치 계산
                     var x = startX + col * (THUMBNAIL_WIDTH + SPACING);
                     var y = startY + row * (THUMBNAIL_HEIGHT + SPACING);
                     
+                    // Canvas에 정확한 위치 설정
                     System.Windows.Controls.Canvas.SetLeft(child, x);
                     System.Windows.Controls.Canvas.SetTop(child, y);
+                    
+                    System.Diagnostics.Debug.WriteLine($"📍 Canvas Thumbnail {currentIndex}: row={row}, col={col}, x={x}, y={y}");
+                    
+                    // 첫 번째와 마지막 썸네일의 간격 확인
+                    if (currentIndex == 0)
+                    {
+                        System.Diagnostics.Debug.WriteLine($"🔍 1st Thumbnail: x={x} (왼쪽 마진: {x}px)");
+                    }
+                    if (currentIndex == 3) // 4번째 썸네일 (0-based index)
+                    {
+                        var rightEdge = x + THUMBNAIL_WIDTH;
+                        System.Diagnostics.Debug.WriteLine($"🔍 4th Thumbnail: x={x}, rightEdge={rightEdge}, CanvasWidth={CapturedImagesPanel.Width}");
+                        System.Diagnostics.Debug.WriteLine($"🔍 오른쪽 마진: {CapturedImagesPanel.Width - rightEdge}px");
+                    }
                     
                     currentIndex++;
                 }
             }
             
             // Calculate required canvas dimensions based on content
-            var requiredHeight = startY + rows * (THUMBNAIL_HEIGHT + SPACING) + 80; // 하단 여백 증가
+            var requiredHeight = startY + rows * (THUMBNAIL_HEIGHT + SPACING) + startY; // 하단 여백을 위쪽 여백과 동일하게
             
-            // 기본 창에서는 4열 너비에 맞춰 캔버스 크기 설정
-            var requiredWidth = availableWidth; // 사용 가능한 전체 너비 사용
+            // 캔버스 너비 설정 - 오른쪽 잘림 방지 (왼쪽 마진과 동일한 오른쪽 마진 보장)
+            var leftMargin = startX; // 왼쪽 마진
+            var rightMargin = leftMargin; // 오른쪽 마진을 왼쪽 마진과 정확히 동일하게
+            var contentWidth = leftMargin + itemsPerRow * THUMBNAIL_WIDTH + (itemsPerRow - 1) * SPACING + rightMargin; // 좌우 여백 포함
+            var requiredWidth = Math.Max(contentWidth, availableWidth); // 내용이 창보다 크면 내용 크기, 아니면 창 크기
+            
+            // 디버깅 로그 추가
+            System.Diagnostics.Debug.WriteLine($"🔧 Margin Debug: leftMargin={leftMargin}, rightMargin={rightMargin}, contentWidth={contentWidth}, requiredWidth={requiredWidth}");
+            
+            // 최소 너비 보장
+            requiredWidth = Math.Max(requiredWidth, 580);
             
             // Set canvas size to fit content (allow scrolling when content exceeds viewport)
             CapturedImagesPanel.Width = requiredWidth;
@@ -3178,24 +3164,23 @@ namespace ScreenshotDrag.Windows
             // Update ScrollViewer to show scrollbars when needed
             if (CapturesScrollViewer != null)
             {
-                // Enable scrolling when content is larger than viewport
-                var viewportHeight = CapturesScrollViewer.ActualHeight;
-                var viewportWidth = CapturesScrollViewer.ActualWidth;
+                // 스크롤바 설정 - 세로 스크롤은 Auto, 가로 스크롤은 필요시에만
+                CapturesScrollViewer.HorizontalScrollBarVisibility = System.Windows.Controls.ScrollBarVisibility.Disabled; // 가로 스크롤 비활성화
+                CapturesScrollViewer.VerticalScrollBarVisibility = System.Windows.Controls.ScrollBarVisibility.Auto; // 세로 스크롤 활성화
                 
-                if (requiredHeight > viewportHeight || requiredWidth > viewportWidth)
-                {
-                    CapturesScrollViewer.HorizontalScrollBarVisibility = System.Windows.Controls.ScrollBarVisibility.Auto;
-                    CapturesScrollViewer.VerticalScrollBarVisibility = System.Windows.Controls.ScrollBarVisibility.Auto;
-                }
-                else
-                {
-                    CapturesScrollViewer.HorizontalScrollBarVisibility = System.Windows.Controls.ScrollBarVisibility.Disabled;
-                    CapturesScrollViewer.VerticalScrollBarVisibility = System.Windows.Controls.ScrollBarVisibility.Disabled;
-                }
+                // 스크롤 설정
+                CapturesScrollViewer.CanContentScroll = false;
+                CapturesScrollViewer.PanningMode = System.Windows.Controls.PanningMode.VerticalOnly; // 세로 팬만 허용
+                
+                // ScrollViewer가 창 크기에 맞춰 확장되도록 MinWidth만 설정
+                CapturesScrollViewer.MinWidth = Math.Max(requiredWidth, 500);
             }
+            
+            // Border 컨테이너 제거됨 - ScrollViewer만 사용
             
             System.Diagnostics.Debug.WriteLine($"📐 Canvas size: {requiredWidth}x{requiredHeight}, Rows: {rows}, Thumbnails: {thumbnailCount}");
             System.Diagnostics.Debug.WriteLine($"📏 Layout: Window={this.ActualWidth}x{this.ActualHeight}, Available={availableWidth}, StartX={startX}, ItemsPerRow={itemsPerRow}");
+            System.Diagnostics.Debug.WriteLine($"🔍 ScrollViewer: Viewport={CapturesScrollViewer.ActualWidth}x{CapturesScrollViewer.ActualHeight}, Extent={CapturesScrollViewer.ExtentWidth}x{CapturesScrollViewer.ExtentHeight}");
         }
 
         private void CapturedImagesPanel_MouseLeftButtonDown(object sender, System.Windows.Input.MouseButtonEventArgs e)
@@ -3445,7 +3430,11 @@ namespace ScreenshotDrag.Windows
                 }
                 
                 // Update the selection set
-                _selectedThumbnailIndices = newSelections;
+                _selectedThumbnailIndices.Clear();
+                foreach (var idx in newSelections)
+                {
+                    _selectedThumbnailIndices.Add(idx);
+                }
                 
                 // Only update numbers if needed
                 if (needsSelectionUpdate)
@@ -4018,36 +4007,44 @@ namespace ScreenshotDrag.Windows
                     return;
                 }
                 
-                // Grid에서 Image 찾기
-                var imageControl = grid.Children.OfType<System.Windows.Controls.Image>().FirstOrDefault();
+                // Optimized: Find Image without LINQ
+                System.Windows.Controls.Image? imageControl = null;
+                foreach (var child in grid.Children)
+                {
+                    if (child is System.Windows.Controls.Image img)
+                    {
+                        imageControl = img;
+                        break;
+                    }
+                }
+                
                 if (imageControl == null)
                 {
                     System.Diagnostics.Debug.WriteLine($"❌ Image control not found for index {index}");
                     return;
                 }
                 
-                // 비트맵을 BitmapImage로 변환 (MemoryStream을 유지해야 함)
+                // 비트맵을 BitmapImage로 변환
                 var bitmap = _thumbnailBitmaps[index];
-                var memory = new MemoryStream();
-                bitmap.Save(memory, ImageFormat.Png);
-                memory.Position = 0;
-                
-                var bitmapImage = new BitmapImage();
-                bitmapImage.BeginInit();
-                bitmapImage.StreamSource = memory;
-                bitmapImage.CacheOption = BitmapCacheOption.OnLoad;
-                bitmapImage.EndInit();
-                bitmapImage.Freeze();
-                
-                // 스트림 닫기 (OnLoad로 캐싱했으므로 안전)
-                memory.Dispose();
-                
-                // UI 스레드에서 이미지 업데이트
-                Dispatcher.Invoke(() =>
+                using (var memory = new MemoryStream())
                 {
-                    imageControl.Source = bitmapImage;
-                    System.Diagnostics.Debug.WriteLine($"✅ Thumbnail {index} image updated successfully");
-                });
+                    bitmap.Save(memory, ImageFormat.Png);
+                    memory.Position = 0;
+                    
+                    var bitmapImage = new BitmapImage();
+                    bitmapImage.BeginInit();
+                    bitmapImage.StreamSource = memory;
+                    bitmapImage.CacheOption = BitmapCacheOption.OnLoad;
+                    bitmapImage.EndInit();
+                    bitmapImage.Freeze();
+                    
+                    // UI 스레드에서 이미지 업데이트
+                    Dispatcher.Invoke(() =>
+                    {
+                        imageControl.Source = bitmapImage;
+                        System.Diagnostics.Debug.WriteLine($"✅ Thumbnail {index} image updated successfully");
+                    });
+                }
             }
             catch (Exception ex)
             {
@@ -4119,11 +4116,21 @@ namespace ScreenshotDrag.Windows
         private void SettingsButton_Click(object sender, RoutedEventArgs e)
         {
             // Open settings window
-            var settingsWindow = new SettingsWindow
+            try
             {
-                Owner = this
-            };
-            settingsWindow.Show();
+                var settingsWindow = new SettingsWindow
+                {
+                    Owner = this
+                };
+                settingsWindow.Show();
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"❌ Error opening settings window: {ex.Message}");
+                System.Diagnostics.Debug.WriteLine($"❌ Stack trace: {ex.StackTrace}");
+                MessageBox.Show($"Failed to open settings window:\n{ex.Message}\n\nStack trace:\n{ex.StackTrace}", 
+                    "Error", MessageBoxButton.OK, MessageBoxImage.Error);
+            }
         }
 
 
@@ -4304,8 +4311,9 @@ namespace ScreenshotDrag.Windows
                         if (window != null)
                         {
                             window.Show();
-                            window.Activate();
-                            System.Diagnostics.Debug.WriteLine($"👀 Restored window: {window.GetType().Name}");
+                            // 창을 백그라운드로 보내기 (활성화하지 않음)
+                            SendWindowToBackground(window);
+                            System.Diagnostics.Debug.WriteLine($"👀 Restored window to background: {window.GetType().Name}");
                         }
                     }
                     catch (Exception ex)
@@ -4331,6 +4339,27 @@ namespace ScreenshotDrag.Windows
             catch (Exception ex)
             {
                 System.Diagnostics.Debug.WriteLine($"⚠️ Error showing windows: {ex.Message}");
+            }
+        }
+
+        // Constants for sending window to background
+        static readonly IntPtr HWND_BOTTOM = new IntPtr(1);
+
+        private void SendWindowToBackground(Window window)
+        {
+            try
+            {
+                var hwnd = new System.Windows.Interop.WindowInteropHelper(window).Handle;
+                if (hwnd != IntPtr.Zero)
+                {
+                    SetWindowPos(hwnd, HWND_BOTTOM, 0, 0, 0, 0, 
+                        SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW);
+                    System.Diagnostics.Debug.WriteLine($"🔙 Window sent to background: {window.GetType().Name}");
+                }
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"⚠️ Error sending window to background: {ex.Message}");
             }
         }
 
@@ -4633,7 +4662,7 @@ namespace ScreenshotDrag.Windows
 
         /// <summary>
         /// Updates the capture count display in the UI
-        /// Shows current count / max limit (e.g., "3/8" for Free, "5/∞" for Pro)
+        /// Shows current count / max limit (e.g., "3/8" for Free, "5/30" for Pro)
         /// </summary>
         private void UpdateCaptureCountDisplay()
         {
@@ -4645,8 +4674,8 @@ namespace ScreenshotDrag.Windows
 
                 if (licenseType == LicenseType.Pro)
                 {
-                    // Pro version: Show unlimited
-                    CaptureCountText.Text = $"({currentCount}/∞)";
+                    // Pro version: Show actual limit from settings (10-150)
+                    CaptureCountText.Text = $"({currentCount}/{maxCaptures})";
                     CaptureCountText.Foreground = new System.Windows.Media.SolidColorBrush(
                         (System.Windows.Media.Color)System.Windows.Media.ColorConverter.ConvertFromString("#10B981")); // Green for Pro
                 }

@@ -1,7 +1,9 @@
 ﻿using System;
 using System.IO;
 using System.Runtime.InteropServices;
+using System.Threading.Tasks;
 using System.Windows;
+using System.Windows.Media;
 using Microsoft.Win32;
 using ScreenshotDrag.Utils;
 
@@ -42,6 +44,12 @@ namespace ScreenshotDrag.Windows
                     BannerUpgradeButton.Visibility = Visibility.Collapsed;
             }
             catch { }
+
+            // Initialize navigation - show General section by default
+            ShowSection("General");
+
+            // Load system stability analysis asynchronously to avoid blocking UI
+            _ = LoadSystemStabilityAnalysisAsync();
         }
 
         private void SetWindowPosition()
@@ -185,6 +193,74 @@ namespace ScreenshotDrag.Windows
             {
                 ResolutionComboBox.SelectedIndex = 1; // Default to 1920x1080
             }
+
+            // Pro 버전인 경우 캡처 한도 조절 패널 표시
+            if (LicenseManager.GetLicenseType() == LicenseType.Pro)
+            {
+                ProCaptureLimitPanel.Visibility = Visibility.Visible;
+                LoadProCaptureLimit();
+            }
+            else
+            {
+                ProCaptureLimitPanel.Visibility = Visibility.Collapsed;
+            }
+
+            // 시스템 안정성 분석은 비동기로 로드 (생성자에서 호출)
+        }
+
+        private void LoadProCaptureLimit()
+        {
+            var maxCaptures = LicenseManager.GetProMaxThumbnails();
+            MaxCapturesSlider.Value = maxCaptures;
+            MaxCapturesValue.Text = maxCaptures.ToString();
+            UpdateLoadInfo(maxCaptures);
+            UpdateCaptureWarning(maxCaptures);
+        }
+
+        private void MaxCapturesSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+        {
+            // UI가 완전히 초기화되지 않았으면 무시
+            if (MaxCapturesValue == null || MemoryUsageText == null || PerformanceText == null || RecommendationText == null) 
+                return;
+
+            var newValue = (int)e.NewValue;
+            MaxCapturesValue.Text = newValue.ToString();
+            
+            // 레지스트리에 저장
+            LicenseManager.SetProMaxThumbnails(newValue);
+            
+            // 부하 정보 업데이트
+            UpdateLoadInfo(newValue);
+            
+            // 경고 표시 업데이트 (보수적 기준)
+            UpdateCaptureWarning(newValue);
+        }
+
+        private void UpdateLoadInfo(int captureCount)
+        {
+            // UI가 완전히 초기화되지 않았으면 무시
+            if (MemoryUsageText == null || StorageUsageText == null || CpuUsageText == null || GpuUsageText == null || PerformanceText == null || RecommendationText == null)
+                return;
+
+            var (memoryUsage, storageUsage, cpuUsage, gpuUsage, performance, recommendation) = LicenseManager.GetLoadInfo(captureCount);
+            
+            MemoryUsageText.Text = memoryUsage;
+            StorageUsageText.Text = storageUsage;
+            CpuUsageText.Text = cpuUsage;
+            GpuUsageText.Text = gpuUsage;
+            PerformanceText.Text = performance;
+            RecommendationText.Text = recommendation;
+            
+            // 성능에 따른 색상 변경
+            PerformanceText.Foreground = performance switch
+            {
+                "낮음" => new SolidColorBrush(Color.FromRgb(34, 197, 94)),    // Green
+                "보통" => new SolidColorBrush(Color.FromRgb(59, 130, 246)),   // Blue
+                "높음" => new SolidColorBrush(Color.FromRgb(245, 158, 11)),   // Orange
+                "매우 높음" => new SolidColorBrush(Color.FromRgb(239, 68, 68)),  // Red
+                "극한" => new SolidColorBrush(Color.FromRgb(220, 38, 38)),     // Dark Red
+                _ => new SolidColorBrush(Color.FromRgb(107, 114, 128))        // Gray
+            };
         }
 
         private void SetupEventHandlers()
@@ -617,6 +693,273 @@ namespace ScreenshotDrag.Windows
                 CurrentMonitorText.Text = "Unable to detect";
                 
                 System.Diagnostics.Debug.WriteLine($"⚠️ Failed to update capture information: {ex.Message}");
+            }
+        }
+
+        /// <summary>
+        /// 시스템 안정성 분석을 비동기로 로드합니다 (UI 블로킹 방지)
+        /// </summary>
+        private async Task LoadSystemStabilityAnalysisAsync()
+        {
+            try
+            {
+                // 시스템 정보 수집을 백그라운드 스레드에서 실행
+                var systemInfo = await Task.Run(() => SystemInfoCollector.CollectSystemInfo());
+                
+                // UI 업데이트는 메인 스레드에서
+                await Dispatcher.InvokeAsync(() =>
+                {
+                    UpdateSystemInfo(systemInfo);
+                    
+                    int currentCaptureLimit = LicenseManager.GetMaxThumbnails();
+                    UpdateRiskAnalysis(systemInfo, currentCaptureLimit);
+                });
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"⚠️ Failed to load system stability analysis: {ex.Message}");
+            }
+        }
+
+        /// <summary>
+        /// 시스템 안정성 분석을 로드합니다 (동기 버전 - Refresh 버튼용)
+        /// </summary>
+        private void LoadSystemStabilityAnalysis()
+        {
+            try
+            {
+                // 1. 시스템 정보 수집
+                var systemInfo = SystemInfoCollector.CollectSystemInfo();
+                
+                // 2. 시스템 정보 표시
+                UpdateSystemInfo(systemInfo);
+                
+                // 3. 현재 캡처 수 기준으로 위험도 분석 (기본값: 100)
+                int currentCaptureLimit = LicenseManager.GetMaxThumbnails();
+                UpdateRiskAnalysis(systemInfo, currentCaptureLimit);
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"⚠️ Failed to load system stability analysis: {ex.Message}");
+            }
+        }
+
+        /// <summary>
+        /// 시스템 정보를 UI에 표시합니다
+        /// </summary>
+        private void UpdateSystemInfo(SystemInfoCollector.SystemInfo systemInfo)
+        {
+            try
+            {
+                // RAM
+                SystemRAMText.Text = $"{systemInfo.TotalRAM / 1024}GB ({systemInfo.AvailableRAM / 1024}GB available)";
+                
+                // CPU
+                var cpuName = systemInfo.CPUName;
+                if (cpuName.Length > 50) cpuName = cpuName.Substring(0, 47) + "...";
+                SystemCPUText.Text = $"{cpuName} ({systemInfo.CPUCores} cores)";
+                
+                // Storage
+                SystemStorageText.Text = $"{systemInfo.TotalDiskSpace}GB ({systemInfo.FreeDiskSpace}GB free)";
+                
+                // Type
+                SystemTypeText.Text = systemInfo.IsLaptop ? "Laptop" : "Desktop";
+                
+                // Processes
+                SystemProcessesText.Text = $"{systemInfo.RunningProcesses} running";
+                
+                // Resolution
+                var screenWidth = (int)System.Windows.SystemParameters.VirtualScreenWidth;
+                var screenHeight = (int)System.Windows.SystemParameters.VirtualScreenHeight;
+                SystemResolutionText.Text = $"{screenWidth}x{screenHeight}";
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"⚠️ Failed to update system info: {ex.Message}");
+            }
+        }
+
+        /// <summary>
+        /// 위험도 분석을 업데이트합니다
+        /// </summary>
+        private void UpdateRiskAnalysis(SystemInfoCollector.SystemInfo systemInfo, int captureCount)
+        {
+            try
+            {
+                // 위험도 분석 실행
+                var analysis = CrashRiskCalculator.AnalyzeCrashRisk(systemInfo, captureCount);
+                
+                // 안전 한도만 업데이트 (Crash Risk Analysis UI는 제거됨)
+                SafeLimitText.Text = $"{analysis.RecommendedMaxCaptures} captures";
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"⚠️ Failed to update risk analysis: {ex.Message}");
+            }
+        }
+
+        /// <summary>
+        /// "Refresh Analysis" 버튼 클릭 이벤트
+        /// </summary>
+        private void RefreshRiskAnalysisButton_Click(object sender, RoutedEventArgs e)
+        {
+            LoadSystemStabilityAnalysis();
+            MessageBox.Show(
+                "System stability analysis has been refreshed.",
+                "Analysis Updated",
+                MessageBoxButton.OK,
+                MessageBoxImage.Information);
+        }
+
+        /// <summary>
+        /// 캡처 수에 따른 경고 메시지를 업데이트합니다 (보수적 기준)
+        /// </summary>
+        private void UpdateCaptureWarning(int captureCount)
+        {
+            try
+            {
+                // UI가 완전히 초기화되지 않았으면 무시
+                if (CaptureWarningText == null)
+                    return;
+
+                if (captureCount >= 120)
+                {
+                    // 🚨 위험 (빨간색) - 120장 이상
+                    CaptureWarningText.Text = "🚨 High Load! May cause crashes.";
+                    CaptureWarningText.Foreground = new SolidColorBrush(Color.FromRgb(220, 38, 38)); // #DC2626 (빨간색)
+                    CaptureWarningText.Visibility = Visibility.Visible;
+                }
+                else if (captureCount >= 80)
+                {
+                    // ⚠️ 경고 (주황색) - 80장 이상
+                    CaptureWarningText.Text = "⚠️ Warning: High capture count";
+                    CaptureWarningText.Foreground = new SolidColorBrush(Color.FromRgb(234, 88, 12)); // #EA580C (주황색)
+                    CaptureWarningText.Visibility = Visibility.Visible;
+                }
+                else if (captureCount >= 50)
+                {
+                    // ℹ️ 정보 (회색) - 50장 이상
+                    CaptureWarningText.Text = "ℹ️ Moderate load";
+                    CaptureWarningText.Foreground = new SolidColorBrush(Color.FromRgb(107, 114, 128)); // #6B7280 (회색)
+                    CaptureWarningText.Visibility = Visibility.Visible;
+                }
+                else
+                {
+                    // 50장 미만: 경고 없음
+                    CaptureWarningText.Visibility = Visibility.Collapsed;
+                }
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"⚠️ Failed to update capture warning: {ex.Message}");
+            }
+        }
+
+        // ==================== NAVIGATION METHODS ====================
+
+        /// <summary>
+        /// General 섹션 버튼 클릭
+        /// </summary>
+        private void NavGeneralButton_Click(object sender, RoutedEventArgs e)
+        {
+            ShowSection("General");
+        }
+
+        /// <summary>
+        /// Capture 섹션 버튼 클릭
+        /// </summary>
+        private void NavCaptureButton_Click(object sender, RoutedEventArgs e)
+        {
+            ShowSection("Capture");
+        }
+
+        /// <summary>
+        /// License 섹션 버튼 클릭
+        /// </summary>
+        private void NavLicenseButton_Click(object sender, RoutedEventArgs e)
+        {
+            ShowSection("License");
+        }
+
+        /// <summary>
+        /// System 섹션 버튼 클릭
+        /// </summary>
+        private void NavSystemButton_Click(object sender, RoutedEventArgs e)
+        {
+            ShowSection("System");
+        }
+
+        /// <summary>
+        /// 선택된 섹션을 표시하고 나머지는 숨깁니다
+        /// </summary>
+        private void ShowSection(string sectionName)
+        {
+            try
+            {
+                // Reset all navigation button styles
+                ResetNavigationButtons();
+
+                // Hide all sections first
+                if (GeneralSection != null) GeneralSection.Visibility = Visibility.Collapsed;
+                if (CaptureSection != null) CaptureSection.Visibility = Visibility.Collapsed;
+                if (LicenseSection != null) LicenseSection.Visibility = Visibility.Collapsed;
+                if (SystemSection != null) SystemSection.Visibility = Visibility.Collapsed;
+
+                // Show selected section and highlight button
+                switch (sectionName)
+                {
+                    case "General":
+                        NavGeneralButton.BorderBrush = new SolidColorBrush(Color.FromRgb(59, 130, 246)); // #3B82F6
+                        NavGeneralButton.Background = new SolidColorBrush(Color.FromRgb(239, 246, 255)); // #EFF6FF
+                        if (GeneralSection != null) GeneralSection.Visibility = Visibility.Visible;
+                        break;
+                    case "Capture":
+                        NavCaptureButton.BorderBrush = new SolidColorBrush(Color.FromRgb(59, 130, 246));
+                        NavCaptureButton.Background = new SolidColorBrush(Color.FromRgb(239, 246, 255));
+                        if (CaptureSection != null) CaptureSection.Visibility = Visibility.Visible;
+                        break;
+                    case "License":
+                        NavLicenseButton.BorderBrush = new SolidColorBrush(Color.FromRgb(59, 130, 246));
+                        NavLicenseButton.Background = new SolidColorBrush(Color.FromRgb(239, 246, 255));
+                        if (LicenseSection != null) LicenseSection.Visibility = Visibility.Visible;
+                        break;
+                    case "System":
+                        NavSystemButton.BorderBrush = new SolidColorBrush(Color.FromRgb(59, 130, 246));
+                        NavSystemButton.Background = new SolidColorBrush(Color.FromRgb(239, 246, 255));
+                        if (SystemSection != null) SystemSection.Visibility = Visibility.Visible;
+                        break;
+                }
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"⚠️ Failed to show section: {ex.Message}");
+            }
+        }
+
+        /// <summary>
+        /// 모든 네비게이션 버튼 스타일을 리셋합니다
+        /// </summary>
+        private void ResetNavigationButtons()
+        {
+            try
+            {
+                var transparentBrush = new SolidColorBrush(Colors.Transparent);
+                
+                NavGeneralButton.BorderBrush = transparentBrush;
+                NavGeneralButton.Background = transparentBrush;
+                
+                NavCaptureButton.BorderBrush = transparentBrush;
+                NavCaptureButton.Background = transparentBrush;
+                
+                NavLicenseButton.BorderBrush = transparentBrush;
+                NavLicenseButton.Background = transparentBrush;
+                
+                NavSystemButton.BorderBrush = transparentBrush;
+                NavSystemButton.Background = transparentBrush;
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"⚠️ Failed to reset navigation buttons: {ex.Message}");
             }
         }
     }

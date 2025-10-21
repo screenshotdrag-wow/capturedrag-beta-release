@@ -20,9 +20,10 @@
                 CornerRadius="35" 
                 Padding="16,10"
                 Margin="8"
-                Cursor="Arrow"
+                Cursor="Hand"
                 MouseEnter="Toolbar_MouseEnter"
-                MouseLeave="Toolbar_MouseLeave">
+                MouseLeave="Toolbar_MouseLeave"
+                MouseLeftButtonDown="Toolbar_MouseLeftButtonDown">
             <Border.Effect>
                 <DropShadowEffect Color="#000000" Opacity="0.15" ShadowDepth="3" BlurRadius="10"/>
             </Border.Effect>
@@ -33,60 +34,34 @@
                     <ColumnDefinition Width="Auto"/>
                 </Grid.ColumnDefinitions>
                 
-                <!-- Main Content (Left) -->
-                <StackPanel Grid.Column="0" Orientation="Horizontal" HorizontalAlignment="Left" VerticalAlignment="Center">
-                    <!-- Mode Status Display (Small Badge) -->
-                    <Border Name="ModeStatusBorder"
-                            Background="#E0E7FF"
-                            BorderBrush="#3B82F6"
-                            BorderThickness="2"
-                            CornerRadius="18"
-                            Padding="12,6"
-                            Margin="0,0,12,0"
-                            MinHeight="36"
-                            ToolTip="캡처 모드">
-                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                            <TextBlock Name="ModeStatusIcon"
-                                       Text="📷" 
-                                       FontSize="16" 
-                                       Margin="0,0,6,0"
-                                       VerticalAlignment="Center"/>
-                            <TextBlock Name="ModeStatusText"
-                                       Text="Single" 
-                                       FontSize="12" 
-                                       FontWeight="SemiBold"
-                                       Foreground="#3B82F6"
-                                       VerticalAlignment="Center"/>
-                        </StackPanel>
-                    </Border>
-                    
-                    <!-- Next Capture Button (only visible in continuous mode) -->
-                    <Border Name="NextCaptureButton"
-                            Background="#10B981"
-                            CornerRadius="22"
-                            Padding="20,10"
-                            Margin="0"
-                            MinHeight="44"
-                            Cursor="Hand"
-                            Visibility="Collapsed"
-                            MouseLeftButtonDown="NextCaptureButton_Click">
-                        <Border.Style>
-                            <Style TargetType="Border">
-                                <Style.Triggers>
-                                    <Trigger Property="IsMouseOver" Value="True">
-                                        <Setter Property="Background" Value="#059669"/>
-                                    </Trigger>
-                                </Style.Triggers>
-                            </Style>
-                        </Border.Style>
-                        <TextBlock Text="📸 Next Capture (Alt+D)" 
-                                   FontSize="14" 
-                                   FontWeight="Bold"
-                                   Foreground="White"
-                                   HorizontalAlignment="Center"
-                                   VerticalAlignment="Center"/>
-                    </Border>
-                </StackPanel>
+                <!-- Next Capture Button (Center - Large) -->
+                <Border Grid.Column="0"
+                        Name="NextCaptureButton"
+                        Background="#10B981"
+                        CornerRadius="25"
+                        Padding="30,15"
+                        Margin="0"
+                        MinHeight="50"
+                        Cursor="Hand"
+                        Visibility="Collapsed"
+                        HorizontalAlignment="Center"
+                        MouseLeftButtonDown="NextCaptureButton_Click">
+                    <Border.Style>
+                        <Style TargetType="Border">
+                            <Style.Triggers>
+                                <Trigger Property="IsMouseOver" Value="True">
+                                    <Setter Property="Background" Value="#059669"/>
+                                </Trigger>
+                            </Style.Triggers>
+                        </Style>
+                    </Border.Style>
+                    <TextBlock Text="📸 Next Capture (Alt+D)" 
+                               FontSize="16" 
+                               FontWeight="Bold"
+                               Foreground="White"
+                               HorizontalAlignment="Center"
+                               VerticalAlignment="Center"/>
+                </Border>
                 
                 <!-- Close Button (Right) -->
                 <Border Grid.Column="1"
@@ -126,7 +101,9 @@
                 CornerRadius="12"
                 Padding="8"
                 Margin="6,0,6,6"
-                Visibility="Collapsed">
+                Visibility="Collapsed"
+                Cursor="Hand"
+                MouseLeftButtonDown="Toolbar_MouseLeftButtonDown">
             <Border.Effect>
                 <DropShadowEffect Color="#000000" Opacity="0.12" ShadowDepth="2" BlurRadius="6"/>
             </Border.Effect>

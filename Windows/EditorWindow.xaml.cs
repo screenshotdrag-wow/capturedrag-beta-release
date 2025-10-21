@@ -49,6 +49,10 @@ namespace ScreenshotDrag.Windows
         private TextBox? _activeTextBox = null;
         
         private double _zoomLevel = 1.0;
+        private bool _isPanning = false;
+        private Point _lastPanPosition;
+        private Point _panOffset = new Point(0, 0);
+        private Point _zoomCenter = new Point(0, 0);
         
         public EditorWindow(System.Drawing.Bitmap bitmap)
         {
@@ -62,14 +66,25 @@ namespace ScreenshotDrag.Windows
 
             // Show invisible hotspot for Free license
             var license = LicenseManager.GetLicenseType();
-            if (license == LicenseType.Free)
+            ProHotspot.Visibility = license == LicenseType.Free ? Visibility.Visible : Visibility.Collapsed;
+        }
+        
+        // Implement IDisposable to properly clean up resources
+        protected override void OnClosed(EventArgs e)
+        {
+            try
             {
-                ProHotspot.Visibility = Visibility.Visible;
+                _originalBitmap?.Dispose();
+                _workingBitmap?.Dispose();
+                _originalBitmap = null!;
+                _workingBitmap = null!;
             }
-            else
+            catch (Exception ex)
             {
-                ProHotspot.Visibility = Visibility.Collapsed;
+                System.Diagnostics.Debug.WriteLine($"⚠️ Error disposing bitmaps: {ex.Message}");
             }
+            
+            base.OnClosed(e);
         }
         
         /// <summary>
@@ -100,27 +115,45 @@ namespace ScreenshotDrag.Windows
         
         private void LoadImage()
         {
-            double maxCanvasWidth = this.ActualWidth > 0 ? this.ActualWidth - 40 : 760;
-            double maxCanvasHeight = this.ActualHeight > 0 ? this.ActualHeight - 120 : 580;
+            // 편집창의 기본 크기에 맞춰서 이미지 크기 조정
+            double targetCanvasWidth = 800;  // 편집창 기본 너비
+            double targetCanvasHeight = 600; // 편집창 기본 높이
             
-            double scaleX = maxCanvasWidth / _workingBitmap.Width;
-            double scaleY = maxCanvasHeight / _workingBitmap.Height;
+            // 실제 창 크기가 있으면 그에 맞춰 조정
+            if (this.ActualWidth > 0 && this.ActualHeight > 0)
+            {
+                targetCanvasWidth = this.ActualWidth - 40;   // 여백 고려
+                targetCanvasHeight = this.ActualHeight - 120; // 툴바/상태바 고려
+            }
+            
+            // 원본 이미지 크기
+            int originalWidth = _workingBitmap.Width;
+            int originalHeight = _workingBitmap.Height;
+            
+            // 비율을 유지하면서 타겟 크기에 맞춤
+            double scaleX = targetCanvasWidth / originalWidth;
+            double scaleY = targetCanvasHeight / originalHeight;
             double scale = Math.Min(scaleX, scaleY);
             
-            if (scale < 1.0)
+            // 너무 작아지지 않도록 최소 스케일 설정
+            scale = Math.Max(scale, 0.1);
+            
+            // 새로운 크기 계산
+            int newWidth = (int)(originalWidth * scale);
+            int newHeight = (int)(originalHeight * scale);
+            
+            // 원본과 크기가 다르면 리사이즈
+            if (newWidth != originalWidth || newHeight != originalHeight)
             {
-                int newWidth = (int)(_workingBitmap.Width * scale);
-                int newHeight = (int)(_workingBitmap.Height * scale);
-                
-                var resizedBitmap = new System.Drawing.Bitmap(newWidth, newHeight);
+                using (var resizedBitmap = new System.Drawing.Bitmap(newWidth, newHeight))
                 using (var graphics = System.Drawing.Graphics.FromImage(resizedBitmap))
                 {
                     BitmapHelper.SetHighQualityGraphics(graphics);
                     graphics.DrawImage(_workingBitmap, 0, 0, newWidth, newHeight);
+                    
+                    _workingBitmap.Dispose();
+                    _workingBitmap = (System.Drawing.Bitmap)resizedBitmap.Clone();
                 }
-                
-                _workingBitmap.Dispose();
-                _workingBitmap = resizedBitmap;
             }
             
             using (var memory = new MemoryStream())
@@ -138,10 +171,14 @@ namespace ScreenshotDrag.Windows
                 ImageDisplay.Source = bitmapImage;
             }
             
+            // 캔버스와 컨테이너 크기를 조정된 이미지 크기에 맞춤
             EditorCanvas.Width = _workingBitmap.Width;
             EditorCanvas.Height = _workingBitmap.Height;
             CanvasContainer.Width = _workingBitmap.Width;
             CanvasContainer.Height = _workingBitmap.Height;
+            
+            // 캔버스 중앙 정렬
+            UpdateCanvasSize();
             
             ImageSizeText.Text = $"{_workingBitmap.Width} x {_workingBitmap.Height} px";
         }
@@ -175,22 +212,53 @@ namespace ScreenshotDrag.Windows
             this.KeyDown += EditorWindow_KeyDown;
             EditorCanvas.MouseWheel += EditorCanvas_MouseWheel;
             this.SizeChanged += EditorWindow_SizeChanged;
+            
+            // 팬(이동) 기능을 위한 마우스 이벤트
+            EditorCanvas.MouseLeftButtonDown += EditorCanvas_MouseLeftButtonDown;
+            EditorCanvas.MouseLeftButtonUp += EditorCanvas_MouseLeftButtonUp;
+            EditorCanvas.MouseMove += EditorCanvas_MouseMove;
         }
         
         private void EditorWindow_SizeChanged(object sender, SizeChangedEventArgs e)
         {
             if (_originalBitmap != null && e.PreviousSize.Width > 0 && e.PreviousSize.Height > 0)
             {
+                // 창 크기 변경 시 원본 이미지에서 다시 시작
                 _zoomLevel = 1.0;
+                _panOffset = new Point(0, 0); // 팬 오프셋 초기화
+                _zoomCenter = new Point(0, 0); // 줌 중심점 초기화
                 _workingBitmap?.Dispose();
                 _workingBitmap = (System.Drawing.Bitmap)_originalBitmap.Clone();
+                
+                // 새로운 창 크기에 맞춰 이미지 크기 조정
                 LoadImage();
                 ApplyZoom();
+                
+                // 캔버스 크기도 조정
+                UpdateCanvasSize();
+            }
+        }
+        
+        private void UpdateCanvasSize()
+        {
+            if (_workingBitmap != null)
+            {
+                // 캔버스 크기를 이미지 크기에 맞춤
+                EditorCanvas.Width = _workingBitmap.Width;
+                EditorCanvas.Height = _workingBitmap.Height;
+                
+                // 캔버스 중앙 정렬
+                Canvas.SetLeft(EditorCanvas, (this.ActualWidth - EditorCanvas.Width) / 2);
+                Canvas.SetTop(EditorCanvas, (this.ActualHeight - EditorCanvas.Height) / 2);
             }
         }
         
         private void EditorCanvas_MouseWheel(object sender, MouseWheelEventArgs e)
         {
+            // 마우스 커서 위치를 줌 중심점으로 사용
+            Point mousePosition = e.GetPosition(EditorCanvas);
+            
+            // Ctrl + 휠: 정밀 줌 (기존 기능)
             if (Keyboard.Modifiers == ModifierKeys.Control)
             {
                 double delta = e.Delta > 0 ? Constants.ZOOM_STEP : -Constants.ZOOM_STEP;
@@ -199,7 +267,25 @@ namespace ScreenshotDrag.Windows
                 if (newZoom != _zoomLevel)
                 {
                     _zoomLevel = newZoom;
-                    ApplyZoom();
+                    _zoomCenter = mousePosition; // 줌 중심점 저장
+                    ApplyZoomAndPan();
+                }
+                
+                e.Handled = true;
+            }
+            // 휠만: 빠른 줌 (새로운 기능)
+            else
+            {
+                // 더 큰 줌 스텝으로 빠른 조정
+                double fastZoomStep = Constants.ZOOM_STEP * 2; // 2배 빠른 줌
+                double delta = e.Delta > 0 ? fastZoomStep : -fastZoomStep;
+                double newZoom = Math.Max(Constants.MIN_ZOOM, Math.Min(Constants.MAX_ZOOM, _zoomLevel + delta));
+                
+                if (newZoom != _zoomLevel)
+                {
+                    _zoomLevel = newZoom;
+                    _zoomCenter = mousePosition; // 줌 중심점 저장
+                    ApplyZoomAndPan();
                 }
                 
                 e.Handled = true;
@@ -208,9 +294,43 @@ namespace ScreenshotDrag.Windows
         
         private void ApplyZoom()
         {
-            CanvasContainer.LayoutTransform = new ScaleTransform(_zoomLevel, _zoomLevel);
-            StatusText.Text = $"Zoom: {_zoomLevel:F1}x (Ctrl+Wheel to adjust)";
+            // 기본 줌 (중앙 기준) - RenderTransform 사용
+            var scaleTransform = new ScaleTransform(_zoomLevel, _zoomLevel);
+            scaleTransform.CenterX = EditorCanvas.Width / 2;
+            scaleTransform.CenterY = EditorCanvas.Height / 2;
+            
+            CanvasContainer.RenderTransform = scaleTransform;
+            StatusText.Text = $"Zoom: {_zoomLevel:F1}x (Wheel: fast zoom, Ctrl+Wheel: precise zoom)";
         }
+        
+        private void ApplyZoomAndPan()
+        {
+            // 저장된 줌 중심점과 팬 오프셋을 사용하여 변환 적용
+            // TransformGroup을 사용해서 ScaleTransform과 TranslateTransform 조합
+            
+            var transformGroup = new TransformGroup();
+            
+            // 1. 먼저 줌 중심점을 원점으로 이동
+            var translateToOrigin = new TranslateTransform(-_zoomCenter.X, -_zoomCenter.Y);
+            
+            // 2. 원점에서 스케일링
+            var scaleTransform = new ScaleTransform(_zoomLevel, _zoomLevel);
+            
+            // 3. 다시 원래 위치로 이동
+            var translateBack = new TranslateTransform(_zoomCenter.X, _zoomCenter.Y);
+            
+            // 4. 팬 오프셋 적용
+            var panTransform = new TranslateTransform(_panOffset.X, _panOffset.Y);
+            
+            transformGroup.Children.Add(translateToOrigin);
+            transformGroup.Children.Add(scaleTransform);
+            transformGroup.Children.Add(translateBack);
+            transformGroup.Children.Add(panTransform);
+            
+            CanvasContainer.RenderTransform = transformGroup;
+            StatusText.Text = $"Zoom: {_zoomLevel:F1}x (Wheel: fast zoom, Ctrl+Wheel: precise zoom, Drag: pan)";
+        }
+        
         
         private void EditorWindow_KeyDown(object sender, KeyEventArgs e)
         {
@@ -308,6 +428,18 @@ namespace ScreenshotDrag.Windows
         
         private void EditorCanvas_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
         {
+            // 팬 기능: 줌이 1.0이 아닐 때 팬 기능 활성화 (줌 인/아웃 모두)
+            if (_zoomLevel != 1.0 && string.IsNullOrEmpty(_currentTool))
+            {
+                _isPanning = true;
+                _lastPanPosition = e.GetPosition(EditorCanvas);
+                EditorCanvas.CaptureMouse();
+                EditorCanvas.Cursor = Cursors.Hand;
+                e.Handled = true;
+                return;
+            }
+            
+            // 편집 도구 기능
             if (string.IsNullOrEmpty(_currentTool))
                 return;
             
@@ -327,6 +459,28 @@ namespace ScreenshotDrag.Windows
         
         private void EditorCanvas_MouseMove(object sender, MouseEventArgs e)
         {
+            // 팬 기능 (줌 인/아웃 모두)
+            if (_isPanning && _zoomLevel != 1.0)
+            {
+                Point currentPosition = e.GetPosition(EditorCanvas);
+                Point delta = new Point(
+                    currentPosition.X - _lastPanPosition.X,
+                    currentPosition.Y - _lastPanPosition.Y
+                );
+                
+                // 팬 오프셋 업데이트
+                _panOffset.X += delta.X;
+                _panOffset.Y += delta.Y;
+                
+                // 줌과 팬을 함께 적용 (줌 중심점은 고정)
+                ApplyZoomAndPan();
+                
+                _lastPanPosition = currentPosition;
+                e.Handled = true;
+                return;
+            }
+            
+            // 편집 도구 기능
             if (!_isDrawing || string.IsNullOrEmpty(_currentTool))
                 return;
             
@@ -346,6 +500,17 @@ namespace ScreenshotDrag.Windows
         
         private void EditorCanvas_MouseLeftButtonUp(object sender, MouseButtonEventArgs e)
         {
+            // 팬 기능 종료
+            if (_isPanning)
+            {
+                _isPanning = false;
+                EditorCanvas.ReleaseMouseCapture();
+                EditorCanvas.Cursor = Cursors.Arrow;
+                e.Handled = true;
+                return;
+            }
+            
+            // 편집 도구 기능
             if (!_isDrawing)
                 return;
             
@@ -579,7 +744,9 @@ namespace ScreenshotDrag.Windows
         
         private void ApplyMosaic(int x, int y, int width, int height)
         {
-            int blockSize = _effectIntensity;
+            if (_workingBitmap == null) return;
+            
+            int blockSize = Math.Max(1, _effectIntensity);
             
             // LockBits를 사용하여 성능 향상 (GetPixel/SetPixel보다 훨씬 빠름)
             var rect = new System.Drawing.Rectangle(0, 0, _workingBitmap.Width, _workingBitmap.Height);
@@ -657,68 +824,76 @@ namespace ScreenshotDrag.Windows
         
         private void ApplyBlur(int x, int y, int width, int height)
         {
-            int blurSize = _effectIntensity / 3;
-            if (blurSize < 1) blurSize = 1;
+            if (_workingBitmap == null) return;
             
-            var original = (System.Drawing.Bitmap)_workingBitmap.Clone();
+            int blurSize = Math.Max(1, _effectIntensity / 3);
             
-            // LockBits를 사용하여 성능 향상
-            var rect = new System.Drawing.Rectangle(0, 0, _workingBitmap.Width, _workingBitmap.Height);
-            var originalData = original.LockBits(rect, ImageLockMode.ReadOnly, original.PixelFormat);
-            var workingData = _workingBitmap.LockBits(rect, ImageLockMode.WriteOnly, _workingBitmap.PixelFormat);
-            
+            System.Drawing.Bitmap? original = null;
             try
             {
-                unsafe
+                original = (System.Drawing.Bitmap)_workingBitmap.Clone();
+                
+                // LockBits를 사용하여 성능 향상
+                var rect = new System.Drawing.Rectangle(0, 0, _workingBitmap.Width, _workingBitmap.Height);
+                var originalData = original.LockBits(rect, ImageLockMode.ReadOnly, original.PixelFormat);
+                var workingData = _workingBitmap.LockBits(rect, ImageLockMode.WriteOnly, _workingBitmap.PixelFormat);
+            
+                try
                 {
-                    byte* originalPtr = (byte*)originalData.Scan0;
-                    byte* workingPtr = (byte*)workingData.Scan0;
-                    int bytesPerPixel = System.Drawing.Image.GetPixelFormatSize(_workingBitmap.PixelFormat) / 8;
-                    int stride = originalData.Stride;
-                    
-                    for (int i = y; i < y + height; i++)
+                    unsafe
                     {
-                        for (int j = x; j < x + width; j++)
+                        byte* originalPtr = (byte*)originalData.Scan0;
+                        byte* workingPtr = (byte*)workingData.Scan0;
+                        int bytesPerPixel = System.Drawing.Image.GetPixelFormatSize(_workingBitmap.PixelFormat) / 8;
+                        int stride = originalData.Stride;
+                        
+                        for (int i = y; i < y + height; i++)
                         {
-                            if (i < 0 || i >= _workingBitmap.Height || j < 0 || j >= _workingBitmap.Width)
-                                continue;
-                            
-                            int r = 0, g = 0, b = 0, count = 0;
-                            
-                            for (int ky = -blurSize; ky <= blurSize; ky++)
+                            for (int j = x; j < x + width; j++)
                             {
-                                for (int kx = -blurSize; kx <= blurSize; kx++)
+                                if (i < 0 || i >= _workingBitmap.Height || j < 0 || j >= _workingBitmap.Width)
+                                    continue;
+                                
+                                int r = 0, g = 0, b = 0, count = 0;
+                                
+                                for (int ky = -blurSize; ky <= blurSize; ky++)
                                 {
-                                    int py = i + ky;
-                                    int px = j + kx;
-                                    
-                                    if (py >= 0 && py < _workingBitmap.Height && px >= 0 && px < _workingBitmap.Width)
+                                    for (int kx = -blurSize; kx <= blurSize; kx++)
                                     {
-                                        byte* pixel = originalPtr + py * stride + px * bytesPerPixel;
-                                        b += pixel[0];
-                                        g += pixel[1];
-                                        r += pixel[2];
-                                        count++;
+                                        int py = i + ky;
+                                        int px = j + kx;
+                                        
+                                        if (py >= 0 && py < _workingBitmap.Height && px >= 0 && px < _workingBitmap.Width)
+                                        {
+                                            byte* pixel = originalPtr + py * stride + px * bytesPerPixel;
+                                            b += pixel[0];
+                                            g += pixel[1];
+                                            r += pixel[2];
+                                            count++;
+                                        }
                                     }
                                 }
-                            }
-                            
-                            if (count > 0)
-                            {
-                                byte* targetPixel = workingPtr + i * stride + j * bytesPerPixel;
-                                targetPixel[0] = (byte)(b / count);
-                                targetPixel[1] = (byte)(g / count);
-                                targetPixel[2] = (byte)(r / count);
+                                
+                                if (count > 0)
+                                {
+                                    byte* targetPixel = workingPtr + i * stride + j * bytesPerPixel;
+                                    targetPixel[0] = (byte)(b / count);
+                                    targetPixel[1] = (byte)(g / count);
+                                    targetPixel[2] = (byte)(r / count);
+                                }
                             }
                         }
                     }
                 }
+                finally
+                {
+                    original.UnlockBits(originalData);
+                    _workingBitmap.UnlockBits(workingData);
+                }
             }
             finally
             {
-                original.UnlockBits(originalData);
-                _workingBitmap.UnlockBits(workingData);
-                original.Dispose();
+                original?.Dispose();
             }
         }
         

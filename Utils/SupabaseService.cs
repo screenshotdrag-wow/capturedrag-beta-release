@@ -103,31 +103,51 @@ namespace ScreenshotDrag.Utils
         }
         
         /// <summary>
-        /// Upload screenshot to Supabase Storage
+        /// Upload screenshot or video to Supabase Storage
+        /// Supports images (PNG, JPG, JPEG) and videos (MP4, MOV, WEBM)
         /// </summary>
-        public async Task<string?> UploadScreenshotAsync(byte[] imageData, string fileName)
+        public async Task<string?> UploadScreenshotAsync(byte[] fileData, string fileName)
         {
             try
             {
-                FileLogger.Log($"📤 Starting screenshot upload: {fileName} ({imageData.Length} bytes)");
+                FileLogger.Log($"📤 Starting file upload: {fileName} ({fileData.Length} bytes)");
                 
                 if (!SupabaseConfig.IsConfigured())
                 {
-                    FileLogger.Log("⚠ Supabase not configured. Screenshot upload skipped.");
+                    FileLogger.Log("⚠ Supabase not configured. File upload skipped.");
                     return null;
                 }
                 
+                // Determine content type based on file extension
+                string extension = System.IO.Path.GetExtension(fileName).ToLowerInvariant();
+                string contentType = extension switch
+                {
+                    ".png" => "image/png",
+                    ".jpg" => "image/jpeg",
+                    ".jpeg" => "image/jpeg",
+                    ".mp4" => "video/mp4",
+                    ".mov" => "video/quicktime",
+                    ".webm" => "video/webm",
+                    _ => "application/octet-stream"
+                };
+                
+                FileLogger.Log($"📦 Content-Type: {contentType}");
+                
+                // Use the correct Supabase Storage API endpoint
                 string url = $"{_supabaseUrl}/storage/v1/object/feedback-screenshots/{fileName}";
                 FileLogger.Log($"📡 Upload URL: {url}");
                 
-                var content = new ByteArrayContent(imageData);
-                content.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("image/png");
+                var content = new ByteArrayContent(fileData);
+                content.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue(contentType);
                 
                 var request = new HttpRequestMessage(HttpMethod.Post, url);
                 request.Content = content;
                 request.Headers.Add("Authorization", $"Bearer {_supabaseKey}");
+                request.Headers.Add("apikey", _supabaseKey);
+                request.Headers.Add("x-upsert", "true"); // Allow overwriting files with same name
                 
-                FileLogger.Log("🚀 Sending screenshot upload request...");
+                FileLogger.Log("🚀 Sending file upload request...");
+                FileLogger.Log($"📦 Request headers: Authorization=Bearer {_supabaseKey?.Substring(0, Math.Min(20, _supabaseKey?.Length ?? 0))}..., apikey={_supabaseKey?.Substring(0, Math.Min(20, _supabaseKey?.Length ?? 0))}...");
                 HttpResponseMessage response = await _httpClient.SendAsync(request);
                 
                 FileLogger.Log($"📡 Upload response status: {response.StatusCode}");
@@ -135,20 +155,23 @@ namespace ScreenshotDrag.Utils
                 if (response.IsSuccessStatusCode)
                 {
                     string publicUrl = $"{_supabaseUrl}/storage/v1/object/public/feedback-screenshots/{fileName}";
-                    FileLogger.Log($"✓ Screenshot uploaded successfully: {publicUrl}");
+                    FileLogger.Log($"✓ File uploaded successfully: {publicUrl}");
                     return publicUrl;
                 }
                 else
                 {
                     string error = await response.Content.ReadAsStringAsync();
-                    FileLogger.Log($"✗ Screenshot upload failed: {response.StatusCode}");
+                    FileLogger.Log($"✗ File upload failed: {response.StatusCode}");
                     FileLogger.Log($"  Error details: {error}");
+                    FileLogger.Log($"  Request URL: {url}");
+                    FileLogger.Log($"  Content-Type: {contentType}");
+                    FileLogger.Log($"  File size: {fileData.Length} bytes");
                     return null;
                 }
             }
             catch (Exception ex)
             {
-                FileLogger.Log($"✗ Exception uploading screenshot: {ex.Message}");
+                FileLogger.Log($"✗ Exception uploading file: {ex.Message}");
                 FileLogger.Log($"  Stack trace: {ex.StackTrace}");
                 return null;
             }

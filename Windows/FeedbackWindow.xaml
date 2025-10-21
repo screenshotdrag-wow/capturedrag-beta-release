@@ -156,8 +156,8 @@
                         <StackPanel x:Name="EmptyHint" HorizontalAlignment="Center" VerticalAlignment="Center">
                             <TextBlock Text="🖼" FontSize="22" HorizontalAlignment="Center"/>
                             <TextBlock x:Name="DropZoneText"
-                                       Text="Drag &amp; drop up to 10 files (PNG/JPG/MP4/MOV/WEBM)"
-                                       FontSize="12" Foreground="#6B7280" HorizontalAlignment="Center"/>
+                                       Text="Drag &amp; drop files (PNG/JPG/MP4/MOV/WEBM)&#x0a;Max: 1 video + 9 images"
+                                       FontSize="12" Foreground="#6B7280" HorizontalAlignment="Center" TextAlignment="Center"/>
                         </StackPanel>
 
                         <!-- Thumbnails -->
