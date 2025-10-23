@@ -32,6 +32,7 @@ namespace ScreenshotDrag
 
         public static uint WM_SHOW_CAPTURE = 0;
         public TrayIcon? _trayIcon;
+        public static bool IsExitingFromTray = false;
 
         [StructLayout(LayoutKind.Sequential)]
         public struct RECT
@@ -133,6 +134,7 @@ namespace ScreenshotDrag
             
             _trayIcon.ExitRequested += (s, args) =>
             {
+                IsExitingFromTray = true;
                 Shutdown();
             };
 

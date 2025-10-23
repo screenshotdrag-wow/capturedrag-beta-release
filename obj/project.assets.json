@@ -405,9 +405,9 @@
   "project": {
     "version": "1.0.0",
     "restore": {
-      "projectUniqueName": "C:\\Users\\USER\\Desktop\\screenshotdrag\\ScreenshotDrag.csproj",
-      "projectName": "ScreenshotDrag",
-      "projectPath": "C:\\Users\\USER\\Desktop\\screenshotdrag\\ScreenshotDrag.csproj",
+      "projectUniqueName": "C:\\Users\\USER\\Desktop\\screenshotdrag\\CaptureDrag.csproj",
+      "projectName": "CaptureDrag",
+      "projectPath": "C:\\Users\\USER\\Desktop\\screenshotdrag\\CaptureDrag.csproj",
       "packagesPath": "C:\\Users\\USER\\.nuget\\packages\\",
       "outputPath": "C:\\Users\\USER\\Desktop\\screenshotdrag\\obj\\",
       "projectStyle": "PackageReference",

@@ -84,7 +84,7 @@ namespace ScreenshotDrag.Windows {
                 return;
             }
             _contentLoaded = true;
-            System.Uri resourceLocater = new System.Uri("/ScreenshotDrag;V1.4.4.0;component/windows/capturetoolbarwindow.xaml", System.UriKind.Relative);
+            System.Uri resourceLocater = new System.Uri("/CaptureDrag;V1.4.4.0;component/windows/capturetoolbarwindow.xaml", System.UriKind.Relative);
             
             #line 1 "..\..\..\..\..\Windows\CaptureToolbarWindow.xaml"
             System.Windows.Application.LoadComponent(this, resourceLocater);

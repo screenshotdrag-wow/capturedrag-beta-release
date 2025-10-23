@@ -24,6 +24,10 @@ namespace ScreenshotDrag.Windows
         private static double _savedMainWindowLeft = double.NaN;
         private static double _savedMainWindowTop = double.NaN;
         
+        // Saved editor mode position for consistent window placement
+        private static double _savedEditorModeLeft = double.NaN;
+        private static double _savedEditorModeTop = double.NaN;
+        
         // Capture toolbar window
         private CaptureToolbarWindow? _captureToolbar = null;
         
@@ -723,12 +727,8 @@ namespace ScreenshotDrag.Windows
             // Save mode state for position calculation
             bool wasContinuousMode = _isContinuousCaptureMode;
             
-            // 편집 모드를 다시 활성화 (연속 캡처 종료 후) - BEFORE position calculation
-            if (EditModeCheckBox.IsChecked == false)
-            {
-                EditModeCheckBox.IsChecked = true;
-                WriteDebugLog("🎨 Edit mode re-enabled after continuous capture");
-            }
+            // 편집 모드 상태는 사용자가 설정한 대로 유지 (연속 캡처 종료 후에도 변경하지 않음)
+            WriteDebugLog("🎨 Edit mode state preserved after continuous capture");
             
             // Pre-calculate window position to avoid jump
             // Editor will open if EditMode is enabled (always position for editor when edit mode is on)
@@ -1391,11 +1391,20 @@ namespace ScreenshotDrag.Windows
             var currentLicense = LicenseManager.GetLicenseType();
             if (currentLicense == LicenseType.Free)
             {
-                int currentCount = CapturedImagesPanel.Children.Count;
+                // Count only actual captured images (exclude DragSelectionRectangle and other non-image elements)
+                int currentCount = 0;
+                foreach (var child in CapturedImagesPanel.Children)
+                {
+                    if (child is System.Windows.Controls.Border border && border.Child is System.Windows.Controls.Grid)
+                    {
+                        currentCount++;
+                    }
+                }
+                
                 int maxCaptures = LicenseManager.GetMaxThumbnails(); // 8
                 
-                // Show popup when trying to capture the 9th image (currentCount > 8)
-                if (currentCount > maxCaptures - 1) // Allow exactly 8 captures (0-7 index = 8 items)
+                // Show popup when trying to capture the 9th image (currentCount >= 8)
+                if (currentCount >= maxCaptures) // Allow exactly 8 captures (0-7 index = 8 items)
                 {
                     System.Diagnostics.Debug.WriteLine($"🚫 Free version limit reached: {currentCount}/{maxCaptures} captures");
                     ShowUpgradePopup();
@@ -2505,14 +2514,26 @@ namespace ScreenshotDrag.Windows
 
         private void MainWindow_Closing(object sender, System.ComponentModel.CancelEventArgs e)
         {
-            // X 버튼은 완전 종료 (MinimizeToTray 설정 무시)
-            // 최소화 버튼만 트레이로 최소화
+            // 트레이에서 Exit를 선택한 경우는 그냥 종료
+            if (App.IsExitingFromTray)
+            {
+                return; // 그냥 종료
+            }
             
-            // EditorWindow도 함께 닫기
+            // X 버튼을 눌러도 트레이로 최소화 (완전 종료하지 않음)
+            e.Cancel = true;
+            this.Hide();
+            
+            // EditorWindow도 함께 숨기기
             if (_editorWindow != null)
             {
-                _editorWindow.Close();
-                _editorWindow = null;
+                _editorWindow.Hide();
+            }
+            
+            // 트레이 아이콘에 알림 표시
+            if (Application.Current is App app && app._trayIcon != null)
+            {
+                app._trayIcon.ShowNotification("ScreenshotDrag", "앱이 트레이로 최소화되었습니다. 트레이 아이콘을 더블클릭하여 다시 열 수 있습니다.");
             }
         }
 
@@ -3751,29 +3772,21 @@ namespace ScreenshotDrag.Windows
             Console.WriteLine($"🔍 APP STARTUP - WorkingArea: {workingArea.Width}x{workingArea.Height}");
             Console.WriteLine($"🔍 APP STARTUP - WillOpenEditor: {willOpenEditor}");
             
-            if (willOpenEditor)
-            {
-                // Calculate total width needed (main window + gap + editor window)
-                // Use consistent dimensions to ensure same position calculation
-                var mainWindowWidth = 480; // Use fixed width for consistency
-                var editorWindowWidth = 800; // Approximate editor window width
-                var gap = 10;
-                var totalWidth = mainWindowWidth + gap + editorWindowWidth;
-                
-                // Position windows slightly right of center and lower (EXACT same as capture)
-                this.Left = workingArea.Left + (workingArea.Width - totalWidth) / 2 + 100; // Move right
-                this.Top = workingArea.Top + (workingArea.Height - 680) / 2; // Move down more
-                
-                Console.WriteLine($"🔍 APP STARTUP - Editor mode: totalWidth={totalWidth}, Left={this.Left}, Top={this.Top}");
-            }
-            else
-            {
-                // No editor - position slightly right and lower (EXACT same as capture)
-                this.Left = workingArea.Left + (workingArea.Width - this.Width) / 2 + 100; // Move right
-                this.Top = workingArea.Top + (workingArea.Height - this.Height) / 2; // Move down more
-                
-                Console.WriteLine($"🔍 APP STARTUP - No editor: Left={this.Left}, Top={this.Top}");
-            }
+            // Always use editor mode position (415, 176) for main window
+            // This ensures consistent positioning regardless of editor mode state
+            var mainWindowWidth = 480; // Use fixed width for consistency
+            var editorWindowWidth = 800; // Approximate editor window width
+            var gap = 10;
+            var totalWidth = mainWindowWidth + gap + editorWindowWidth;
+            
+            this.Left = workingArea.Left + (workingArea.Width - totalWidth) / 2 + 100;
+            this.Top = workingArea.Top + (workingArea.Height - 680) / 2;
+            
+            // Save this position for future use
+            _savedEditorModeLeft = this.Left;
+            _savedEditorModeTop = this.Top;
+            
+            Console.WriteLine($"🔍 APP STARTUP - Fixed position (editor mode): Left={this.Left}, Top={this.Top}");
             
             Console.WriteLine($"📍 App startup position set to CAPTURE position ({this.Left}, {this.Top})");
         }
@@ -3857,6 +3870,14 @@ namespace ScreenshotDrag.Windows
         
         private void OpenEditorWindow()
         {
+            // 편집모드가 활성화될 때 현재 위치를 저장
+            if (EditModeCheckBox.IsChecked == true)
+            {
+                _savedEditorModeLeft = this.Left;
+                _savedEditorModeTop = this.Top;
+                System.Diagnostics.Debug.WriteLine($"🎨 OpenEditorWindow - 편집모드 위치 저장: ({_savedEditorModeLeft}, {_savedEditorModeTop})");
+            }
+            
             // 연속 캡처 모드에서는 절대 편집 창을 열지 않음 (최우선 체크)
             if (_isContinuousCaptureMode)
             {
@@ -4080,6 +4101,11 @@ namespace ScreenshotDrag.Windows
             }
             else
             {
+                // 편집 모드가 활성화되면 현재 위치를 저장
+                _savedEditorModeLeft = this.Left;
+                _savedEditorModeTop = this.Top;
+                System.Diagnostics.Debug.WriteLine($"🎨 편집 모드 활성화 - 위치 저장: ({_savedEditorModeLeft}, {_savedEditorModeTop})");
+                
                 // 편집 모드가 활성화되고 선택된 이미지가 있으면 편집 창 열기
                 // BUT NOT during continuous capture mode
                 if (_selectedThumbnailIndices.Count > 0 && !_isContinuousCaptureMode)
@@ -4668,7 +4694,16 @@ namespace ScreenshotDrag.Windows
         {
             try
             {
-                var currentCount = CapturedImagesPanel.Children.Count;
+                // Count only actual captured images (exclude DragSelectionRectangle and other non-image elements)
+                var currentCount = 0;
+                foreach (var child in CapturedImagesPanel.Children)
+                {
+                    if (child is System.Windows.Controls.Border border && border.Child is System.Windows.Controls.Grid)
+                    {
+                        currentCount++;
+                    }
+                }
+                
                 var licenseType = LicenseManager.GetLicenseType();
                 var maxCaptures = LicenseManager.GetMaxThumbnails();
 

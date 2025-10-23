@@ -561,7 +561,7 @@
                                 <DropShadowEffect Color="#4F46E5" Opacity="0.1" ShadowDepth="1" BlurRadius="4"/>
                             </Border.Effect>
                             <CheckBox Name="EditModeCheckBox"
-                                     IsChecked="True"
+                                     IsChecked="False"
                                      VerticalAlignment="Center">
                                 <CheckBox.Content>
                                     <StackPanel Orientation="Horizontal">
