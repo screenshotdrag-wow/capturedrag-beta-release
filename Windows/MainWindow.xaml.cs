@@ -9,6 +9,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media.Imaging;
 using System.Windows.Shell;
+using System.Windows.Threading;
 using ScreenshotDrag.Utils;
 
 namespace ScreenshotDrag.Windows
@@ -19,10 +20,8 @@ namespace ScreenshotDrag.Windows
 
         // Continuous capture mode
         private bool _isContinuousCaptureMode = false;
+        private bool _savedEditModeState = false; // 연속 캡처 전 에디터 모드 상태 저장
         
-        // Saved capture position for consistent window placement
-        private static double _savedMainWindowLeft = double.NaN;
-        private static double _savedMainWindowTop = double.NaN;
         
         // Saved editor mode position for consistent window placement
         private static double _savedEditorModeLeft = double.NaN;
@@ -33,6 +32,9 @@ namespace ScreenshotDrag.Windows
         
         // Current active selection window
         private SelectionOverlayWindow? _currentSelectionWindow = null;
+        
+        // Current active editor window for layer synchronization
+        private EditorWindow? _currentEditorWindow = null;
         
         // Thumbnail selection (pre-allocate for 8 items to reduce reallocations)
         private int _selectedThumbnailIndex = -1;
@@ -123,6 +125,10 @@ namespace ScreenshotDrag.Windows
 
         public MainWindow()
         {
+            FileLogger.Log("========================================");
+            FileLogger.Log("🚀 APPLICATION STARTING");
+            FileLogger.Log("========================================");
+            
             InitializeComponent();
             
             // Ensure window shows in taskbar
@@ -142,10 +148,12 @@ namespace ScreenshotDrag.Windows
             // 최소화 버튼을 누르면 트레이로 최소화
             this.StateChanged += MainWindow_StateChanged;
             
+            // 창 활성화 시 편집창과 레이어 동기화
+            this.Activated += MainWindow_Activated;
+            
             // Check license status on startup
             var licenseType = LicenseManager.GetLicenseType();
             System.Diagnostics.Debug.WriteLine($"🚀 App started with license: {licenseType}");
-            System.Diagnostics.Debug.WriteLine($"💧 Watermark will be {(licenseType == LicenseType.Free ? "APPLIED" : "SKIPPED")}");
             
             // Update app title style based on license
             UpdateAppTitleStyle(licenseType);
@@ -163,10 +171,6 @@ namespace ScreenshotDrag.Windows
             // Add keyboard event handlers for thumbnail navigation
             this.KeyDown += MainWindow_KeyDown;
             this.Focusable = true;
-            
-            // Add edit mode checkbox changed event
-            EditModeCheckBox.Checked += EditModeCheckBox_Changed;
-            EditModeCheckBox.Unchecked += EditModeCheckBox_Changed;
             
             // Add mouse events to Canvas for range selection
             CapturedImagesPanel.MouseLeftButtonDown += CapturedImagesPanel_MouseLeftButtonDown;
@@ -431,36 +435,30 @@ namespace ScreenshotDrag.Windows
             
             // Register single capture hotkey (Alt+S)
             bool singleSuccess = RegisterHotKey(windowHandle, Constants.HOTKEY_ID_SINGLE_CAPTURE, Constants.MOD_ALT, Constants.VK_S);
-            Console.WriteLine($"⌨️ Single Capture Hotkey (Alt+S): {(singleSuccess ? "✅ Success" : "❌ Failed")} [Error: {System.Runtime.InteropServices.Marshal.GetLastWin32Error()}]");
+            System.Diagnostics.Debug.WriteLine($"⌨️ Single Capture Hotkey (Alt+S): {(singleSuccess ? "✅ Success" : "❌ Failed")}");
             
             // Register multi capture hotkey (Alt+D)
             bool multiSuccess = RegisterHotKey(windowHandle, Constants.HOTKEY_ID_MULTI_CAPTURE, Constants.MOD_ALT, Constants.VK_D);
-            Console.WriteLine($"⌨️ Multi Capture Hotkey (Alt+D): {(multiSuccess ? "✅ Success" : "❌ Failed")} [Error: {System.Runtime.InteropServices.Marshal.GetLastWin32Error()}]");
+            System.Diagnostics.Debug.WriteLine($"⌨️ Multi Capture Hotkey (Alt+D): {(multiSuccess ? "✅ Success" : "❌ Failed")}");
         }
 
         private IntPtr WndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
         {
-            // Debug: Log all messages to see if WM_HOTKEY is being received
             if (msg == Constants.WM_HOTKEY)
             {
                 int hotkeyId = wParam.ToInt32();
-                Console.WriteLine($"🔔 WM_HOTKEY received! HotkeyId={hotkeyId}, Expected Single={Constants.HOTKEY_ID_SINGLE_CAPTURE}, Multi={Constants.HOTKEY_ID_MULTI_CAPTURE}");
                 
                 if (hotkeyId == Constants.HOTKEY_ID_SINGLE_CAPTURE)
                 {
-                    Console.WriteLine("⌨️ Hotkey pressed: Alt+S (Single Capture)");
+                    System.Diagnostics.Debug.WriteLine("⌨️ Hotkey pressed: Alt+S (Single Capture)");
                     OnSingleCaptureHotKeyPressed();
                     handled = true;
                 }
                 else if (hotkeyId == Constants.HOTKEY_ID_MULTI_CAPTURE)
                 {
-                    Console.WriteLine("⌨️ Hotkey pressed: Alt+D (Multi Capture)");
+                    System.Diagnostics.Debug.WriteLine("⌨️ Hotkey pressed: Alt+D (Multi Capture)");
                     OnMultiCaptureHotKeyPressed();
                     handled = true;
-                }
-                else
-                {
-                    Console.WriteLine($"⚠️ Unknown hotkey ID: {hotkeyId}");
                 }
             }
             return IntPtr.Zero;
@@ -468,13 +466,13 @@ namespace ScreenshotDrag.Windows
 
         private void OnSingleCaptureHotKeyPressed()
         {
-            Console.WriteLine("🚀 Starting single capture from hotkey");
+            System.Diagnostics.Debug.WriteLine("🚀 Starting single capture from hotkey");
             Dispatcher.Invoke(() => StartCapture());
         }
 
         private void OnMultiCaptureHotKeyPressed()
         {
-            Console.WriteLine("🚀 Starting multi capture from hotkey");
+            System.Diagnostics.Debug.WriteLine("🚀 Starting multi capture from hotkey");
             Dispatcher.Invoke(() => StartContinuousCapture());
         }
 
@@ -525,6 +523,9 @@ namespace ScreenshotDrag.Windows
         {
             // Single capture mode
             _isContinuousCaptureMode = false;
+            
+            // ✅ 에디터 모드 체크박스 제거됨 - 편집 버튼(🎨)만 사용
+            
             System.Diagnostics.Debug.WriteLine("📷📷📷 SINGLE CAPTURE MODE ENABLED");
             
             // Hide editor window immediately
@@ -575,13 +576,7 @@ namespace ScreenshotDrag.Windows
             _isContinuousCaptureMode = true;
             WriteDebugLog("🔄🔄🔄 CONTINUOUS CAPTURE MODE ENABLED");
             
-            // 편집 모드 체크박스를 임시로 비활성화 (연속 캡처 중에는 편집창 절대 안 열림)
-            bool wasEditModeEnabled = EditModeCheckBox.IsChecked == true;
-            if (wasEditModeEnabled)
-            {
-                EditModeCheckBox.IsChecked = false;
-                WriteDebugLog("🎨 Edit mode temporarily disabled for continuous capture");
-            }
+            // ✅ 에디터 모드 체크박스 제거됨 - 편집 버튼(🎨)만 사용
             
             // Close editor window completely (not just hide)
             if (_editorWindow != null)
@@ -727,59 +722,46 @@ namespace ScreenshotDrag.Windows
             // Save mode state for position calculation
             bool wasContinuousMode = _isContinuousCaptureMode;
             
-            // 편집 모드 상태는 사용자가 설정한 대로 유지 (연속 캡처 종료 후에도 변경하지 않음)
-            WriteDebugLog("🎨 Edit mode state preserved after continuous capture");
+            // Reset continuous capture mode FIRST
+            _isContinuousCaptureMode = false;
+            WriteDebugLog("❌❌❌ CONTINUOUS CAPTURE MODE DISABLED");
+            
+            // 에디터 모드 상태 복원 (return 문 전에 실행)
+            // ✅ 에디터 모드 체크박스 제거됨 - 편집 버튼(🎨)만 사용
+            // if (_savedEditModeState) {
+            //     EditModeCheckBox.IsChecked = true;
+            // }
             
             // Pre-calculate window position to avoid jump
-            // Editor will open if EditMode is enabled (always position for editor when edit mode is on)
-            bool willOpenEditor = EditModeCheckBox.IsChecked == true;
+            bool willOpenEditor = false; // ✅ 에디터는 버튼으로만 열림
             
             // Position windows in center of screen
             var screen = System.Windows.Forms.Screen.PrimaryScreen;
-            if (screen == null) return;
+            if (screen == null) 
+            {
+                // Screen이 null인 경우에도 기본 위치로 설정
+                this.Left = 415;
+                this.Top = 176;
+                return;
+            }
             var workingArea = screen.WorkingArea;
             
-            if (willOpenEditor)
-            {
-                // Calculate total width needed (main window + gap + editor window)
-                // Use consistent dimensions to ensure same position calculation
-                var mainWindowWidth = 480; // Use fixed width for consistency
-                var editorWindowWidth = 800; // Approximate editor window width
-                var gap = 10;
-                var totalWidth = mainWindowWidth + gap + editorWindowWidth;
-                
-                // Position windows slightly right of center and lower
-                this.Left = workingArea.Left + (workingArea.Width - totalWidth) / 2 + 100; // Move right
-                this.Top = workingArea.Top + (workingArea.Height - 680) / 2; // Move down more
-                
-                // Debug: Log capture position details
-                Console.WriteLine($"🔍 CAPTURE - Window dimensions: Width={this.Width}, Height={this.Height}");
-                Console.WriteLine($"🔍 CAPTURE - WorkingArea: {workingArea.Width}x{workingArea.Height}");
-                Console.WriteLine($"🔍 CAPTURE - Editor mode: totalWidth={totalWidth}, Left={this.Left}, Top={this.Top}");
-                
-                // Save this position for future app launches
-                _savedMainWindowLeft = this.Left;
-                _savedMainWindowTop = this.Top;
-                
-                Console.WriteLine($"📍 Window positioned CENTER for editor ({this.Left}, {this.Top}) - WasContinuous: {wasContinuousMode}");
-            }
-            else
-            {
-                // No editor - position slightly right and lower
-                this.Left = workingArea.Left + (workingArea.Width - this.Width) / 2 + 100; // Move right
-                this.Top = workingArea.Top + (workingArea.Height - this.Height) / 2; // Move down more
-                
-                // Debug: Log capture position details
-                Console.WriteLine($"🔍 CAPTURE - Window dimensions: Width={this.Width}, Height={this.Height}");
-                Console.WriteLine($"🔍 CAPTURE - WorkingArea: {workingArea.Width}x{workingArea.Height}");
-                Console.WriteLine($"🔍 CAPTURE - No editor: Left={this.Left}, Top={this.Top}");
-                
-                // Save this position for future app launches
-                _savedMainWindowLeft = this.Left;
-                _savedMainWindowTop = this.Top;
-                
-                Console.WriteLine($"📍 Window positioned CENTER ({this.Left}, {this.Top}) - WasContinuous: {wasContinuousMode}");
-            }
+            // Always use fixed position (415, 176) regardless of editor mode state
+            // This ensures consistent positioning after capture
+            var mainWindowWidth = 480; // Use fixed width for consistency
+            var editorWindowWidth = 800; // Approximate editor window width
+            var gap = 10;
+            var totalWidth = mainWindowWidth + gap + editorWindowWidth;
+            
+            this.Left = workingArea.Left + (workingArea.Width - totalWidth) / 2 + 100;
+            this.Top = workingArea.Top + (workingArea.Height - 680) / 2;
+            
+            // Save this position for future use
+            _savedEditorModeLeft = this.Left;
+            _savedEditorModeTop = this.Top;
+            
+            // Debug: Log capture position details (simplified)
+            System.Diagnostics.Debug.WriteLine($"📍 Window positioned at ({this.Left}, {this.Top})");
             
             // Restore window smoothly in optimal order
             this.ShowInTaskbar = true;
@@ -806,10 +788,6 @@ namespace ScreenshotDrag.Windows
                 _captureToolbar = null;
             }
             
-            // Reset continuous capture mode (wasContinuousMode already saved above)
-            _isContinuousCaptureMode = false;
-            WriteDebugLog("❌❌❌ CONTINUOUS CAPTURE MODE DISABLED");
-            
             // Auto-select the newest image if was in continuous mode and nothing is selected
             // BUT only if continuous capture has actually ended (not during continuous capture)
             if (wasContinuousMode && _selectedThumbnailIndices.Count == 0 && _thumbnailBorders.Count > 0 && !_isContinuousCaptureMode)
@@ -819,10 +797,8 @@ namespace ScreenshotDrag.Windows
                 SelectThumbnail(0); // Select the newest image - will automatically open editor via SelectThumbnail logic
                 System.Diagnostics.Debug.WriteLine("🎯 Auto-selected newest image after continuous capture ended (editor will be opened by SelectThumbnail)");
             }
-            // Open or show editor window immediately (no delay for smooth transition)
-            // This applies to BOTH single and continuous capture when toolbar is hidden
-            // BUT only if image was already selected (not auto-selected) AND not just auto-selected above
-            else if (EditModeCheckBox.IsChecked == true && _selectedThumbnailIndices.Count > 0 && !wasContinuousMode)
+            // ✅ 에디터는 이제 편집 버튼(🎨)으로만 수동으로 열림
+            else if (false && _selectedThumbnailIndices.Count > 0 && !wasContinuousMode) // 비활성화됨
             {
                 // Execute immediately without delay
                 if (_editorWindow != null)
@@ -842,17 +818,8 @@ namespace ScreenshotDrag.Windows
                 }
                 else
                 {
-                    // Editor window doesn't exist, create it
-                    // BUT NOT during continuous capture mode
-                    if (!_isContinuousCaptureMode)
-                    {
-                        OpenEditorWindow();
-                        System.Diagnostics.Debug.WriteLine("🎨 Editor window opened immediately");
-                    }
-                    else
-                    {
-                        System.Diagnostics.Debug.WriteLine("🔄 Continuous mode: skipping editor window creation");
-                    }
+                    // ✅ 에디터는 이제 편집 버튼(🎨)으로만 수동으로 열림
+                    System.Diagnostics.Debug.WriteLine("🎨 Editor will be opened manually via Edit button (🎨)");
                 }
             }
         }
@@ -877,6 +844,9 @@ namespace ScreenshotDrag.Windows
         public void SwitchToSingleCaptureMode()
         {
             _isContinuousCaptureMode = false;
+            
+            // ✅ 에디터 모드 체크박스 제거됨
+            
             System.Diagnostics.Debug.WriteLine("📷 Switched to Single Capture mode");
             
             // Update current selection window if it exists
@@ -1003,12 +973,7 @@ namespace ScreenshotDrag.Windows
             _isContinuousCaptureMode = true;
             Console.WriteLine("🔄🔄🔄 CONTINUOUS CAPTURE MODE ENABLED - _isContinuousCaptureMode = true");
             
-            // 편집 모드 체크박스를 임시로 비활성화 (연속 캡처 중에는 편집창 절대 안 열림)
-            if (EditModeCheckBox.IsChecked == true)
-            {
-                EditModeCheckBox.IsChecked = false;
-                Console.WriteLine("🎨 Edit mode disabled during continuous capture");
-            }
+            // ✅ 에디터 모드 체크박스 제거됨
             
             // Hide toolbar if it exists (1번째 캡처 전에는 툴바가 없어야 함)
             if (_captureToolbar != null && _captureToolbar.IsVisible)
@@ -1143,6 +1108,9 @@ namespace ScreenshotDrag.Windows
             if (_isContinuousCaptureMode)
             {
                 _isContinuousCaptureMode = false;
+                
+                // ✅ 에디터 모드 체크박스 제거됨
+                
                 Dispatcher.Invoke(() =>
                 {
                     HideCaptureToolbar(); // This will restore editor window after 1 second
@@ -1361,6 +1329,45 @@ namespace ScreenshotDrag.Windows
                 Cursor = System.Windows.Input.Cursors.Hand,
                 HorizontalAlignment = System.Windows.HorizontalAlignment.Right,
                 VerticalAlignment = System.Windows.VerticalAlignment.Top,
+                Margin = new System.Windows.Thickness(0, 5, 75, 0), // 편집 버튼 왼쪽에 배치 (75px로 조정)
+                Focusable = false,
+                IsHitTestVisible = true
+            };
+            
+            // Round style
+            var style = new System.Windows.Style(typeof(System.Windows.Controls.Button));
+            var template = new System.Windows.Controls.ControlTemplate(typeof(System.Windows.Controls.Button));
+            var borderElement = new System.Windows.FrameworkElementFactory(typeof(System.Windows.Controls.Border));
+            borderElement.SetValue(System.Windows.Controls.Border.CornerRadiusProperty, new System.Windows.CornerRadius(14));
+            borderElement.SetValue(System.Windows.Controls.Border.BackgroundProperty, new System.Windows.TemplateBindingExtension(System.Windows.Controls.Button.BackgroundProperty));
+            borderElement.SetValue(System.Windows.Controls.Border.IsHitTestVisibleProperty, true);
+            var contentElement = new System.Windows.FrameworkElementFactory(typeof(System.Windows.Controls.ContentPresenter));
+            contentElement.SetValue(System.Windows.Controls.ContentPresenter.HorizontalAlignmentProperty, System.Windows.HorizontalAlignment.Center);
+            contentElement.SetValue(System.Windows.Controls.ContentPresenter.VerticalAlignmentProperty, System.Windows.VerticalAlignment.Center);
+            contentElement.SetValue(System.Windows.Controls.ContentPresenter.IsHitTestVisibleProperty, true);
+            borderElement.AppendChild(contentElement);
+            template.VisualTree = borderElement;
+            style.Setters.Add(new System.Windows.Setter(System.Windows.Controls.Button.TemplateProperty, template));
+            btn.Style = style;
+            
+            return btn;
+        }
+        
+        // 🎨 편집 버튼 생성
+        private System.Windows.Controls.Button CreateEditButton()
+        {
+            var btn = new System.Windows.Controls.Button
+            {
+                Content = "🎨",
+                Width = 28,
+                Height = 28,
+                FontSize = 16,
+                Foreground = System.Windows.Media.Brushes.White,
+                Background = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromArgb(240, 34, 197, 94)), // Green
+                BorderThickness = new System.Windows.Thickness(0),
+                Cursor = System.Windows.Input.Cursors.Hand,
+                HorizontalAlignment = System.Windows.HorizontalAlignment.Right,
+                VerticalAlignment = System.Windows.VerticalAlignment.Top,
                 Margin = new System.Windows.Thickness(0, 5, 40, 0), // 삭제 버튼 왼쪽에 배치
                 Focusable = false,
                 IsHitTestVisible = true
@@ -1494,7 +1501,11 @@ namespace ScreenshotDrag.Windows
                 
                 // ==================== RENAME BUTTON (PENCIL) ====================
                 var renameBtn = CreateRenameButton();
-                renameBtn.Margin = new System.Windows.Thickness(0, 5, 40, 0); // 삭제 버튼 왼쪽에 배치
+                // Margin은 CreateRenameButton()에서 이미 설정됨 (0, 5, 75, 0)
+                
+                // ==================== EDIT BUTTON (PALETTE) ====================
+                var editBtn = CreateEditButton();
+                // Margin은 CreateEditButton()에서 이미 설정됨 (0, 5, 40, 0)
                 
                 // Create grid with Row/Column definitions for proper layout
                 var thumbnailGrid = new System.Windows.Controls.Grid
@@ -1526,6 +1537,8 @@ namespace ScreenshotDrag.Windows
                 System.Windows.Controls.Panel.SetZIndex(numberBackground, 50);
                 thumbnailGrid.Children.Add(renameBtn);
                 System.Windows.Controls.Panel.SetZIndex(renameBtn, 1000);
+                thumbnailGrid.Children.Add(editBtn);
+                System.Windows.Controls.Panel.SetZIndex(editBtn, 1000);
                 thumbnailGrid.Children.Add(deleteBtn);
                 System.Windows.Controls.Panel.SetZIndex(deleteBtn, 1000);
 
@@ -1601,6 +1614,45 @@ namespace ScreenshotDrag.Windows
                 renameBtn.MouseLeave += (s, e) => {
                     renameBtn.Background = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromArgb(240, 59, 130, 246)); // Original blue
                 };
+                
+                // ==================== EDIT BUTTON EVENT ====================
+                // PreviewMouseLeftButtonDown은 제거 - Click 이벤트만 사용
+                
+                editBtn.Click += (s, e) => {
+                    System.Diagnostics.Debug.WriteLine("🎨 EDIT Click");
+                    e.Handled = true;
+                    
+                    // ✅ 썸네일 선택 및 포커스 초기화
+                    ClearAllSelections();
+                    System.Diagnostics.Debug.WriteLine("🎨 Cleared all thumbnail selections before opening editor");
+                    
+                    var idx = _thumbnailBorders.IndexOf(borderContainer);
+                    if (idx >= 0 && idx < _thumbnailBitmaps.Count)
+                    {
+                        System.Diagnostics.Debug.WriteLine($"🎨 Opening editor for thumbnail index {idx}");
+                        
+                        // 기존에 열린 창이 있으면 닫기
+                        if (_editorWindow != null && _editorWindow.IsVisible)
+                        {
+                            _editorWindow.Close();
+                        }
+                        
+                        // 기존 OpenEditorWindow 메서드 사용 (그 안에 ToolsReady 로직 통합)
+                        OpenEditorWindow(_thumbnailBitmaps[idx]);
+                    }
+                };
+                
+                editBtn.MouseEnter += (s, e) => {
+                    editBtn.Background = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromArgb(255, 52, 211, 153)); // Lighter green
+                    
+                    // ✅ 에디터 버튼에 마우스를 올리면 썸네일 선택 초기화
+                    ClearAllSelections();
+                    System.Diagnostics.Debug.WriteLine("🎨 Edit button hovered - cleared thumbnail selections");
+                };
+                
+                editBtn.MouseLeave += (s, e) => {
+                    editBtn.Background = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromArgb(240, 34, 197, 94)); // Green
+                };
 
                 // Add borderContainer to the list for selection management (최신 것이 맨 앞에)
                 _thumbnailBorders.Insert(0, borderContainer);
@@ -1636,9 +1688,22 @@ namespace ScreenshotDrag.Windows
                 
                 // Add visual feedback for better UX - show overlay on hover
                 borderContainer.MouseEnter += (s, e) => {
-                    // Change border to blue to indicate draggable
-                    borderContainer.BorderBrush = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromArgb(255, 59, 130, 246)); // Bright blue
-                    borderContainer.BorderThickness = new System.Windows.Thickness(3);
+                    var idx = _thumbnailBorders.IndexOf(borderContainer);
+                    
+                    // ✅ 선택된 썸네일이면 빨간색, 선택 안 된 썸네일이면 파란색
+                    if (_selectedThumbnailIndices.Contains(idx))
+                    {
+                        // 이미 선택된 썸네일은 빨간색 유지
+                        borderContainer.BorderBrush = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromArgb(255, 255, 0, 0)); // Red
+                        borderContainer.BorderThickness = new System.Windows.Thickness(3);
+                    }
+                    else
+                    {
+                        // 선택 안 된 썸네일은 파란색으로 표시 (드래그 가능 표시)
+                        borderContainer.BorderBrush = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromArgb(255, 59, 130, 246)); // Bright blue
+                        borderContainer.BorderThickness = new System.Windows.Thickness(3);
+                    }
+                    
                     // Show semi-transparent blue overlay
                     hoverOverlay.Background = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromArgb(40, 59, 130, 246)); // 40 alpha
                     // Change cursor to hand
@@ -1646,15 +1711,23 @@ namespace ScreenshotDrag.Windows
                 }; 
                 
                 borderContainer.MouseLeave += (s, e) => {
-                    // Only reset if not dragging and not selected
                     var idx = _thumbnailBorders.IndexOf(borderContainer);
-                    if (!_selectedThumbnailIndices.Contains(idx))
+                    
+                    if (_selectedThumbnailIndices.Contains(idx))
                     {
+                        // 선택된 썸네일은 빨간색 유지
+                        borderContainer.BorderBrush = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromArgb(255, 255, 0, 0)); // Red
+                        borderContainer.BorderThickness = new System.Windows.Thickness(3);
+                    }
+                    else
+                    {
+                        // 선택 안 된 썸네일은 투명하게
                         borderContainer.BorderBrush = System.Windows.Media.Brushes.Transparent;
                         borderContainer.BorderThickness = new System.Windows.Thickness(2);
-                        hoverOverlay.Background = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromArgb(0, 59, 130, 246));
-                        borderContainer.Cursor = System.Windows.Input.Cursors.Arrow;
                     }
+                    
+                    hoverOverlay.Background = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromArgb(0, 59, 130, 246));
+                    borderContainer.Cursor = System.Windows.Input.Cursors.Arrow;
                 };
 
                 // Track mouse down position and time for click duration
@@ -1668,7 +1741,7 @@ namespace ScreenshotDrag.Windows
                     var pos = e.GetPosition(borderContainer);
                     System.Diagnostics.Debug.WriteLine($"📷 BorderContainer PreviewMouseLeftButtonDown - Position: ({pos.X:F0}, {pos.Y:F0}), OriginalSource: {e.OriginalSource?.GetType().Name}");
                     
-                    // Check if click is on delete button or any of its child elements
+                    // Check if click is on delete button, edit button, or rename button or any of their child elements
                     var source = e.OriginalSource as System.Windows.DependencyObject;
                     while (source != null && source != borderContainer)
                     {
@@ -1679,11 +1752,25 @@ namespace ScreenshotDrag.Windows
                             return; // Don't handle - let button handle it
                         }
                         
-                        // Check if this is a child of the delete button
-                        var parent = System.Windows.Media.VisualTreeHelper.GetParent(source);
-                        if (parent == deleteBtn)
+                        if (source == editBtn)
                         {
-                            System.Diagnostics.Debug.WriteLine("🗑️ CLICK ON DELETE BUTTON CHILD - IGNORING THUMBNAIL SELECTION (NOT HANDLING EVENT!)");
+                            System.Diagnostics.Debug.WriteLine("🎨 CLICK ON EDIT BUTTON - IGNORING THUMBNAIL SELECTION (NOT HANDLING EVENT!)");
+                            // ❌ e.Handled = true를 설정하지 않음! 버튼 이벤트가 발생하도록 허용
+                            return; // Don't handle - let button handle it
+                        }
+                        
+                        if (source == renameBtn)
+                        {
+                            System.Diagnostics.Debug.WriteLine("✏️ CLICK ON RENAME BUTTON - IGNORING THUMBNAIL SELECTION (NOT HANDLING EVENT!)");
+                            // ❌ e.Handled = true를 설정하지 않음! 버튼 이벤트가 발생하도록 허용
+                            return; // Don't handle - let button handle it
+                        }
+                        
+                        // Check if this is a child of any button
+                        var parent = System.Windows.Media.VisualTreeHelper.GetParent(source);
+                        if (parent == deleteBtn || parent == editBtn || parent == renameBtn)
+                        {
+                            System.Diagnostics.Debug.WriteLine("🔘 CLICK ON BUTTON CHILD - IGNORING THUMBNAIL SELECTION (NOT HANDLING EVENT!)");
                             // ❌ e.Handled = true를 설정하지 않음! 버튼 이벤트가 발생하도록 허용
                             return;
                         }
@@ -2313,6 +2400,9 @@ namespace ScreenshotDrag.Windows
 
         private void OpenFolderButton_Click(object sender, RoutedEventArgs e)
         {
+            // 메인창을 활성화하여 버튼 이벤트가 제대로 처리되도록 함
+            this.Activate();
+            
             try
             {
                 // Open the folder manager window
@@ -2337,6 +2427,9 @@ namespace ScreenshotDrag.Windows
         {
             System.Diagnostics.Debug.WriteLine("🗑️🗑️🗑️ Clear All button clicked - COMPLETE RESET");
             WriteDebugLog("🗑️🗑️🗑️ Clear All button clicked - COMPLETE RESET");
+            
+            // 메인창을 활성화하여 버튼 이벤트가 제대로 처리되도록 함
+            this.Activate();
             
             // Save count for logging
             int count = _thumbnailBitmaps.Count;
@@ -2512,6 +2605,24 @@ namespace ScreenshotDrag.Windows
             }), System.Windows.Threading.DispatcherPriority.Loaded);
         }
 
+        private void MainWindow_Activated(object? sender, EventArgs e)
+        {
+            // 메인창이 활성화될 때 편집창도 같은 레이어로 이동
+            if (_currentEditorWindow != null && _currentEditorWindow.IsVisible)
+            {
+                try
+                {
+                    // 편집창을 메인창과 같은 Z-Order로 설정
+                    _currentEditorWindow.Topmost = this.Topmost;
+                    _currentEditorWindow.Activate();
+                }
+                catch (Exception ex)
+                {
+                    System.Diagnostics.Debug.WriteLine($"⚠️ Failed to sync editor window layer: {ex.Message}");
+                }
+            }
+        }
+
         private void MainWindow_Closing(object sender, System.ComponentModel.CancelEventArgs e)
         {
             // 트레이에서 Exit를 선택한 경우는 그냥 종료
@@ -2663,18 +2774,16 @@ namespace ScreenshotDrag.Windows
         {
             if (index < 0 || index >= _thumbnailBorders.Count) return;
 
-            // Clear previous single selection
-            if (_selectedThumbnailIndex >= 0 && _selectedThumbnailIndex < _thumbnailBorders.Count)
-            {
-                if (!_selectedThumbnailIndices.Contains(_selectedThumbnailIndex))
-                {
-                    _thumbnailBorders[_selectedThumbnailIndex].Style = _cachedThumbnailBorderStyle;
-                }
-            }
+            // ✅ 모든 기존 선택 제거
+            ClearAllSelections();
 
             // Set new single selection
             _selectedThumbnailIndex = index;
             _selectedThumbnailIndices.Add(index);
+            
+            // ✅ BorderBrush와 BorderThickness를 명시적으로 설정
+            _thumbnailBorders[index].BorderBrush = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromArgb(255, 255, 0, 0)); // Red
+            _thumbnailBorders[index].BorderThickness = new System.Windows.Thickness(3);
             _thumbnailBorders[index].Style = _cachedSelectedThumbnailBorderStyle;
 
             // Add to selection order if not already present
@@ -2687,21 +2796,8 @@ namespace ScreenshotDrag.Windows
             UpdateSelectionNumbers();
 
             // Open editor window for selected image (only if capture toolbar is not active AND not in continuous mode)
-            if (!_isContinuousCaptureMode && (_captureToolbar == null || !_captureToolbar.IsVisible))
-            {
-                OpenEditorWindow();
-            }
-            else
-            {
-                if (_isContinuousCaptureMode)
-                {
-                    WriteDebugLog("🔄 Continuous mode: skipping editor window opening in SelectThumbnail");
-                }
-                else
-                {
-                    System.Diagnostics.Debug.WriteLine("🎨 Capture toolbar is active - deferring editor window opening");
-                }
-            }
+            // ✅ 에디터는 이제 편집 버튼(🎨)으로만 수동으로 열림
+            System.Diagnostics.Debug.WriteLine("🎨 Thumbnail selected - use Edit button (🎨) to open editor");
 
             // Ensure focus for keyboard input
             this.Focus();
@@ -2746,21 +2842,8 @@ namespace ScreenshotDrag.Windows
             UpdateSelectionNumbers();
             
             // Open editor window based on selection (only if capture toolbar is not active AND not in continuous mode)
-            if (!_isContinuousCaptureMode && (_captureToolbar == null || !_captureToolbar.IsVisible))
-            {
-                OpenEditorWindow();
-            }
-            else
-            {
-                if (_isContinuousCaptureMode)
-                {
-                    WriteDebugLog("🔄 Continuous mode: skipping editor window opening in ToggleThumbnailSelection");
-                }
-                else
-                {
-                    System.Diagnostics.Debug.WriteLine("🎨 Capture toolbar is active - deferring editor window opening");
-                }
-            }
+            // ✅ 에디터는 이제 편집 버튼(🎨)으로만 수동으로 열림
+            System.Diagnostics.Debug.WriteLine("🎨 Thumbnail toggled - use Edit button (🎨) to open editor");
 
             // Ensure focus for keyboard input
             this.Focus();
@@ -2772,6 +2855,9 @@ namespace ScreenshotDrag.Windows
             {
                 if (index >= 0 && index < _thumbnailBorders.Count)
                 {
+                    // ✅ BorderBrush를 먼저 초기화 후 Style 적용
+                    _thumbnailBorders[index].BorderBrush = System.Windows.Media.Brushes.Transparent;
+                    _thumbnailBorders[index].BorderThickness = new System.Windows.Thickness(2);
                     _thumbnailBorders[index].Style = _cachedThumbnailBorderStyle;
                 }
             }
@@ -3201,12 +3287,12 @@ namespace ScreenshotDrag.Windows
             
             System.Diagnostics.Debug.WriteLine($"📐 Canvas size: {requiredWidth}x{requiredHeight}, Rows: {rows}, Thumbnails: {thumbnailCount}");
             System.Diagnostics.Debug.WriteLine($"📏 Layout: Window={this.ActualWidth}x{this.ActualHeight}, Available={availableWidth}, StartX={startX}, ItemsPerRow={itemsPerRow}");
-            System.Diagnostics.Debug.WriteLine($"🔍 ScrollViewer: Viewport={CapturesScrollViewer.ActualWidth}x{CapturesScrollViewer.ActualHeight}, Extent={CapturesScrollViewer.ExtentWidth}x{CapturesScrollViewer.ExtentHeight}");
+            System.Diagnostics.Debug.WriteLine($"🔍 ScrollViewer: Viewport={CapturesScrollViewer?.ActualWidth ?? 0}x{CapturesScrollViewer?.ActualHeight ?? 0}, Extent={CapturesScrollViewer?.ExtentWidth ?? 0}x{CapturesScrollViewer?.ExtentHeight ?? 0}");
         }
 
         private void CapturedImagesPanel_MouseLeftButtonDown(object sender, System.Windows.Input.MouseButtonEventArgs e)
         {
-            System.Diagnostics.Debug.WriteLine($"🖱️ MouseLeftButtonDown - Sender: {sender?.GetType().Name}, OriginalSource: {e.OriginalSource?.GetType().Name}");
+            System.Diagnostics.Debug.WriteLine($"🖱️ MouseLeftButtonDown - Sender: {sender?.GetType().Name}, OriginalSource: {e.OriginalSource?.GetType().Name ?? "null"}");
             
             // Check if clicking on empty space (not on any thumbnail)
             var clickedElement = e.OriginalSource as System.Windows.DependencyObject;
@@ -3762,7 +3848,7 @@ namespace ScreenshotDrag.Windows
         private void CalculateAndSetWindowPositions()
         {
             // Use EXACT same position calculation as capture (HideCaptureToolbar method)
-            bool willOpenEditor = EditModeCheckBox.IsChecked == true;
+            bool willOpenEditor = false; // ✅ 에디터는 버튼으로만 열림
             var screen = System.Windows.Forms.Screen.PrimaryScreen;
             if (screen == null) return;
             var workingArea = screen.WorkingArea;
@@ -3868,105 +3954,86 @@ namespace ScreenshotDrag.Windows
         
         #region Editor Window Methods
         
-        private void OpenEditorWindow()
+        // 🎨 오버로드: 특정 이미지를 에디터로 열기 (편집 버튼 클릭 시 사용)
+        private void OpenEditorWindow(System.Drawing.Bitmap bitmap)
         {
-            // 편집모드가 활성화될 때 현재 위치를 저장
-            if (EditModeCheckBox.IsChecked == true)
+            System.Diagnostics.Debug.WriteLine($"🎨 OpenEditorWindow called with specific bitmap: {bitmap.Width}x{bitmap.Height}");
+            FileLogger.Log($"🎨 Opening editor for bitmap: {bitmap.Width}x{bitmap.Height}");
+            
+            // ✅ 기존 창이 있으면 닫기 (항상 새 창 생성)
+            if (_editorWindow != null && _editorWindow.IsVisible)
             {
-                _savedEditorModeLeft = this.Left;
-                _savedEditorModeTop = this.Top;
-                System.Diagnostics.Debug.WriteLine($"🎨 OpenEditorWindow - 편집모드 위치 저장: ({_savedEditorModeLeft}, {_savedEditorModeTop})");
+                _editorWindow.Close();
+                _editorWindow = null;
+                System.Diagnostics.Debug.WriteLine("🎨 Closed existing editor window");
             }
             
-            // 연속 캡처 모드에서는 절대 편집 창을 열지 않음 (최우선 체크)
-            if (_isContinuousCaptureMode)
+            // 1단계: 에디터 창 생성
+            System.Diagnostics.Debug.WriteLine("🎨 Step 1: Creating editor window...");
+            FileLogger.Log("🎨 Step 1: Creating editor window...");
+            _editorWindow = new EditorWindow(bitmap);
+            _currentEditorWindow = _editorWindow; // 레이어 동기화를 위한 참조 저장
+            
+            // Subscribe to image change events
+            _editorWindow.ImageChanged += EditorWindow_ImageChanged;
+            
+            // Handle window close
+            _editorWindow.Closed += (s, e) =>
             {
-                System.Diagnostics.Debug.WriteLine("🔄 Continuous capture mode active: blocking editor window");
+                if (_editorWindow != null)
+                {
+                    _editorWindow.ImageChanged -= EditorWindow_ImageChanged;
+                    _currentEditorWindow = null; // 레이어 동기화 참조 정리
+                }
+                _editorWindow = null;
+            };
+            
+            // Set position before showing
+            _editorWindow.Left = this.Left + this.ActualWidth + 10; // 10px gap from main window
+            _editorWindow.Top = this.Top; // Same vertical position as main window
+            _editorWindow.WindowStartupLocation = WindowStartupLocation.Manual;
+            
+            // ✅ 도구 준비 완료 이벤트 구독
+            _editorWindow.ToolsReady += (isReady) =>
+            {
+                System.Diagnostics.Debug.WriteLine($"🎨 ToolsReady event: isReady={isReady}");
                 
-                // 편집 창이 열려있으면 강제로 닫기
-                if (_editorWindow != null)
+                if (isReady)
                 {
-                    _editorWindow.Close();
-                    _editorWindow = null;
-                }
-                return;
-            }
-            
-            // 편집 모드가 비활성화되어 있으면 편집 창을 열지 않음
-            if (EditModeCheckBox.IsChecked == false)
-            {
-                // 편집 창이 열려있으면 닫기
-                if (_editorWindow != null)
-                {
-                    _editorWindow.Close();
-                    _editorWindow = null;
-                }
-                return;
-            }
-            
-            if (_selectedThumbnailIndices.Count == 0)
-            {
-                // 선택된 이미지가 없으면 편집 창 닫기
-                if (_editorWindow != null)
-                {
-                    _editorWindow.Close();
-                    _editorWindow = null;
-                }
-                return;
-            }
-            
-            // 첫 번째 선택된 이미지 가져오기
-            var selectedIndex = _selectedThumbnailIndices.First();
-            if (selectedIndex < 0 || selectedIndex >= _thumbnailBitmaps.Count)
-                return;
-            
-            var bitmap = _thumbnailBitmaps[selectedIndex];
-            
-            // 편집 창이 이미 열려있으면 이미지만 업데이트
-            if (_editorWindow != null)
-            {
-                _editorWindow.LoadNewImage(bitmap);
-                // 연속 캡처 모드에서는 창을 앞으로 가져오지 않음
-                if (!_isContinuousCaptureMode)
-                {
-                    _editorWindow.Activate(); // 창을 앞으로 가져오기
-                    WriteDebugLog("🎨 Editor window activated for image update");
+                    // 도구가 준비되었으면 창 표시 및 강제 활성화
+                    _editorWindow.Dispatcher.BeginInvoke(new Action(() =>
+                    {
+                        System.Diagnostics.Debug.WriteLine("✅ Editor tools are ready, activating window");
+                        
+                        // ✅ 강제 활성화: Topmost 트릭 사용
+                        _editorWindow.Topmost = true;
+                        _editorWindow.Activate();
+                        _editorWindow.Focus();
+                        _editorWindow.Topmost = false;
+                        
+                        System.Diagnostics.Debug.WriteLine("✅ Editor window activated");
+                    }), System.Windows.Threading.DispatcherPriority.Loaded);
                 }
                 else
                 {
-                    WriteDebugLog("🔄 Continuous mode: skipping editor window activation");
+                    System.Diagnostics.Debug.WriteLine("❌ Editor tools NOT ready, cannot activate window");
                 }
-            }
-            else
-            {
-                // Create new editor window
-                _editorWindow = new EditorWindow(bitmap);
-                
-                // Subscribe to image change events
-                _editorWindow.ImageChanged += EditorWindow_ImageChanged;
-                
-                // Handle window close
-                _editorWindow.Closed += (s, e) =>
-                {
-                    if (_editorWindow != null)
-                    {
-                        _editorWindow.ImageChanged -= EditorWindow_ImageChanged;
-                    }
-                    _editorWindow = null;
-                };
-                
-                // Set position before showing to prevent jump
-                // Position editor window right next to main window
-                _editorWindow.Left = this.Left + this.ActualWidth + 10; // 10px gap from main window
-                _editorWindow.Top = this.Top; // Same vertical position as main window
-                _editorWindow.WindowStartupLocation = WindowStartupLocation.Manual;
-                
-                // Show editor window smoothly
-                _editorWindow.Show();
-                
-                WriteDebugLog($"🎨 Editor window opened");
-            }
+            };
+            
+            System.Diagnostics.Debug.WriteLine("✅ Step 1 complete: Editor window created with ToolsReady subscription");
+            FileLogger.Log("✅ Step 1 complete: Editor window created with ToolsReady subscription");
+            
+            // 2단계: 창을 Show (도구 준비 후 활성화는 ToolsReady 이벤트에서 처리)
+            System.Diagnostics.Debug.WriteLine("🎨 Step 2: Showing editor window...");
+            FileLogger.Log("🎨 Step 2: Showing editor window...");
+            
+            _editorWindow.Show();
+            
+            System.Diagnostics.Debug.WriteLine("✅ Editor window shown, waiting for tools to be ready...");
+            FileLogger.Log("✅ Editor window shown, waiting for tools to be ready...");
         }
+        
+        // ✅ OpenEditorWindow() 메서드 제거됨 - 이제 편집 버튼(🎨)으로만 에디터 열기
         
         public void RestoreEditorWindow()
         {
@@ -4087,34 +4154,7 @@ namespace ScreenshotDrag.Windows
             e.Handled = true;
         }
         
-        private void EditModeCheckBox_Changed(object sender, System.Windows.RoutedEventArgs e)
-        {
-            // 편집 모드가 비활성화되면 편집 창을 닫음
-            if (EditModeCheckBox.IsChecked == false)
-            {
-                if (_editorWindow != null)
-                {
-                    _editorWindow.Close();
-                    _editorWindow = null;
-                }
-                System.Diagnostics.Debug.WriteLine("🎨 편집 모드 비활성화 - 편집창 닫힘");
-            }
-            else
-            {
-                // 편집 모드가 활성화되면 현재 위치를 저장
-                _savedEditorModeLeft = this.Left;
-                _savedEditorModeTop = this.Top;
-                System.Diagnostics.Debug.WriteLine($"🎨 편집 모드 활성화 - 위치 저장: ({_savedEditorModeLeft}, {_savedEditorModeTop})");
-                
-                // 편집 모드가 활성화되고 선택된 이미지가 있으면 편집 창 열기
-                // BUT NOT during continuous capture mode
-                if (_selectedThumbnailIndices.Count > 0 && !_isContinuousCaptureMode)
-                {
-                    OpenEditorWindow();
-                }
-                System.Diagnostics.Debug.WriteLine($"🎨 편집 모드 활성화 - IsContinuousMode: {_isContinuousCaptureMode}");
-            }
-        }
+        // ✅ EditModeCheckBox_Changed 이벤트 핸들러 제거됨 - 체크박스 자체가 제거됨
         
         #endregion
 
@@ -4139,8 +4179,12 @@ namespace ScreenshotDrag.Windows
             this.Close();
         }
 
+        
         private void SettingsButton_Click(object sender, RoutedEventArgs e)
         {
+            // 메인창을 활성화하여 버튼 이벤트가 제대로 처리되도록 함
+            this.Activate();
+            
             // Open settings window
             try
             {
@@ -4162,6 +4206,9 @@ namespace ScreenshotDrag.Windows
 
         private void FeedbackButton_Click(object sender, RoutedEventArgs e)
         {
+            // 메인창을 활성화하여 버튼 이벤트가 제대로 처리되도록 함
+            this.Activate();
+            
             // Open feedback window
             try
             {
@@ -4190,8 +4237,6 @@ namespace ScreenshotDrag.Windows
                 var screenTop = SystemParameters.WorkArea.Top;
                 var mainWindowTop = this.Top;
                 var mainWindowHeight = this.Height;
-                var feedbackHeight = 500; // Estimated feedback window height
-                
                 // Position feedback window above main window
                 feedbackWindow.Top = mainWindowTop - 100; // 100px higher than main window
                 
@@ -4399,6 +4444,9 @@ namespace ScreenshotDrag.Windows
                 if (_isContinuousCaptureMode)
                 {
                     _isContinuousCaptureMode = false;
+                    
+                    // ✅ 에디터 모드 체크박스 제거됨
+                    
                     System.Diagnostics.Debug.WriteLine("🔄 Exited continuous capture mode due to upgrade popup");
                 }
 
