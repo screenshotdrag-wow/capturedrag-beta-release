@@ -14,9 +14,6 @@ namespace ScreenshotDrag.Utils
         private const int MAX_FEEDBACKS_PER_DAY = 30;  // 하루 30개 (충분히 넉넉한 제한)
         private const string RATE_LIMIT_FILE = "feedback_rate_limit.json";
         
-        // 개발/테스트 중에는 제한을 비활성화할 수 있습니다
-        private const bool DISABLE_RATE_LIMITING = false; // true로 설정하면 제한 비활성화
-
         /// <summary>
         /// 피드백 전송이 허용되는지 확인합니다.
         /// </summary>
@@ -25,11 +22,6 @@ namespace ScreenshotDrag.Utils
         {
             try
             {
-                // 개발/테스트 중에는 제한 비활성화
-                if (DISABLE_RATE_LIMITING)
-                {
-                    return (true, "Rate limiting disabled for development");
-                }
                 
                 var rateLimitData = LoadRateLimitData();
                 var now = DateTime.Now;

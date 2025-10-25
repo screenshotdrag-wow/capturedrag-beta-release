@@ -27,6 +27,7 @@ namespace ScreenshotDrag.Windows
         private System.Drawing.Bitmap _workingBitmap;
         
         public event Action<System.Drawing.Bitmap>? ImageChanged;
+        public event Action<bool>? ToolsReady;
         
         // 메인창 참조 (레이어 동기화용)
         private MainWindow? _mainWindow = null;
@@ -65,9 +66,6 @@ namespace ScreenshotDrag.Windows
         
         public EditorWindow(System.Drawing.Bitmap bitmap)
         {
-            System.Diagnostics.Debug.WriteLine("🎨 EditorWindow constructor started");
-            FileLogger.Log("🎨 EditorWindow constructor started");
-            
             InitializeComponent();
             
             _originalBitmap = (System.Drawing.Bitmap)bitmap.Clone();
@@ -81,103 +79,130 @@ namespace ScreenshotDrag.Windows
             this.Deactivated += EditorWindow_Deactivated;
             this.IsVisibleChanged += EditorWindow_IsVisibleChanged;
             
-            System.Diagnostics.Debug.WriteLine("✅ EditorWindow constructor completed - waiting for Loaded event");
-            FileLogger.Log("✅ EditorWindow constructor completed - waiting for Loaded event");
-        }
-        
-        // ✅ 에디터 도구 준비 완료 이벤트
-        public event Action<bool>? ToolsReady;
-        
-        private void EditorWindow_Loaded(object sender, RoutedEventArgs e)
-        {
-            FileLogger.Log("🎨 EditorWindow_Loaded event fired");
+            // Show invisible hotspot for Free license
+            // var license = LicenseManager.GetLicenseType();
+            // ProHotspot.Visibility = license == LicenseType.Free ? Visibility.Visible : Visibility.Collapsed;
             
-            // ✅ Loaded 이벤트에서 도구 초기화 (UI 요소가 준비된 후)
-            System.Diagnostics.Debug.WriteLine("🎨 Initializing editor tools in Loaded event...");
-            FileLogger.Log("🎨 Initializing editor tools in Loaded event...");
+            // Loaded 이벤트에서 초기화 (더 일찍 실행됨)
+            this.Loaded += EditorWindow_Loaded;
             
-            SetupEventHandlers();
-            SetDefaultToolAndColor();
-            
-            // ✅ 도구 준비 완료 확인 및 이벤트 발생
-            this.Dispatcher.BeginInvoke(new Action(() =>
-            {
+            // UI가 완전히 렌더링된 후 초기화 (ContentRendered가 Loaded보다 늦음)
+            this.ContentRendered += (s, e) => {
+                System.Diagnostics.Debug.WriteLine("🎨 EditorWindow ContentRendered event fired");
                 try
                 {
-                    // 도구가 실제로 준비되었는지 확인
-                    bool toolsAreReady = CheckToolsReady();
+                    // UI 요소들이 제대로 로드되었는지 확인
+                    System.Diagnostics.Debug.WriteLine($"🎨 PenToolButton: {PenToolButton != null}");
+                    System.Diagnostics.Debug.WriteLine($"🎨 PenSubPropertiesPopup: {PenSubPropertiesPopup != null}");
+                    System.Diagnostics.Debug.WriteLine($"🎨 PenStrokeWidthSlider: {PenStrokeWidthSlider != null}");
+                    System.Diagnostics.Debug.WriteLine($"🎨 PenStrokeWidthValue: {PenStrokeWidthValue != null}");
+                    System.Diagnostics.Debug.WriteLine($"🎨 PenColorPanel: {PenColorPanel != null}");
+                    System.Diagnostics.Debug.WriteLine($"🎨 ColorPanel: {ColorPanel != null}");
                     
-                    if (toolsAreReady)
+                    LoadImage();
+                    
+                    // 도구 초기화를 한 번 더 시도 (확실하게)
+                    if (string.IsNullOrEmpty(_currentTool))
                     {
-                        System.Diagnostics.Debug.WriteLine("✅ Editor tools are ready - invoking ToolsReady event");
-                        FileLogger.Log("✅ Editor tools are ready - invoking ToolsReady event");
-                        
-                        // ToolsReady 이벤트 발생 (활성화는 MainWindow에서 처리)
-                        ToolsReady?.Invoke(true);
-                    }
-                    else
-                    {
-                        System.Diagnostics.Debug.WriteLine("❌ Editor tools are NOT ready");
-                        FileLogger.Log("❌ Editor tools are NOT ready");
-                        ToolsReady?.Invoke(false);
+                        System.Diagnostics.Debug.WriteLine("🎨 ContentRendered: Tool not initialized, calling SetDefaultToolAndColor");
+                    SetDefaultToolAndColor();
                     }
                 }
                 catch (Exception ex)
                 {
-                    System.Diagnostics.Debug.WriteLine($"❌ Error checking tools readiness: {ex.Message}");
-                    FileLogger.Log($"❌ Error checking tools readiness: {ex.Message}");
-                    ToolsReady?.Invoke(false);
+                    System.Diagnostics.Debug.WriteLine($"❌ Initialization failed: {ex.Message}");
+                    System.Diagnostics.Debug.WriteLine($"❌ Stack trace: {ex.StackTrace}");
                 }
-            }), System.Windows.Threading.DispatcherPriority.Loaded);
+            };
+        }
+        
+        private void EditorWindow_Loaded(object sender, RoutedEventArgs e)
+        {
+            FileLogger.Log("🎨 EditorWindow_Loaded event fired");
+            try
+            {
+                // 이벤트 핸들러 설정 (Loaded에서 한 번만)
+                SetupEventHandlers();
+                
+                // 기본 도구 초기화
+                FileLogger.Log("🎨 Loaded: Calling SetDefaultToolAndColor");
+                SetDefaultToolAndColor();
+                
+                // Dispatcher를 사용하여 펜 버튼 클릭 시뮬레이션 (가장 확실한 방법)
+                Dispatcher.BeginInvoke(new Action(() =>
+                {
+                    try
+                    {
+                        if (PenToolButton != null)
+                        {
+                            FileLogger.Log("🎨 Simulating PenToolButton click");
+                            
+                            // 펜 버튼의 Click 이벤트를 발생시킴
+                            PenToolButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                            
+                            FileLogger.Log("✅ PenToolButton click simulated successfully");
+                        }
+                        else
+                        {
+                            FileLogger.Log("❌ PenToolButton is null, cannot simulate click");
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        FileLogger.Log($"❌ Failed to simulate click: {ex.Message}");
+                    }
+                }), DispatcherPriority.ApplicationIdle);
+                
+                FileLogger.Log($"🎨 Loaded: Current tool after init: '{_currentTool}'");
+                
+                // ✅ 도구 준비 완료 확인 및 이벤트 발생
+                this.Dispatcher.BeginInvoke(new Action(() =>
+                {
+                    try
+                    {
+                        // 도구가 실제로 준비되었는지 확인
+                        bool toolsAreReady = CheckToolsReady();
+                        
+                        if (toolsAreReady)
+                        {
+                            System.Diagnostics.Debug.WriteLine("✅ Editor tools are ready - invoking ToolsReady event");
+                            FileLogger.Log("✅ Editor tools are ready - invoking ToolsReady event");
+                            
+                            // ToolsReady 이벤트 발생 (활성화는 MainWindow에서 처리)
+                            ToolsReady?.Invoke(true);
+                        }
+                        else
+                        {
+                            System.Diagnostics.Debug.WriteLine("❌ Editor tools are NOT ready");
+                            FileLogger.Log("❌ Editor tools are NOT ready");
+                            ToolsReady?.Invoke(false);
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        System.Diagnostics.Debug.WriteLine($"❌ Error checking tools readiness: {ex.Message}");
+                        FileLogger.Log($"❌ Error checking tools readiness: {ex.Message}");
+                        ToolsReady?.Invoke(false);
+                    }
+                }), System.Windows.Threading.DispatcherPriority.Loaded);
+            }
+            catch (Exception ex)
+            {
+                FileLogger.Log($"❌ EditorWindow_Loaded failed: {ex.Message}");
+            }
         }
         
         private bool CheckToolsReady()
         {
-            try
-            {
-                // 주요 도구들이 null이 아니고 올바르게 초기화되었는지 확인
-                bool penButtonReady = PenToolButton != null;
-                bool arrowButtonReady = ArrowToolButton != null;
-                bool canvasReady = EditorCanvas != null;
-                
-                // 현재 도구가 설정되어 있는지 확인
-                bool toolSet = !string.IsNullOrEmpty(_currentTool) && _currentTool == "Pen";
-                bool colorSet = _currentBrush != null && _strokeWidth > 0;
-                
-                bool allReady = penButtonReady && arrowButtonReady && canvasReady && toolSet && colorSet;
-                
-                System.Diagnostics.Debug.WriteLine($"🔍 Tools readiness check: PenButton={penButtonReady}, ArrowButton={arrowButtonReady}, Canvas={canvasReady}, Tool={toolSet}, Color={colorSet}, All={allReady}");
-                FileLogger.Log($"🔍 Tools readiness check: PenButton={penButtonReady}, ArrowButton={arrowButtonReady}, Canvas={canvasReady}, Tool={toolSet}, Color={colorSet}, All={allReady}");
-                
-                return allReady;
-            }
-            catch (Exception ex)
-            {
-                System.Diagnostics.Debug.WriteLine($"❌ Error in CheckToolsReady: {ex.Message}");
-                FileLogger.Log($"❌ Error in CheckToolsReady: {ex.Message}");
-                return false;
-            }
-        }
-        
-        private void EditorWindow_MouseDown(object sender, MouseButtonEventArgs e)
-        {
-            System.Diagnostics.Debug.WriteLine("🖱️ EditorWindow_MouseDown");
-            FileLogger.Log("🖱️ EditorWindow_MouseDown - activating window");
+            // 도구 UI 요소들이 제대로 로드되었는지 확인
+            bool penToolReady = PenToolButton != null;
+            bool toolsReady = penToolReady;
             
-            // 창 활성화
-            this.Activate();
-            this.Focus();
+            System.Diagnostics.Debug.WriteLine($"🎨 CheckToolsReady: PenToolButton={penToolReady}, Overall={toolsReady}");
+            FileLogger.Log($"🎨 CheckToolsReady: PenToolButton={penToolReady}, Overall={toolsReady}");
             
-            // 활성화 버튼 숨기기
-            if (ActivateButton != null && ActivateButton.Visibility != Visibility.Collapsed)
-            {
-                ActivateButton.Visibility = Visibility.Collapsed;
-                System.Diagnostics.Debug.WriteLine("✅ Window activated from mouse click");
-                FileLogger.Log("✅ Window activated from mouse click");
-            }
+            return toolsReady;
         }
-        
-
         
         // Implement IDisposable to properly clean up resources
         protected override void OnClosed(EventArgs e)
@@ -226,13 +251,14 @@ namespace ScreenshotDrag.Windows
         public void LoadImage()
         {
             System.Diagnostics.Debug.WriteLine("🎨 LoadImage called");
+            FileLogger.Log("🎨 LoadImage called");
             
-            // 이미지가 이미 로드되어 있으면 스킵
-            if (ImageDisplay.Source != null)
-            {
-                System.Diagnostics.Debug.WriteLine("🎨 Image already loaded, skipping image loading");
-                return;
-            }
+            // 이미지가 이미 로드되어 있으면 스킵 (테스트를 위해 주석 처리)
+            // if (ImageDisplay.Source != null)
+            // {
+            //     System.Diagnostics.Debug.WriteLine("🎨 Image already loaded, skipping image loading");
+            //     return;
+            // }
             
             // 에디터창 크기에 딱 맞춰서 이미지 크기 조정
             double targetCanvasWidth = 800;  // 기본 너비
@@ -301,9 +327,17 @@ namespace ScreenshotDrag.Windows
                 ImageDisplay.Source = bitmapImage;
             }
             
-            // 캔버스 크기를 조정된 이미지 크기에 맞춤
+            // 캔버스와 컨테이너 크기를 조정된 이미지 크기에 맞춤
             EditorCanvas.Width = _workingBitmap.Width;
             EditorCanvas.Height = _workingBitmap.Height;
+            
+            // CanvasContainer는 XAML에 없을 수 있으므로 FindName으로 찾기
+            var canvasContainer = this.FindName("CanvasContainer") as FrameworkElement;
+            if (canvasContainer != null)
+            {
+                canvasContainer.Width = _workingBitmap.Width;
+                canvasContainer.Height = _workingBitmap.Height;
+            }
             
             // 캔버스 중앙 정렬
             UpdateCanvasSize();
@@ -459,7 +493,11 @@ namespace ScreenshotDrag.Windows
             scaleTransform.CenterX = EditorCanvas.Width / 2;
             scaleTransform.CenterY = EditorCanvas.Height / 2;
             
-            EditorCanvas.RenderTransform = scaleTransform;
+            var canvasContainer = this.FindName("CanvasContainer") as FrameworkElement;
+            if (canvasContainer != null)
+            {
+                canvasContainer.RenderTransform = scaleTransform;
+            }
             StatusText.Text = $"Zoom: {_zoomLevel:F1}x (Wheel: fast zoom, Ctrl+Wheel: precise zoom)";
         }
         
@@ -517,7 +555,11 @@ namespace ScreenshotDrag.Windows
                 transformGroup.Children.Add(translateBack);
                 transformGroup.Children.Add(panTransform);
                 
-                EditorCanvas.RenderTransform = transformGroup;
+                var canvasContainer = this.FindName("CanvasContainer") as FrameworkElement;
+                if (canvasContainer != null)
+                {
+                    canvasContainer.RenderTransform = transformGroup;
+                }
                 StatusText.Text = $"Zoom: {_zoomLevel:F1}x (Wheel: fast zoom, Ctrl+Wheel: precise zoom, Drag: pan)";
             }
             catch (Exception ex)
@@ -546,12 +588,59 @@ namespace ScreenshotDrag.Windows
             }
         }
         
+        private void EditorWindow_MouseDown(object sender, MouseButtonEventArgs e)
+        {
+            // 창 클릭 시 활성화
+            this.Activate();
+            this.Focus();
+        }
+        
+        private void ActivateButton_Click(object sender, RoutedEventArgs e)
+        {
+            System.Diagnostics.Debug.WriteLine("⚡ ActivateButton_Click called");
+            FileLogger.Log("⚡ ActivateButton Click - activating window");
+            
+            this.Activate();
+            this.Focus();
+            
+            if (ActivateButton != null)
+            {
+                ActivateButton.Visibility = Visibility.Collapsed;
+            }
+        }
+        
+        private void ActivateButton_PreviewMouseDown(object sender, MouseButtonEventArgs e)
+        {
+            System.Diagnostics.Debug.WriteLine("⚡ ActivateButton_PreviewMouseDown called");
+            FileLogger.Log("⚡ ActivateButton PreviewMouseDown - activating window");
+            
+            // 창 강제 활성화
+            this.Activate();
+            this.Focus();
+            
+            // 활성화 버튼 숨기기 (한 번만 보이면 됨)
+            if (ActivateButton != null)
+            {
+                ActivateButton.Visibility = Visibility.Collapsed;
+            }
+            
+            System.Diagnostics.Debug.WriteLine("✅ Window activated");
+            FileLogger.Log("✅ Window activated");
+        }
+        
         private void EditorWindow_IsVisibleChanged(object sender, DependencyPropertyChangedEventArgs e)
         {
-            // 에디터창 표시 상태 변경 시 로그만 (도구 초기화는 Loaded에서 처리)
-            if (e.NewValue is bool isVisible)
+            // 에디터창이 보이게 될 때 펜 도구 초기화 확인
+            if (e.NewValue is bool isVisible && isVisible)
             {
-                System.Diagnostics.Debug.WriteLine($"🎨 EditorWindow visibility changed to: {isVisible}");
+                System.Diagnostics.Debug.WriteLine("🎨 EditorWindow became visible, ensuring pen tool is initialized");
+                
+                // 펜 도구가 초기화되지 않았다면 초기화
+                if (string.IsNullOrEmpty(_currentTool))
+                {
+                    System.Diagnostics.Debug.WriteLine("🎨 Pen tool not initialized, calling SetDefaultToolAndColor");
+                    SetDefaultToolAndColor();
+                }
             }
         }
         
@@ -1725,7 +1814,7 @@ namespace ScreenshotDrag.Windows
             {
                 FileLogger.Log("🎨 SetDefaultToolAndColor called");
                 
-                // 펜 도구를 기본값으로 설정
+                // 펜 도구를 기본값으로 설정 (UI 업데이트 전에 먼저 설정)
                 _currentTool = "Pen";
                 _currentColor = Color.FromRgb(255, 0, 0);
                 _currentBrush = new SolidColorBrush(_currentColor);
@@ -1733,12 +1822,12 @@ namespace ScreenshotDrag.Windows
                 
                 FileLogger.Log($"🎨 Tool variables set: Tool={_currentTool}, Color={_currentColor}, Width={_strokeWidth}");
                 
-                // ✅ 동기적으로 UI 업데이트
-                Dispatcher.Invoke(() =>
+                // Dispatcher를 사용하여 UI 스레드에서 실행 (UI 업데이트 확실하게)
+                Dispatcher.BeginInvoke(new Action(() =>
                 {
                     try
                     {
-                        FileLogger.Log("🎨 UI update started (synchronous)");
+                        FileLogger.Log("🎨 UI update started in Dispatcher");
                         
                         // 펜 도구 버튼 하이라이트
                         if (PenToolButton != null)
@@ -1757,20 +1846,20 @@ namespace ScreenshotDrag.Windows
                         var otherTools = new[] { ArrowToolButton, RectangleToolButton, EllipseToolButton, 
                                                TextToolButton, MosaicToolButton, BlurToolButton, EraserToolButton };
             
-                        foreach (var tool in otherTools)
-                        {
+            foreach (var tool in otherTools)
+            {
                             if (tool != null)
                             {
-                                tool.Background = Brushes.White;
+                tool.Background = Brushes.White;
                                 tool.BorderBrush = new SolidColorBrush(Color.FromRgb(229, 231, 235));
-                                tool.BorderThickness = new Thickness(2);
+                tool.BorderThickness = new Thickness(2);
                             }
                         }
                         
                         // 슬라이더 값 설정
                         if (PenStrokeWidthSlider != null)
                         {
-                            PenStrokeWidthSlider.Value = _strokeWidth;
+            PenStrokeWidthSlider.Value = _strokeWidth;
                             FileLogger.Log($"✅ PenStrokeWidthSlider set to {_strokeWidth}");
                         }
                         
@@ -1783,16 +1872,16 @@ namespace ScreenshotDrag.Windows
                         if (PenSubPropertiesPopup != null)
                         {
                             PenSubPropertiesPopup.IsOpen = false;
-                        }
+            }
             
-                        // 펜 두께 미리보기 업데이트
-                        UpdatePenStrokePreview();
+            // 펜 두께 미리보기 업데이트
+            UpdatePenStrokePreview();
             
                         // 상태 텍스트 업데이트
-                        if (CurrentToolText != null)
-                            CurrentToolText.Text = "Selected tool: Pen";
-                        if (StatusText != null)
-                            StatusText.Text = "Use Pen tool to draw";
+            if (CurrentToolText != null)
+                CurrentToolText.Text = "Selected tool: Pen";
+            if (StatusText != null)
+                StatusText.Text = "Use Pen tool to draw";
                 
                         FileLogger.Log("✅ SetDefaultToolAndColor UI update completed");
                     }
@@ -1800,7 +1889,7 @@ namespace ScreenshotDrag.Windows
                     {
                         FileLogger.Log($"❌ Error in UI update: {ex.Message}");
                     }
-                });
+                }), DispatcherPriority.Loaded);
                 
             }
             catch (Exception ex)
@@ -1815,44 +1904,6 @@ namespace ScreenshotDrag.Windows
             // 마우스 호버 시에는 아무것도 하지 않음
             // 팝업은 클릭 시에만 열리도록 변경
             System.Diagnostics.Debug.WriteLine("🎨 PenToolButton_MouseEnter called (no action)");
-        }
-        
-        private void ActivateButton_PreviewMouseDown(object sender, MouseButtonEventArgs e)
-        {
-            System.Diagnostics.Debug.WriteLine("⚡ ActivateButton_PreviewMouseDown called");
-            FileLogger.Log("⚡ ActivateButton PreviewMouseDown - activating window");
-            
-            // 창 강제 활성화
-            this.Activate();
-            this.Focus();
-            
-            // 활성화 버튼 숨기기 (한 번만 보이면 됨)
-            if (ActivateButton != null)
-            {
-                ActivateButton.Visibility = Visibility.Collapsed;
-            }
-            
-            System.Diagnostics.Debug.WriteLine("✅ Window activated");
-            FileLogger.Log("✅ Window activated");
-        }
-        
-        private void ActivateButton_Click(object sender, RoutedEventArgs e)
-        {
-            System.Diagnostics.Debug.WriteLine("⚡ ActivateButton_Click called");
-            FileLogger.Log("⚡ ActivateButton clicked - activating window");
-            
-            // 창 강제 활성화
-            this.Activate();
-            this.Focus();
-            
-            // 활성화 버튼 숨기기 (한 번만 보이면 됨)
-            if (ActivateButton != null)
-            {
-                ActivateButton.Visibility = Visibility.Collapsed;
-            }
-            
-            System.Diagnostics.Debug.WriteLine("✅ Window activated");
-            FileLogger.Log("✅ Window activated");
         }
         
         private void PenToolButton_Click(object sender, RoutedEventArgs e)

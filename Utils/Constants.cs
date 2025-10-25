@@ -47,9 +47,9 @@ namespace ScreenshotDrag.Utils
         public const int NEXT_CAPTURE_DELAY_MS = 300;
         
         // Editor Constants
-        public const double MIN_ZOOM = 0.5;   // 50% (실용적인 최소 크기)
-        public const double MAX_ZOOM = 5.0;
-        public const double ZOOM_STEP = 0.1;
+        public const double MIN_ZOOM = 0.8;   // 80% (너무 작아지지 않도록 제한)
+        public const double MAX_ZOOM = 3.0;   // 300% (너무 크지 않도록 제한)
+        public const double ZOOM_STEP = 0.05; // 더 부드러운 줌
         
         // Registry Keys
         public const string REGISTRY_KEY = @"Software\CaptureDrag";

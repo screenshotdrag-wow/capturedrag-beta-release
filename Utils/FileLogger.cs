@@ -23,7 +23,7 @@ namespace ScreenshotDrag.Utils
                 Directory.CreateDirectory(appFolder);
             }
             
-            LogFilePath = Path.Combine(appFolder, "debug_log.txt");
+            LogFilePath = Path.Combine(appFolder, "app.log");
         }
 
         /// <summary>
