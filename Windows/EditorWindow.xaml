@@ -8,8 +8,7 @@
         ResizeMode="CanResize"
         WindowStartupLocation="Manual"
         Background="#F5F5F5"
-        Loaded="EditorWindow_Loaded"
-        MouseDown="EditorWindow_MouseDown">
+        Loaded="EditorWindow_Loaded">
 
     <Window.Resources>
         <!-- 도구 버튼 스타일 -->
@@ -136,14 +135,6 @@
                 
                 <!-- 도구 선택 (가로 배치) -->
                 <StackPanel Grid.Column="0" Orientation="Horizontal" Margin="0,0,20,0">
-                    <!-- ✅ 활성화 버튼 (창이 비활성화 상태일 때 사용) -->
-                    <Button Name="ActivateButton" Width="60" Height="50" Click="ActivateButton_Click" PreviewMouseDown="ActivateButton_PreviewMouseDown" Background="#EF4444" BorderBrush="#DC2626" ToolTip="Click to activate editor" Margin="0,0,15,0" Visibility="Visible" FontSize="24" FontWeight="Bold">
-                        <TextBlock Text="⚡ ACTIVATE" Foreground="White" FontSize="12" FontWeight="Bold" VerticalAlignment="Center" HorizontalAlignment="Center"/>
-                    </Button>
-                    
-                    <!-- 테스트용 TextBox -->
-                    <TextBox Name="TestTextBox" Width="200" Height="50" Text="This is a TEST BOX - If you see this, the window is loaded!" Background="#90EE90" BorderBrush="Red" BorderThickness="2" FontWeight="Bold" FontSize="10" VerticalAlignment="Center" Margin="10,0,0,0" IsReadOnly="True"/>
-                    
                     <TextBlock Text="Tools:" FontSize="12" FontWeight="Medium" VerticalAlignment="Center" Margin="0,0,10,0" Foreground="#374151"/>
                     
                     <!-- 펜 도구 -->
