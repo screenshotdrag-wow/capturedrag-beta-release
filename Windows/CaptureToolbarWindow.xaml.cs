@@ -13,6 +13,7 @@ namespace ScreenshotDrag.Windows
         private bool _isContinuousMode = false;
         private static double _savedLeft = -1; // 저장된 X 위치 (-1이면 기본값)
         private static double _savedTop = -1;  // 저장된 Y 위치 (-1이면 기본값)
+        private MainWindow.CaptureMode _currentCaptureMode = MainWindow.CaptureMode.Area;
 
         public CaptureToolbarWindow()
         {
@@ -408,6 +409,51 @@ namespace ScreenshotDrag.Windows
             {
                 System.Diagnostics.Debug.WriteLine($"⚠️ Error adjusting toolbar size: {ex.Message}");
             }
+        }
+        
+        private void CaptureMode_Changed(object sender, RoutedEventArgs e)
+        {
+            if (AreaModeRadio?.IsChecked == true)
+            {
+                _currentCaptureMode = MainWindow.CaptureMode.Area;
+                Console.WriteLine("🎯 Toolbar: 영역 모드 선택");
+            }
+            else if (FullModeRadio?.IsChecked == true)
+            {
+                _currentCaptureMode = MainWindow.CaptureMode.FullScreen;
+                Console.WriteLine("🎯 Toolbar: 전체 화면 모드 선택");
+            }
+            else if (WindowModeRadio?.IsChecked == true)
+            {
+                _currentCaptureMode = MainWindow.CaptureMode.Window;
+                Console.WriteLine("🎯 Toolbar: 창 모드 선택");
+            }
+        }
+        
+        public MainWindow.CaptureMode GetCurrentCaptureMode()
+        {
+            return _currentCaptureMode;
+        }
+        
+        public void SetCaptureMode(MainWindow.CaptureMode mode)
+        {
+            _currentCaptureMode = mode;
+            
+            Dispatcher.Invoke(() =>
+            {
+                switch (mode)
+                {
+                    case MainWindow.CaptureMode.Area:
+                        AreaModeRadio.IsChecked = true;
+                        break;
+                    case MainWindow.CaptureMode.FullScreen:
+                        FullModeRadio.IsChecked = true;
+                        break;
+                    case MainWindow.CaptureMode.Window:
+                        WindowModeRadio.IsChecked = true;
+                        break;
+                }
+            });
         }
     }
 }

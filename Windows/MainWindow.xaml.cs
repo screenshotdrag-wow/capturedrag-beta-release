@@ -16,11 +16,20 @@ namespace ScreenshotDrag.Windows
 {
     public partial class MainWindow : Window
     {
+        public enum CaptureMode
+        {
+            Area,       // 영역 선택 캡처
+            FullScreen, // 전체 화면 캡처
+            Window      // 창 캡처
+        }
         public event Action? HotKeyPressed;
 
         // Continuous capture mode
         private bool _isContinuousCaptureMode = false;
         private bool _savedEditModeState = false; // 연속 캡처 전 에디터 모드 상태 저장
+        
+        // Current capture mode
+        private CaptureMode _currentCaptureMode = CaptureMode.Area;
         
         
         // Saved editor mode position for consistent window placement
@@ -379,6 +388,46 @@ namespace ScreenshotDrag.Windows
         private static extern bool InvalidateRect(IntPtr hWnd, IntPtr lpRect, bool bErase);
         
         [DllImport("user32.dll")]
+        private static extern bool GetWindowRect(IntPtr hWnd, out RECT lpRect);
+        
+        [DllImport("user32.dll")]
+        private static extern bool PrintWindow(IntPtr hWnd, IntPtr hdcBlt, uint nFlags);
+        
+        [DllImport("user32.dll")]
+        private static extern IntPtr GetDC(IntPtr hWnd);
+        
+        [DllImport("user32.dll")]
+        private static extern int ReleaseDC(IntPtr hWnd, IntPtr hDC);
+        
+        [DllImport("gdi32.dll")]
+        private static extern IntPtr CreateCompatibleDC(IntPtr hdc);
+        
+        [DllImport("gdi32.dll")]
+        private static extern IntPtr CreateCompatibleBitmap(IntPtr hdc, int nWidth, int nHeight);
+        
+        [DllImport("gdi32.dll")]
+        private static extern IntPtr SelectObject(IntPtr hdc, IntPtr hgdiobj);
+        
+        [DllImport("gdi32.dll")]
+        private static extern bool DeleteObject(IntPtr hObject);
+        
+        [DllImport("gdi32.dll")]
+        private static extern bool DeleteDC(IntPtr hdc);
+        
+        [DllImport("gdi32.dll")]
+        private static extern bool BitBlt(IntPtr hdc, int nXDest, int nYDest, int nWidth, int nHeight,
+            IntPtr hdcSrc, int nXSrc, int nYSrc, uint dwRop);
+        
+        [StructLayout(LayoutKind.Sequential)]
+        private struct RECT
+        {
+            public int Left;
+            public int Top;
+            public int Right;
+            public int Bottom;
+        }
+        
+        [DllImport("user32.dll")]
         private static extern bool UpdateWindow(IntPtr hWnd);
         
         private const int SW_HIDE = 0;
@@ -526,6 +575,10 @@ namespace ScreenshotDrag.Windows
             
             // ✅ 에디터 모드 체크박스 제거됨 - 편집 버튼(🎨)만 사용
             
+            // Update capture mode from radio buttons before starting single capture
+            UpdateCaptureModeFromRadioButtons();
+            Console.WriteLine($"🔧 Single Capture starting with mode: {_currentCaptureMode}");
+            
             System.Diagnostics.Debug.WriteLine("📷📷📷 SINGLE CAPTURE MODE ENABLED");
             
             // Hide editor window immediately
@@ -622,6 +675,10 @@ namespace ScreenshotDrag.Windows
             }
             
             System.Diagnostics.Debug.WriteLine("🪟 Main window hidden (minimize + hide + Windows API + multiple DWM Flush + Desktop redraw)");
+            
+            // Update capture mode from radio buttons before starting continuous capture
+            UpdateCaptureModeFromRadioButtons();
+            Console.WriteLine($"🔧 Multi-Capture starting with mode: {_currentCaptureMode}");
             
             // Show toolbar (forced to render synchronously inside ShowCaptureToolbar)
             ShowCaptureToolbar();
@@ -884,7 +941,16 @@ namespace ScreenshotDrag.Windows
 
         public void StartCapture()
         {
-            System.Diagnostics.Debug.WriteLine("📷 Starting capture");
+            System.Diagnostics.Debug.WriteLine($"📷 Starting capture - Mode: {_currentCaptureMode}");
+            System.Diagnostics.Debug.WriteLine($"📷 Current capture mode enum value: {(int)_currentCaptureMode}");
+            
+            // For full screen capture, capture immediately without hiding windows
+            if (_currentCaptureMode == CaptureMode.FullScreen)
+            {
+                System.Diagnostics.Debug.WriteLine("🖥️ Executing FullScreen capture mode");
+                StartFullScreenCapture();
+                return;
+            }
             
             // Hide toolbar if in continuous mode (2번째, 3번째... 캡처 시)
             if (_isContinuousCaptureMode && _captureToolbar != null && _captureToolbar.IsVisible)
@@ -949,21 +1015,29 @@ namespace ScreenshotDrag.Windows
                 catch { }
             }
             
-            // Create SelectionOverlayWindow - screen is captured synchronously in constructor
-            _currentSelectionWindow = new SelectionOverlayWindow();
-            _currentSelectionWindow.IsContinuousMode = _isContinuousCaptureMode;
-            _currentSelectionWindow.CaptureCompleted += OnCaptureCompleted;
-            _currentSelectionWindow.CaptureCancelled += OnCaptureCancelled;
-            _currentSelectionWindow.FirstClickDetected += OnFirstClickDetected;
-            _currentSelectionWindow.SetToolbarBounds(GetToolbarBounds());
-            
-            _currentSelectionWindow.Show();
-            System.Diagnostics.Debug.WriteLine($"🪟 SelectionWindow created and shown");
+            // Execute capture based on selected mode
+            switch (_currentCaptureMode)
+            {
+                case CaptureMode.Area:
+                    StartAreaCapture();
+                    break;
+                case CaptureMode.Window:
+                    StartWindowCapture();
+                    break;
+            }
         }
         
         public void TriggerNextCapture()
         {
             System.Diagnostics.Debug.WriteLine("📷 Triggering next capture in continuous mode");
+            
+            // Get capture mode from toolbar if it exists
+            if (_captureToolbar != null)
+            {
+                _currentCaptureMode = _captureToolbar.GetCurrentCaptureMode();
+                Console.WriteLine($"📷 Next capture mode from toolbar: {_currentCaptureMode}");
+            }
+            
             StartCapture();
         }
 
@@ -1027,35 +1101,18 @@ namespace ScreenshotDrag.Windows
             System.Threading.Thread.Sleep(30);
             
             // 멀티 캡처 시작 시에는 툴바를 표시하지 않음 (1번째 캡처 후에 표시)
-            
-            // Close previous selection window if exists
-            if (_currentSelectionWindow != null)
+            // Set initial mode in toolbar
+            if (_captureToolbar != null)
             {
-                try
-                {
-                    _currentSelectionWindow.Close();
-                    _currentSelectionWindow = null;
-                    System.Diagnostics.Debug.WriteLine("🗑️ Closed previous SelectionOverlayWindow (continuous)");
-                }
-                catch { }
+                _captureToolbar.SetCaptureMode(_currentCaptureMode);
+                Console.WriteLine($"🔧 Toolbar initialized with mode: {_currentCaptureMode}");
             }
             
-            // Create SelectionOverlayWindow - screen is captured synchronously in constructor
-            _currentSelectionWindow = new SelectionOverlayWindow();
-            _currentSelectionWindow.IsContinuousMode = true;
-            _currentSelectionWindow.CaptureCompleted += OnCaptureCompleted;
-            _currentSelectionWindow.CaptureCancelled += OnCaptureCancelled;
-            _currentSelectionWindow.FirstClickDetected += OnFirstClickDetected;
-            _currentSelectionWindow.SetToolbarBounds(GetToolbarBounds());
+            // Start first capture based on selected mode
+            Console.WriteLine($"🚀 Starting first capture in continuous mode with: {_currentCaptureMode}");
             
-            _currentSelectionWindow.Show();
-            
-            // Force cursor to cross after window is shown
-            _currentSelectionWindow.Cursor = System.Windows.Input.Cursors.Cross;
-            _currentSelectionWindow.ForceCursor = true;
-            Console.WriteLine("🎯 Cursor forced to Cross for continuous capture");
-            
-            System.Diagnostics.Debug.WriteLine("🪟 Continuous SelectionWindow created and shown");
+            // Start the first capture using the selected mode
+            StartCapture();
         }
 
         [System.Runtime.InteropServices.DllImport("user32.dll")]
@@ -4793,6 +4850,467 @@ namespace ScreenshotDrag.Windows
             catch (Exception ex)
             {
                 System.Diagnostics.Debug.WriteLine($"⚠️ Error updating capture count display: {ex.Message}");
+            }
+        }
+
+        #endregion
+
+        #region Capture Mode Implementations
+
+        /// <summary>
+        /// Starts area selection capture (existing functionality)
+        /// </summary>
+        private void StartAreaCapture()
+        {
+            System.Diagnostics.Debug.WriteLine("📐 Starting area capture");
+            
+            // Create SelectionOverlayWindow - screen is captured synchronously in constructor
+            _currentSelectionWindow = new SelectionOverlayWindow();
+            _currentSelectionWindow.IsContinuousMode = _isContinuousCaptureMode;
+            _currentSelectionWindow.CaptureCompleted += OnCaptureCompleted;
+            _currentSelectionWindow.CaptureCancelled += OnCaptureCancelled;
+            _currentSelectionWindow.FirstClickDetected += OnFirstClickDetected;
+            _currentSelectionWindow.SetToolbarBounds(GetToolbarBounds());
+            
+            _currentSelectionWindow.Show();
+            System.Diagnostics.Debug.WriteLine($"🪟 SelectionWindow created and shown for area capture");
+        }
+
+        /// <summary>
+        /// Starts full screen capture
+        /// </summary>
+        private void StartFullScreenCapture()
+        {
+            System.Diagnostics.Debug.WriteLine("🖥️ Starting full screen capture");
+            
+            try
+            {
+                // Get screen dimensions
+                var screenWidth = (int)SystemParameters.VirtualScreenWidth;
+                var screenHeight = (int)SystemParameters.VirtualScreenHeight;
+                var screenLeft = (int)SystemParameters.VirtualScreenLeft;
+                var screenTop = (int)SystemParameters.VirtualScreenTop;
+                
+                System.Diagnostics.Debug.WriteLine($"🖥️ Screen bounds: {screenLeft},{screenTop} - {screenWidth}x{screenHeight}");
+                
+                // Create bitmap for full screen capture
+                var fullScreenBitmap = new System.Drawing.Bitmap(screenWidth, screenHeight, System.Drawing.Imaging.PixelFormat.Format24bppRgb);
+                
+                // Capture the screen
+                using (var graphics = System.Drawing.Graphics.FromImage(fullScreenBitmap))
+                {
+                    graphics.CopyFromScreen(
+                        screenLeft,
+                        screenTop,
+                        0, 0,
+                        new System.Drawing.Size(screenWidth, screenHeight),
+                        System.Drawing.CopyPixelOperation.SourceCopy
+                    );
+                }
+                
+                System.Diagnostics.Debug.WriteLine($"📸 Full screen captured successfully: {screenWidth}x{screenHeight}");
+                
+                // Process the captured image (same as other capture modes)
+                OnCaptureCompleted(this, fullScreenBitmap);
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"⚠️ Failed to capture full screen: {ex.Message}");
+                MessageBox.Show($"Full screen capture failed: {ex.Message}", "Error", 
+                    MessageBoxButton.OK, MessageBoxImage.Error);
+                
+                // Restore main window on error
+                RestoreMainWindow();
+            }
+        }
+
+        /// <summary>
+        /// Starts window capture with mouse cursor selection
+        /// </summary>
+        private void StartWindowCapture()
+        {
+            System.Diagnostics.Debug.WriteLine("🪟 Starting window capture with mouse selection");
+            
+            try
+            {
+                // Create a transparent overlay window for window selection
+                var windowSelector = new WindowSelectorOverlay();
+                windowSelector.WindowSelected += OnWindowSelected;
+                windowSelector.CaptureCancelled += OnWindowCaptureCancelled;
+                
+                windowSelector.Show();
+                System.Diagnostics.Debug.WriteLine("🪟 Window selector overlay opened");
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"⚠️ Failed to start window selection: {ex.Message}");
+                MessageBox.Show($"Failed to start window selection: {ex.Message}", "Error", 
+                    MessageBoxButton.OK, MessageBoxImage.Error);
+                
+                // Restore main window on error
+                RestoreMainWindow();
+            }
+        }
+
+        /// <summary>
+        /// Handles window selection from mouse click
+        /// </summary>
+        private void OnWindowSelected(object? sender, IntPtr windowHandle)
+        {
+            try
+            {
+                System.Diagnostics.Debug.WriteLine($"🪟 Window selected: {windowHandle}");
+                
+                // Get window bounds
+                GetWindowRect(windowHandle, out RECT rect);
+                var bounds = new System.Drawing.Rectangle(rect.Left, rect.Top, 
+                    rect.Right - rect.Left, rect.Bottom - rect.Top);
+                
+                System.Diagnostics.Debug.WriteLine($"🪟 Window bounds: {bounds}");
+                
+                // Capture the selected window using PrintWindow API
+                var bitmap = CaptureWindowWithPrintWindow(windowHandle, bounds);
+                if (bitmap != null && !IsBlackBitmap(bitmap))
+                {
+                    System.Diagnostics.Debug.WriteLine("🪟 Window captured successfully with PrintWindow");
+                    OnWindowCaptured(this, bitmap);
+                }
+                else
+                {
+                    // Fallback: try screen capture method
+                    System.Diagnostics.Debug.WriteLine("🪟 PrintWindow failed, trying screen capture");
+                    bitmap = CaptureWindowFromScreen(windowHandle, bounds);
+                    if (bitmap != null)
+                    {
+                        System.Diagnostics.Debug.WriteLine("🪟 Window captured successfully with screen capture");
+                        OnWindowCaptured(this, bitmap);
+                    }
+                    else
+                    {
+                        MessageBox.Show("Failed to capture the selected window.", "Capture Error", 
+                            MessageBoxButton.OK, MessageBoxImage.Error);
+                        
+                        // Restore main window only if NOT in continuous capture mode
+                        if (!_isContinuousCaptureMode)
+                        {
+                            RestoreMainWindow();
+                        }
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"⚠️ Error processing window selection: {ex.Message}");
+                MessageBox.Show($"Failed to process window selection: {ex.Message}", "Error", 
+                    MessageBoxButton.OK, MessageBoxImage.Error);
+                
+                // Restore main window only if NOT in continuous capture mode
+                if (!_isContinuousCaptureMode)
+                {
+                    RestoreMainWindow();
+                }
+            }
+        }
+
+        /// <summary>
+        /// Handles window capture completion
+        /// </summary>
+        private void OnWindowCaptured(object? sender, Bitmap capturedBitmap)
+        {
+            try
+            {
+                System.Diagnostics.Debug.WriteLine("🪟 Window captured successfully");
+                
+                // Process the captured window image
+                OnCaptureCompleted(this, capturedBitmap);
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"⚠️ Error processing window capture: {ex.Message}");
+                MessageBox.Show($"Failed to process window capture: {ex.Message}", "Error", 
+                    MessageBoxButton.OK, MessageBoxImage.Error);
+            }
+            finally
+            {
+                // Restore main window only if NOT in continuous capture mode
+                if (!_isContinuousCaptureMode)
+                {
+                    RestoreMainWindow();
+                }
+            }
+        }
+
+        /// <summary>
+        /// Handles window capture cancellation
+        /// </summary>
+        private void OnWindowCaptureCancelled(object? sender, EventArgs e)
+        {
+            System.Diagnostics.Debug.WriteLine("🪟 Window capture cancelled");
+            
+            // Restore main window only if NOT in continuous capture mode
+            if (!_isContinuousCaptureMode)
+            {
+                RestoreMainWindow();
+            }
+        }
+
+        /// <summary>
+        /// Captures a specific window using PrintWindow API
+        /// </summary>
+        private Bitmap? CaptureWindow(IntPtr hWnd, System.Drawing.Rectangle bounds)
+        {
+            try
+            {
+                System.Diagnostics.Debug.WriteLine($"🪟 Capturing window: {hWnd} at bounds: {bounds}");
+                
+                // Method 1: Try PrintWindow first (works for most windows)
+                var bitmap1 = CaptureWindowWithPrintWindow(hWnd, bounds);
+                if (bitmap1 != null && !IsBlackBitmap(bitmap1))
+                {
+                    System.Diagnostics.Debug.WriteLine("🪟 PrintWindow capture successful");
+                    return bitmap1;
+                }
+                
+                // Method 2: Try screen capture of window area
+                var bitmap2 = CaptureWindowFromScreen(hWnd, bounds);
+                if (bitmap2 != null && !IsBlackBitmap(bitmap2))
+                {
+                    System.Diagnostics.Debug.WriteLine("🪟 Screen capture successful");
+                    return bitmap2;
+                }
+                
+                // Method 3: Try alternative PrintWindow with different flags
+                var bitmap3 = CaptureWindowWithPrintWindowFlags(hWnd, bounds);
+                if (bitmap3 != null && !IsBlackBitmap(bitmap3))
+                {
+                    System.Diagnostics.Debug.WriteLine("🪟 PrintWindow with flags successful");
+                    return bitmap3;
+                }
+                
+                System.Diagnostics.Debug.WriteLine("⚠️ All capture methods failed");
+                return null;
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"⚠️ CaptureWindow error: {ex.Message}");
+                return null;
+            }
+        }
+
+        private Bitmap? CaptureWindowWithPrintWindow(IntPtr hWnd, System.Drawing.Rectangle bounds)
+        {
+            try
+            {
+                var bitmap = new Bitmap(bounds.Width, bounds.Height, System.Drawing.Imaging.PixelFormat.Format24bppRgb);
+                var hdc = GetDC(hWnd);
+                var memdc = CreateCompatibleDC(hdc);
+                var hBitmap = CreateCompatibleBitmap(hdc, bounds.Width, bounds.Height);
+                var oldBitmap = SelectObject(memdc, hBitmap);
+                
+                // Print the window content
+                bool success = PrintWindow(hWnd, memdc, 0);
+                
+                if (success)
+                {
+                    using (var graphics = Graphics.FromImage(bitmap))
+                    {
+                        var hdcBitmap = graphics.GetHdc();
+                        BitBlt(hdcBitmap, 0, 0, bounds.Width, bounds.Height, memdc, 0, 0, 0x00CC0020);
+                        graphics.ReleaseHdc(hdcBitmap);
+                    }
+                }
+                
+                // Cleanup
+                SelectObject(memdc, oldBitmap);
+                DeleteObject(hBitmap);
+                DeleteDC(memdc);
+                ReleaseDC(hWnd, hdc);
+                
+                return success ? bitmap : null;
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        private Bitmap? CaptureWindowFromScreen(IntPtr hWnd, System.Drawing.Rectangle bounds)
+        {
+            try
+            {
+                // Capture the screen area where the window is located
+                var bitmap = new Bitmap(bounds.Width, bounds.Height, System.Drawing.Imaging.PixelFormat.Format24bppRgb);
+                using (var graphics = Graphics.FromImage(bitmap))
+                {
+                    graphics.CopyFromScreen(bounds.Left, bounds.Top, 0, 0, new System.Drawing.Size(bounds.Width, bounds.Height));
+                }
+                return bitmap;
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        private Bitmap? CaptureWindowWithPrintWindowFlags(IntPtr hWnd, System.Drawing.Rectangle bounds)
+        {
+            try
+            {
+                var bitmap = new Bitmap(bounds.Width, bounds.Height, System.Drawing.Imaging.PixelFormat.Format24bppRgb);
+                var hdc = GetDC(hWnd);
+                var memdc = CreateCompatibleDC(hdc);
+                var hBitmap = CreateCompatibleBitmap(hdc, bounds.Width, bounds.Height);
+                var oldBitmap = SelectObject(memdc, hBitmap);
+                
+                // Try PrintWindow with different flags
+                bool success = PrintWindow(hWnd, memdc, 2); // PW_RENDERFULLCONTENT = 2
+                
+                if (success)
+                {
+                    using (var graphics = Graphics.FromImage(bitmap))
+                    {
+                        var hdcBitmap = graphics.GetHdc();
+                        BitBlt(hdcBitmap, 0, 0, bounds.Width, bounds.Height, memdc, 0, 0, 0x00CC0020);
+                        graphics.ReleaseHdc(hdcBitmap);
+                    }
+                }
+                
+                // Cleanup
+                SelectObject(memdc, oldBitmap);
+                DeleteObject(hBitmap);
+                DeleteDC(memdc);
+                ReleaseDC(hWnd, hdc);
+                
+                return success ? bitmap : null;
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        private bool IsBlackBitmap(Bitmap bitmap)
+        {
+            try
+            {
+                // Check if the bitmap is mostly black (indicating a failed capture)
+                var sampleSize = Math.Min(100, Math.Min(bitmap.Width, bitmap.Height));
+                var stepX = Math.Max(1, bitmap.Width / sampleSize);
+                var stepY = Math.Max(1, bitmap.Height / sampleSize);
+                
+                int blackPixels = 0;
+                int totalPixels = 0;
+                
+                for (int y = 0; y < bitmap.Height; y += stepY)
+                {
+                    for (int x = 0; x < bitmap.Width; x += stepX)
+                    {
+                        var pixel = bitmap.GetPixel(x, y);
+                        totalPixels++;
+                        
+                        // Consider a pixel "black" if all RGB values are very low
+                        if (pixel.R < 10 && pixel.G < 10 && pixel.B < 10)
+                        {
+                            blackPixels++;
+                        }
+                    }
+                }
+                
+                // If more than 90% of pixels are black, consider it a failed capture
+                var blackRatio = (double)blackPixels / totalPixels;
+                System.Diagnostics.Debug.WriteLine($"🪟 Black pixel ratio: {blackRatio:P2}");
+                return blackRatio > 0.9;
+            }
+            catch
+            {
+                return true; // If we can't check, assume it's bad
+            }
+        }
+
+        /// <summary>
+        /// Restores the main window after capture completion or error
+        /// </summary>
+        private void RestoreMainWindow()
+        {
+            try
+            {
+                this.ShowInTaskbar = true;
+                this.Show();
+                this.WindowState = WindowState.Normal;
+                this.Activate();
+                System.Diagnostics.Debug.WriteLine("🪟 Main window restored");
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"⚠️ Failed to restore main window: {ex.Message}");
+            }
+        }
+
+        #endregion
+
+        #region Capture Mode Selection
+
+        /// <summary>
+        /// Handles capture mode radio button changes
+        /// </summary>
+        /// <summary>
+        /// Updates _currentCaptureMode based on the currently selected radio button in the main window
+        /// </summary>
+        private void UpdateCaptureModeFromRadioButtons()
+        {
+            if (AreaModeRadio?.IsChecked == true)
+            {
+                _currentCaptureMode = CaptureMode.Area;
+            }
+            else if (FullModeRadio?.IsChecked == true)
+            {
+                _currentCaptureMode = CaptureMode.FullScreen;
+            }
+            else if (WindowModeRadio?.IsChecked == true)
+            {
+                _currentCaptureMode = CaptureMode.Window;
+            }
+            
+            System.Diagnostics.Debug.WriteLine($"📋 Updated capture mode from radio buttons: {_currentCaptureMode}");
+        }
+        
+        private void CaptureMode_Changed(object sender, RoutedEventArgs e)
+        {
+            try
+            {
+                if (sender is RadioButton radioButton)
+                {
+                    System.Diagnostics.Debug.WriteLine($"📋 RadioButton clicked: {radioButton.Name}, IsChecked: {radioButton.IsChecked}");
+                    
+                    switch (radioButton.Name)
+                    {
+                        case "AreaModeRadio":
+                            _currentCaptureMode = CaptureMode.Area;
+                            System.Diagnostics.Debug.WriteLine("📋 Capture mode changed to: Area");
+                            break;
+                        case "FullModeRadio":
+                            _currentCaptureMode = CaptureMode.FullScreen;
+                            System.Diagnostics.Debug.WriteLine("📋 Capture mode changed to: FullScreen");
+                            break;
+                        case "WindowModeRadio":
+                            _currentCaptureMode = CaptureMode.Window;
+                            System.Diagnostics.Debug.WriteLine("📋 Capture mode changed to: Window");
+                            break;
+                        default:
+                            System.Diagnostics.Debug.WriteLine($"⚠️ Unknown radio button name: {radioButton.Name}");
+                            break;
+                    }
+                    
+                    System.Diagnostics.Debug.WriteLine($"📋 Current capture mode is now: {_currentCaptureMode} ({(int)_currentCaptureMode})");
+                }
+                else
+                {
+                    System.Diagnostics.Debug.WriteLine("⚠️ CaptureMode_Changed called with non-RadioButton sender");
+                }
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"⚠️ Error in CaptureMode_Changed: {ex.Message}");
             }
         }
 

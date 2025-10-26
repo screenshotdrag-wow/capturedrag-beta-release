@@ -30,12 +30,47 @@
             
             <Grid>
                 <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto"/>
                     <ColumnDefinition Width="*"/>
                     <ColumnDefinition Width="Auto"/>
                 </Grid.ColumnDefinitions>
                 
+                <!-- Capture Mode Selection -->
+                <StackPanel Grid.Column="0" 
+                            Orientation="Horizontal" 
+                            Margin="0,0,16,0"
+                            VerticalAlignment="Center">
+                    <RadioButton Name="AreaModeRadio" 
+                                 Content="영역" 
+                                 GroupName="CaptureMode" 
+                                 IsChecked="True"
+                                 Margin="0,0,8,0"
+                                 FontSize="13"
+                                 FontWeight="Medium"
+                                 Foreground="#4B5563"
+                                 VerticalAlignment="Center"
+                                 Checked="CaptureMode_Changed"/>
+                    <RadioButton Name="FullModeRadio" 
+                                 Content="전체" 
+                                 GroupName="CaptureMode"
+                                 Margin="0,0,8,0"
+                                 FontSize="13"
+                                 FontWeight="Medium"
+                                 Foreground="#4B5563"
+                                 VerticalAlignment="Center"
+                                 Checked="CaptureMode_Changed"/>
+                    <RadioButton Name="WindowModeRadio" 
+                                 Content="창" 
+                                 GroupName="CaptureMode"
+                                 FontSize="13"
+                                 FontWeight="Medium"
+                                 Foreground="#4B5563"
+                                 VerticalAlignment="Center"
+                                 Checked="CaptureMode_Changed"/>
+                </StackPanel>
+                
                 <!-- Next Capture Button (Center - Large) -->
-                <Border Grid.Column="0"
+                <Border Grid.Column="1"
                         Name="NextCaptureButton"
                         Background="#10B981"
                         CornerRadius="25"
@@ -64,7 +99,7 @@
                 </Border>
                 
                 <!-- Close Button (Right) -->
-                <Border Grid.Column="1"
+                <Border Grid.Column="2"
                         Name="CloseButton"
                         Background="#FEE2E2"
                         CornerRadius="22"

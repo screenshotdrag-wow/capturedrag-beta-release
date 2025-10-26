@@ -350,6 +350,49 @@
                         </Button.Style>
                     </Button>
                 </Grid>
+
+                <!-- Capture Mode Selection -->
+                <Border Background="#F8FAFC" 
+                        CornerRadius="12" 
+                        Padding="20,15" 
+                        Margin="0,15,0,0">
+                    <Border.Effect>
+                        <DropShadowEffect Color="#000000" Opacity="0.05" ShadowDepth="1" BlurRadius="6"/>
+                    </Border.Effect>
+                    <StackPanel>
+                        <TextBlock Text="📷 캡쳐 모드 선택" 
+                                   FontSize="16" 
+                                   FontWeight="SemiBold" 
+                                   Foreground="#374151"
+                                   Margin="0,0,0,12"/>
+                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+                            <RadioButton Name="AreaModeRadio" 
+                                         Content="영역" 
+                                         GroupName="CaptureMode" 
+                                         IsChecked="True"
+                                         Margin="0,0,20,0"
+                                         FontSize="14"
+                                         FontWeight="Medium"
+                                         Foreground="#4B5563"
+                                         Checked="CaptureMode_Changed"/>
+                            <RadioButton Name="FullModeRadio" 
+                                         Content="전체" 
+                                         GroupName="CaptureMode"
+                                         Margin="0,0,20,0"
+                                         FontSize="14"
+                                         FontWeight="Medium"
+                                         Foreground="#4B5563"
+                                         Checked="CaptureMode_Changed"/>
+                            <RadioButton Name="WindowModeRadio" 
+                                         Content="창" 
+                                         GroupName="CaptureMode"
+                                         FontSize="14"
+                                         FontWeight="Medium"
+                                         Foreground="#4B5563"
+                                         Checked="CaptureMode_Changed"/>
+                        </StackPanel>
+                    </StackPanel>
+                </Border>
             </StackPanel>
         </Border>
 

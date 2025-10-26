@@ -7,9 +7,13 @@ ScreenshotDrag는 Windows WPF(.NET 8) 기반의 스크린 캡처 도구입니다
 ## 주요 기능
 
 ### 🎯 핵심 기능
-- **글로벌 핫키**: `Ctrl + Shift + S`로 언제든지 캡처 모드 진입
-- **영역 선택**: 마우스로 자유롭게 캡처 영역 선택
+- **글로벌 핫키**: `Win + Shift + S`로 언제든지 캡처 모드 진입
+- **다중 캡처 모드**: 영역/전체 화면/창 캡처 지원
+  - **영역 캡처**: 마우스로 자유롭게 캡처 영역 선택
+  - **전체 화면 캡처**: 전체 화면을 즉시 캡처
+  - **창 캡처**: 마우스 호버로 원하는 창을 선택하여 캡처
 - **썸네일 드래그**: 캡처 후 하단에 썸네일 표시, 드래그로 다른 앱에 전달
+- **멀티 캡처**: 연속으로 여러 장 캡처 가능, 툴바에서 모드 실시간 전환
 - **트레이 최소화**: 창 닫기 시 시스템 트레이로 최소화
 
 ### 🛠️ UI 구성
@@ -65,11 +69,30 @@ dotnet publish -c Release -r win-x64 --self-contained true -p:PublishSingleFile=
 
 ## 사용법
 
-1. **애플리케이션 실행**: ScreenshotDrag.exe 실행
-2. **캡처 시작**: `Ctrl + Shift + S` 누르거나 "New capture" 버튼 클릭
-3. **영역 선택**: 마우스로 캡처할 영역 드래그
-4. **확정**: Enter 키 또는 마우스 릴리즈로 캡처 확정
+### 기본 캡처 (싱글 모드)
+1. **애플리케이션 실행**: CaptureDrag.exe 실행
+2. **캡처 모드 선택**: 메인 윈도우에서 영역/전체/창 중 선택
+3. **캡처 시작**: `Win + Shift + S` 누르거나 "Capture" 버튼 클릭
+4. **캡처 진행**:
+   - **영역 모드**: 마우스로 캡처할 영역 드래그
+   - **전체 모드**: 즉시 전체 화면 캡처
+   - **창 모드**: 원하는 창에 마우스 올려서 파란색 하이라이트 확인 후 클릭
 5. **드래그 전달**: 하단 썸네일을 드래그해서 다른 애플리케이션에 드롭
+
+### 멀티 캡처 (연속 모드)
+1. **캡처 모드 선택**: 메인 윈도우에서 원하는 모드 선택
+2. **멀티 캡처 시작**: "Multi-Capture" 버튼 클릭
+3. **첫 번째 캡처**: 선택한 모드로 첫 캡처 진행
+4. **툴바 사용**: 
+   - 툴바에서 모드 변경 가능 (영역/전체/창)
+   - "Next Capture" 버튼 또는 `Alt + D`로 다음 캡처
+5. **종료**: "End" 버튼 클릭
+
+### 키보드 단축키
+- **Win + Shift + S**: 캡처 시작 (전역 단축키)
+- **Alt + D**: 멀티 캡처 모드에서 다음 캡처
+- **ESC**: 캡처 취소
+- **Enter**: 영역 캡처 확정
 
 ## 📁 프로젝트 구조
 
@@ -85,11 +108,13 @@ screenshotdrag/
 │
 ├── Windows/                 # UI 윈도우 컴포넌트
 │   ├── MainWindow.xaml              # 메인 창 (720x680)
-│   ├── MainWindow.xaml.cs           # 썸네일 관리, 드래그앤드롭, 핫키 핸들러
-│   ├── CaptureToolbarWindow.xaml    # 캡처 모드 툴바
-│   ├── CaptureToolbarWindow.xaml.cs # 단일/연속 캡처 전환
-│   ├── SelectionOverlayWindow.xaml    # 전체 화면 투명 오버레이
+│   ├── MainWindow.xaml.cs           # 썸네일 관리, 드래그앤드롭, 핫키 핸들러, 캡처 모드 관리
+│   ├── CaptureToolbarWindow.xaml    # 멀티 캡처 툴바
+│   ├── CaptureToolbarWindow.xaml.cs # 연속 캡처, 모드 전환
+│   ├── SelectionOverlayWindow.xaml    # 영역 선택 오버레이
 │   ├── SelectionOverlayWindow.xaml.cs # 영역 선택 및 캡처 로직
+│   ├── WindowSelectorOverlay.xaml     # 창 선택 오버레이 (NEW in v1.5.1)
+│   ├── WindowSelectorOverlay.xaml.cs  # 창 감지 및 선택 로직 (NEW in v1.5.1)
 │   ├── SettingsWindow.xaml          # 설정 창
 │   └── SettingsWindow.xaml.cs       # 저장 설정, 시작 프로그램 등록
 │
