@@ -66,11 +66,17 @@ namespace ScreenshotDrag.Windows
         
         // Performance optimization for drag operations
         private DateTime _lastUpdateTime = DateTime.MinValue;
-        private const int UPDATE_THROTTLE_MS = 8; // ~120 FPS for smoother drag
+        private DateTime _lastSelectionUpdateTime = DateTime.MinValue;
+        private const int UPDATE_THROTTLE_MS = 16; // ~60 FPS - balanced performance
+        private const int SELECTION_UPDATE_THROTTLE_MS = 50; // Update selection less frequently for better performance
         
         // Cache styles to avoid FindResource calls during drag operations
         private System.Windows.Style? _cachedThumbnailBorderStyle;
         private System.Windows.Style? _cachedSelectedThumbnailBorderStyle;
+        
+        // Cache thumbnail size info to avoid recalculation during drag operations
+        private ThumbnailSizeInfo? _cachedThumbnailSizeInfo;
+        private DateTime _thumbnailSizeCacheTime = DateTime.MinValue;
         
         // Prevent duplicate image display
         private bool _isDisplayingImage = false;
@@ -143,8 +149,8 @@ namespace ScreenshotDrag.Windows
             // Ensure window shows in taskbar
             this.ShowInTaskbar = true;
             
-            // Set window to be topmost when opened
-            this.Topmost = true;
+            // 메인창은 일반 창으로 설정 (Topmost 아님)
+            this.Topmost = false;
             
             InitializeJumpList();
             
@@ -228,6 +234,9 @@ namespace ScreenshotDrag.Windows
 
         private void MainWindow_SizeChanged(object sender, SizeChangedEventArgs e)
         {
+            // Invalidate thumbnail size cache when window size changes
+            _cachedThumbnailSizeInfo = null;
+            
             // Update thumbnail sizes and positions when window size changes
             UpdateThumbnailSizes();
             
@@ -276,9 +285,16 @@ namespace ScreenshotDrag.Windows
             public double Padding;
         }
 
-        // 썸네일 크기를 계산하는 공통 함수
-        private ThumbnailSizeInfo CalculateThumbnailSize()
+        // 썸네일 크기를 계산하는 공통 함수 (캐싱 포함)
+        private ThumbnailSizeInfo CalculateThumbnailSize(bool forceRecalculate = false)
         {
+            // Check cache validity (100ms cache for drag operations)
+            if (!forceRecalculate && _cachedThumbnailSizeInfo.HasValue && 
+                (DateTime.Now - _thumbnailSizeCacheTime).TotalMilliseconds < 100)
+            {
+                return _cachedThumbnailSizeInfo.Value;
+            }
+            
             var spacing = 8.0;
             var padding = 25.0;
             
@@ -314,7 +330,8 @@ namespace ScreenshotDrag.Windows
             // 디버깅 로그
             System.Diagnostics.Debug.WriteLine($"📐 Thumbnail Calc: Window={currentWindowWidth}, isMaximized={isMaximized}, itemsPerRow={itemsPerRow}, thumbnailWidth={thumbnailWidth}");
             
-            return new ThumbnailSizeInfo
+            // Cache the result
+            var result = new ThumbnailSizeInfo
             {
                 ItemsPerRow = itemsPerRow,
                 ThumbnailWidth = thumbnailWidth,
@@ -322,11 +339,16 @@ namespace ScreenshotDrag.Windows
                 Spacing = spacing,
                 Padding = padding
             };
+            
+            _cachedThumbnailSizeInfo = result;
+            _thumbnailSizeCacheTime = DateTime.Now;
+            
+            return result;
         }
 
         private void UpdateThumbnailSizes()
         {
-            var sizeInfo = CalculateThumbnailSize();
+            var sizeInfo = CalculateThumbnailSize(forceRecalculate: true);
             
             // Batch update for performance - skip Rectangle (DragSelectionRectangle)
             foreach (var child in CapturedImagesPanel.Children)
@@ -1186,7 +1208,6 @@ namespace ScreenshotDrag.Windows
                     
                     // Return to main window
                     this.WindowState = WindowState.Normal;
-                    this.Topmost = true;
                     this.Activate();
                     this.Focus();
                     
@@ -3415,12 +3436,20 @@ namespace ScreenshotDrag.Windows
             if (_isRangeSelecting && e.LeftButton == System.Windows.Input.MouseButtonState.Pressed)
             {
                 var currentTime = DateTime.Now;
+                var currentPosition = e.GetPosition(CapturedImagesPanel);
+                
+                // Always update the visual selection rectangle quickly for smooth feedback
                 if ((currentTime - _lastUpdateTime).TotalMilliseconds >= UPDATE_THROTTLE_MS)
                 {
-                    var currentPosition = e.GetPosition(CapturedImagesPanel);
                     UpdateSelectionRectangle(_rangeSelectionStart, currentPosition);
-                    UpdateRangeSelection(_rangeSelectionStart, currentPosition);
                     _lastUpdateTime = currentTime;
+                }
+                
+                // Update actual selection state less frequently to reduce CPU load
+                if ((currentTime - _lastSelectionUpdateTime).TotalMilliseconds >= SELECTION_UPDATE_THROTTLE_MS)
+                {
+                    UpdateRangeSelection(_rangeSelectionStart, currentPosition);
+                    _lastSelectionUpdateTime = currentTime;
                 }
             }
         }
@@ -3430,6 +3459,10 @@ namespace ScreenshotDrag.Windows
             if (_isRangeSelecting)
             {
                 _isRangeSelecting = false;
+                
+                // Do final selection update to ensure accuracy
+                var currentPosition = e.GetPosition(CapturedImagesPanel);
+                UpdateRangeSelection(_rangeSelectionStart, currentPosition);
                 
                 // Release mouse capture on ScrollViewer if needed
                 if (CapturesScrollViewer != null && CapturesScrollViewer.IsMouseCaptured)
@@ -3530,6 +3563,18 @@ namespace ScreenshotDrag.Windows
                 }
             }
 
+            // Get accurate thumbnail dimensions from layout calculation
+            var sizeInfo = CalculateThumbnailSize();
+            var thumbnailWidth = sizeInfo.ThumbnailWidth;
+            var thumbnailHeight = sizeInfo.ThumbnailHeight;
+            
+            // 선택 영역을 모든 방향으로 10픽셀 확장 (더욱 관대한 선택)
+            const double SELECTION_MARGIN = 10.0;
+            left -= SELECTION_MARGIN;
+            right += SELECTION_MARGIN;
+            top -= SELECTION_MARGIN;
+            bottom += SELECTION_MARGIN;
+
             // Check which thumbnails are within the selection rectangle
             // Use Canvas position directly for better performance (avoid TranslatePoint)
             int count = _thumbnailBorders.Count;
@@ -3545,15 +3590,31 @@ namespace ScreenshotDrag.Windows
                 if (double.IsNaN(canvasLeft) || double.IsNaN(canvasTop))
                     continue;
                 
-                // Get dimensions once
-                var borderRight = canvasLeft + border.ActualWidth;
-                var borderBottom = canvasTop + border.ActualHeight;
+                // Use calculated thumbnail dimensions for accurate bounds
+                var borderRight = canvasLeft + thumbnailWidth;
+                var borderBottom = canvasTop + thumbnailHeight;
                 
-                // Check if thumbnail intersects with selection rectangle (more precise)
-                // Use >= and <= for better edge detection
-                if (canvasLeft <= right && borderRight >= left && canvasTop <= bottom && borderBottom >= top)
+                // 매우 관대한 선택: 조금이라도 겹치면 선택
+                // 선택 영역이 썸네일과 겹치는지만 확인 (최소 겹침 임계값 사용)
+                bool hasOverlap = (canvasLeft < right && borderRight > left && 
+                                  canvasTop < bottom && borderBottom > top);
+                
+                if (hasOverlap)
+                {
+                    // 최소한의 겹침만 확인 (1픽셀 이상)
+                    var overlapLeft = Math.Max(canvasLeft, left);
+                    var overlapTop = Math.Max(canvasTop, top);
+                    var overlapRight = Math.Min(borderRight, right);
+                    var overlapBottom = Math.Min(borderBottom, bottom);
+                    
+                    var overlapWidth = overlapRight - overlapLeft;
+                    var overlapHeight = overlapBottom - overlapTop;
+                    
+                    // 1픽셀 이상만 겹쳐도 선택 (매우 관대함)
+                    if (overlapWidth > 0 && overlapHeight > 0)
                 {
                     newSelections.Add(i);
+                    }
                 }
             }
 
@@ -3832,54 +3893,6 @@ namespace ScreenshotDrag.Windows
             }
         }
 
-        // Advertisement banner click handler
-        private void AdBanner_Click(object sender, System.Windows.Input.MouseButtonEventArgs e)
-        {
-            try
-            {
-                // Open advertisement URL in default browser
-                var url = "https://your-website.com/upgrade"; // 여기에 실제 URL을 넣으세요
-                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
-                {
-                    FileName = url,
-                    UseShellExecute = true
-                });
-                System.Diagnostics.Debug.WriteLine($"🔗 Advertisement clicked: {url}");
-            }
-            catch (Exception ex)
-            {
-                System.Diagnostics.Debug.WriteLine($"❌ Error opening advertisement URL: {ex.Message}");
-            }
-        }
-
-        // Remove ads button click handler
-        private void RemoveAds_Click(object sender, System.Windows.Input.MouseButtonEventArgs e)
-        {
-            try
-            {
-                // Open payment/upgrade URL in default browser
-                var url = "https://your-website.com/remove-ads?price=2.49"; // 여기에 결제 URL을 넣으세요
-                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
-                {
-                    FileName = url,
-                    UseShellExecute = true
-                });
-                System.Diagnostics.Debug.WriteLine($"💳 Remove ads clicked: {url}");
-                
-                // Show confirmation message
-                MessageBox.Show(
-                    "광고 제거 페이지로 이동합니다.\n결제 완료 후 앱을 재시작해주세요.",
-                    "광고 제거",
-                    MessageBoxButton.OK,
-                    MessageBoxImage.Information
-                );
-            }
-            catch (Exception ex)
-            {
-                System.Diagnostics.Debug.WriteLine($"❌ Error opening remove ads URL: {ex.Message}");
-            }
-        }
-
         // Helper method to find the horizontal scrollbar
         private System.Windows.Controls.Primitives.ScrollBar? FindScrollBar(System.Windows.Controls.ScrollViewer scrollViewer)
         {
@@ -3998,8 +4011,6 @@ namespace ScreenshotDrag.Windows
             if (this.Left < 0) this.Left = 10;
             if (this.Top < 0) this.Top = 10;
             
-            // 편집창이 메인창보다 앞에 오도록 설정
-            _editorWindow.Topmost = true;
             // 연속 캡처 모드에서는 창을 활성화하지 않음
             if (!_isContinuousCaptureMode)
             {
@@ -4031,12 +4042,21 @@ namespace ScreenshotDrag.Windows
             _editorWindow = new EditorWindow(bitmap);
             _currentEditorWindow = _editorWindow; // 레이어 동기화를 위한 참조 저장
             
+            // 메인창 비활성화 효과 (약간 흐리게)
+            this.Opacity = 0.6;
+            this.Topmost = false;  // 메인창을 일반 레이어로
+            
             // Subscribe to image change events
             _editorWindow.ImageChanged += EditorWindow_ImageChanged;
             
             // Handle window close
             _editorWindow.Closed += (s, e) =>
             {
+                // 메인창 다시 활성화 (불투명도 복원)
+                this.Opacity = 1.0;
+                this.Activate();  // 메인창 활성화
+                this.Focus();
+                
                 if (_editorWindow != null)
                 {
                     _editorWindow.ImageChanged -= EditorWindow_ImageChanged;
@@ -4050,6 +4070,9 @@ namespace ScreenshotDrag.Windows
             _editorWindow.Top = this.Top; // Same vertical position as main window
             _editorWindow.WindowStartupLocation = WindowStartupLocation.Manual;
             
+            // 에디터를 메인창의 자식 창으로 설정하여 항상 앞에 나타나도록
+            _editorWindow.Owner = this;
+            
             // ✅ 도구 준비 완료 이벤트 구독
             _editorWindow.ToolsReady += (isReady) =>
             {
@@ -4057,16 +4080,14 @@ namespace ScreenshotDrag.Windows
                 
                 if (isReady)
                 {
-                    // 도구가 준비되었으면 창 표시 및 강제 활성화
+                    // 도구가 준비되었으면 창 표시 및 자연스럽게 활성화
                     _editorWindow.Dispatcher.BeginInvoke(new Action(() =>
                     {
                         System.Diagnostics.Debug.WriteLine("✅ Editor tools are ready, activating window");
                         
-                        // ✅ 강제 활성화: Topmost 트릭 사용
-                        _editorWindow.Topmost = true;
+                        // 자연스러운 활성화 (Topmost 트릭 제거)
                         _editorWindow.Activate();
                         _editorWindow.Focus();
-                        _editorWindow.Topmost = false;
                         
                         System.Diagnostics.Debug.WriteLine("✅ Editor window activated");
                     }), System.Windows.Threading.DispatcherPriority.Loaded);
@@ -4322,11 +4343,6 @@ namespace ScreenshotDrag.Windows
             {
                 MessageBox.Show($"웹사이트를 열 수 없습니다: {ex.Message}", "오류", MessageBoxButton.OK, MessageBoxImage.Error);
             }
-        }
-
-        private void RemoveAdsButton_Click(object sender, RoutedEventArgs e)
-        {
-            MessageBox.Show("Remove Ads 기능은 추후 구현 예정입니다.", "알림", MessageBoxButton.OK, MessageBoxImage.Information);
         }
 
         // Capture Grid Items

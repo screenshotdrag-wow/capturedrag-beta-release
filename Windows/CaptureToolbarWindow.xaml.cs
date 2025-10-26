@@ -233,6 +233,21 @@ namespace ScreenshotDrag.Windows
             this.Close();
         }
 
+        private void Window_KeyDown(object sender, KeyEventArgs e)
+        {
+            if (e.Key == Key.Escape)
+            {
+                // ESC 키를 누르면 멀티캡쳐 모드 종료
+                if (_mainWindow != null)
+                {
+                    _mainWindow.HideCaptureToolbar();
+                }
+                
+                this.Close();
+                e.Handled = true;
+            }
+        }
+
         private void Window_MouseEnter(object sender, MouseEventArgs e)
         {
             this.Cursor = Cursors.Arrow;

@@ -109,13 +109,20 @@
     </Window.Resources>
 
     <Grid>
-        <Grid.RowDefinitions>
-            <RowDefinition Height="Auto"/>
-            <RowDefinition Height="*"/>
-            <RowDefinition Height="Auto"/>
-        </Grid.RowDefinitions>
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="*"/>
+            <ColumnDefinition Width="Auto"/>
+        </Grid.ColumnDefinitions>
+        
+        <!-- 메인 영역 (왼쪽) -->
+        <Grid Grid.Column="0">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="*"/>
+                <RowDefinition Height="Auto"/>
+            </Grid.RowDefinitions>
 
-        <!-- 상단 도구 툴바 -->
+            <!-- 상단 도구 툴바 -->
         <Border Grid.Row="0" Padding="12,10" BorderBrush="#E5E7EB" BorderThickness="0,0,0,1">
             <Border.Background>
                 <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
@@ -137,118 +144,104 @@
                 <StackPanel Grid.Column="0" Orientation="Horizontal" Margin="0,0,20,0">
                     <TextBlock Text="Tools:" FontSize="12" FontWeight="Medium" VerticalAlignment="Center" Margin="0,0,10,0" Foreground="#374151"/>
                     
-                    <!-- 펜 도구 -->
-                    <Button Name="PenToolButton" Style="{StaticResource ToolButtonStyle}" Width="45" Height="45" Click="PenToolButton_Click" MouseEnter="PenToolButton_MouseEnter" Tag="Pen" ToolTip="Pen">
-                        <TextBlock Text="✒" FontSize="18"/>
+                    <!-- 펜 그룹 -->
+                    <Button Name="PenGroupButton" Style="{StaticResource ToolButtonStyle}" Width="40" Height="40" Click="PenGroup_Click" ToolTip="Pen">
+                        <TextBlock Name="PenGroupIcon" Text="✒" FontSize="16"/>
                     </Button>
-                    
-                    <!-- 펜 하위 속성 팝업 -->
-                    <Popup Name="PenSubPropertiesPopup" 
-                           PlacementTarget="{Binding ElementName=PenToolButton}" 
-                           Placement="Bottom" 
-                           StaysOpen="False" 
-                           IsOpen="False" 
-                           AllowsTransparency="True" 
-                           HorizontalOffset="-10" 
-                           Closed="PenSubPropertiesPopup_Closed">
-                        <Border Background="White" BorderBrush="#E5E7EB" BorderThickness="1" CornerRadius="6" Padding="25" MouseLeave="PenSubPropertiesPopup_MouseLeave">
-                            <Border.Effect>
-                                <DropShadowEffect Color="#000000" Opacity="0.2" ShadowDepth="2" BlurRadius="4"/>
-                            </Border.Effect>
-                            <StackPanel Orientation="Vertical">
-                                <!-- 펜/하이라이터 선택 (가로 배치) -->
-                                <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,0,0,16">
-                                    <Button Name="PenSubButton" Style="{StaticResource ToolButtonStyle}" Width="45" Height="45" Click="PenSubButton_Click" Tag="Pen" ToolTip="Pen" Margin="0,0,8,0">
-                                        <TextBlock Text="✒" FontSize="18"/>
-                                    </Button>
-                                    <Button Name="HighlighterSubButton" Style="{StaticResource ToolButtonStyle}" Width="45" Height="45" Click="HighlighterSubButton_Click" Tag="Highlighter" ToolTip="Highlighter">
-                                        <TextBlock Text="🖊" FontSize="18"/>
-                                    </Button>
-                                </StackPanel>
-                                
-                                <!-- 색상 선택 -->
-                                <StackPanel Orientation="Vertical" Margin="0,0,0,20">
-                                    <TextBlock Text="Color:" FontSize="11" FontWeight="Medium" HorizontalAlignment="Center" Margin="0,0,0,8" Foreground="#374151"/>
-                                    <WrapPanel Name="PenColorPanel" MaxWidth="120" HorizontalAlignment="Center">
-                                        <Button Style="{StaticResource ColorButtonStyle}" Width="24" Height="24" Margin="2" Background="#FF0000" Click="ColorButton_Click" Tag="#FF0000"/>
-                                        <Button Style="{StaticResource ColorButtonStyle}" Width="24" Height="24" Margin="2" Background="#00FF00" Click="ColorButton_Click" Tag="#00FF00"/>
-                                        <Button Style="{StaticResource ColorButtonStyle}" Width="24" Height="24" Margin="2" Background="#0000FF" Click="ColorButton_Click" Tag="#0000FF"/>
-                                        <Button Style="{StaticResource ColorButtonStyle}" Width="24" Height="24" Margin="2" Background="#FFFF00" Click="ColorButton_Click" Tag="#FFFF00"/>
-                                        <Button Style="{StaticResource ColorButtonStyle}" Width="24" Height="24" Margin="2" Background="#FF00FF" Click="ColorButton_Click" Tag="#FF00FF"/>
-                                        <Button Style="{StaticResource ColorButtonStyle}" Width="24" Height="24" Margin="2" Background="#00FFFF" Click="ColorButton_Click" Tag="#00FFFF"/>
-                                        <Button Style="{StaticResource ColorButtonStyle}" Width="24" Height="24" Margin="2" Background="#000000" Click="ColorButton_Click" Tag="#000000"/>
-                                        <Button Style="{StaticResource ColorButtonStyle}" Width="24" Height="24" Margin="2" Background="#FFFFFF" Click="ColorButton_Click" Tag="#FFFFFF"/>
-                                    </WrapPanel>
-                                </StackPanel>
-                                
-                                <!-- 선 두께 -->
-                                <StackPanel Orientation="Vertical" Margin="0,0,0,30">
-                                    <TextBlock Text="Width:" FontSize="11" FontWeight="Medium" HorizontalAlignment="Center" Margin="0,0,0,8" Foreground="#374151"/>
-                                    
-                                    <!-- 두께 미리보기 -->
-                                    <Border Name="PenStrokePreview" Background="#FF0000" Height="20" Width="80" HorizontalAlignment="Center" Margin="0,0,0,10" CornerRadius="2"/>
-                                    
-                           <Slider Name="PenStrokeWidthSlider" Width="80" Minimum="1" Maximum="20" Value="5" 
-                                   TickFrequency="1" IsSnapToTickEnabled="True" HorizontalAlignment="Center"
-                                   ValueChanged="StrokeWidthSlider_ValueChanged"/>
-                           <TextBlock Name="PenStrokeWidthValue" Text="5" FontSize="11" HorizontalAlignment="Center" Margin="0,8,0,0"/>
-                                </StackPanel>
-                                
+                    <Popup Name="PenGroupPopup" PlacementTarget="{Binding ElementName=PenGroupButton}" Placement="Bottom" StaysOpen="False">
+                        <Border Background="White" BorderBrush="#E5E7EB" BorderThickness="1" CornerRadius="4" Padding="4">
+                            <StackPanel Orientation="Horizontal">
+                                <Button Style="{StaticResource ToolButtonStyle}" Width="40" Height="40" Click="SelectTool_Click" Tag="Pen" ToolTip="Pen">
+                                    <TextBlock Text="✒" FontSize="16"/>
+                                </Button>
+                                <Button Style="{StaticResource ToolButtonStyle}" Width="40" Height="40" Click="SelectTool_Click" Tag="Highlighter" ToolTip="Highlighter">
+                                    <TextBlock Text="🖊" FontSize="16"/>
+                                </Button>
                             </StackPanel>
                         </Border>
                     </Popup>
                     
-                    <!-- 화살표 -->
-                    <Button Name="ArrowToolButton" Style="{StaticResource ToolButtonStyle}" Width="45" Height="45" Click="SelectTool_Click" Tag="Arrow" ToolTip="Arrow">
-                        <TextBlock Text="➡" FontSize="18"/>
+                    <!-- 화살표 그룹 -->
+                    <Button Name="ArrowGroupButton" Style="{StaticResource ToolButtonStyle}" Width="40" Height="40" Click="ArrowGroup_Click" ToolTip="Arrow">
+                        <TextBlock Name="ArrowGroupIcon" Text="→" FontSize="16"/>
                     </Button>
+                    <Popup Name="ArrowGroupPopup" PlacementTarget="{Binding ElementName=ArrowGroupButton}" Placement="Bottom" StaysOpen="False">
+                        <Border Background="White" BorderBrush="#E5E7EB" BorderThickness="1" CornerRadius="4" Padding="4">
+                            <StackPanel Orientation="Horizontal">
+                                <Button Style="{StaticResource ToolButtonStyle}" Width="40" Height="40" Click="SelectTool_Click" Tag="Line" ToolTip="Line">
+                                    <TextBlock Text="─" FontSize="16"/>
+                                </Button>
+                                <Button Style="{StaticResource ToolButtonStyle}" Width="40" Height="40" Click="SelectTool_Click" Tag="Arrow" ToolTip="Arrow">
+                                    <TextBlock Text="→" FontSize="16"/>
+                                </Button>
+                                <Button Style="{StaticResource ToolButtonStyle}" Width="40" Height="40" Click="SelectTool_Click" Tag="DoubleArrow" ToolTip="Double Arrow">
+                                    <TextBlock Text="↔" FontSize="16"/>
+                                </Button>
+                            </StackPanel>
+                        </Border>
+                    </Popup>
                     
-                    <!-- 사각형 -->
-                    <Button Name="RectangleToolButton" Style="{StaticResource ToolButtonStyle}" Width="45" Height="45" Click="SelectTool_Click" Tag="Rectangle" ToolTip="Rectangle">
-                        <TextBlock Text="▭" FontSize="18"/>
+                    <!-- 도형 그룹 -->
+                    <Button Name="ShapeGroupButton" Style="{StaticResource ToolButtonStyle}" Width="40" Height="40" Click="ShapeGroup_Click" ToolTip="Shape">
+                        <TextBlock Name="ShapeGroupIcon" Text="□" FontSize="16"/>
                     </Button>
-                    
-                    <!-- 원 -->
-                    <Button Name="EllipseToolButton" Style="{StaticResource ToolButtonStyle}" Width="45" Height="45" Click="SelectTool_Click" Tag="Ellipse" ToolTip="Circle">
-                        <TextBlock Text="○" FontSize="18"/>
-                    </Button>
+                    <Popup Name="ShapeGroupPopup" PlacementTarget="{Binding ElementName=ShapeGroupButton}" Placement="Bottom" StaysOpen="False">
+                        <Border Background="White" BorderBrush="#E5E7EB" BorderThickness="1" CornerRadius="4" Padding="4">
+                            <StackPanel Orientation="Horizontal">
+                                <Button Style="{StaticResource ToolButtonStyle}" Width="40" Height="40" Click="SelectTool_Click" Tag="Rectangle" ToolTip="Rectangle">
+                                    <TextBlock Text="□" FontSize="16"/>
+                                </Button>
+                                <Button Style="{StaticResource ToolButtonStyle}" Width="40" Height="40" Click="SelectTool_Click" Tag="Ellipse" ToolTip="Circle">
+                                    <TextBlock Text="○" FontSize="16"/>
+                                </Button>
+                                <Button Style="{StaticResource ToolButtonStyle}" Width="40" Height="40" Click="SelectTool_Click" Tag="Triangle" ToolTip="Triangle">
+                                    <TextBlock Text="△" FontSize="16"/>
+                                </Button>
+                            </StackPanel>
+                        </Border>
+                    </Popup>
                     
                     <!-- 텍스트 -->
-                    <Button Name="TextToolButton" Style="{StaticResource ToolButtonStyle}" Width="45" Height="45" Click="SelectTool_Click" Tag="Text" ToolTip="Text">
-                        <TextBlock Text="A" FontSize="18" FontWeight="Bold"/>
+                    <Button Name="TextToolButton" Style="{StaticResource ToolButtonStyle}" Width="40" Height="40" Click="SelectTool_Click" Tag="Text" ToolTip="Text">
+                        <TextBlock Text="A" FontSize="16" FontWeight="Bold"/>
                     </Button>
                     
                     <!-- 모자이크 -->
-                    <Button Name="MosaicToolButton" Style="{StaticResource ToolButtonStyle}" Width="45" Height="45" Click="SelectTool_Click" Tag="Mosaic" ToolTip="Mosaic">
-                        <TextBlock Text="▦" FontSize="18"/>
+                    <Button Name="MosaicToolButton" Style="{StaticResource ToolButtonStyle}" Width="40" Height="40" Click="SelectTool_Click" Tag="Mosaic" ToolTip="Mosaic">
+                        <TextBlock Text="▦" FontSize="16"/>
                     </Button>
                     
                     <!-- 블러 -->
-                    <Button Name="BlurToolButton" Style="{StaticResource ToolButtonStyle}" Width="45" Height="45" Click="SelectTool_Click" Tag="Blur" ToolTip="Blur">
-                        <TextBlock Text="⊙" FontSize="18"/>
+                    <Button Name="BlurToolButton" Style="{StaticResource ToolButtonStyle}" Width="40" Height="40" Click="SelectTool_Click" Tag="Blur" ToolTip="Blur">
+                        <TextBlock Text="⊙" FontSize="16"/>
+                    </Button>
+                    
+                    <!-- 자르기 -->
+                    <Button Name="CropToolButton" Style="{StaticResource ToolButtonStyle}" Width="40" Height="40" Click="SelectTool_Click" Tag="Crop" ToolTip="Crop">
+                        <TextBlock Text="✂" FontSize="16"/>
                     </Button>
                     
                     <!-- 지우개 -->
-                    <Button Name="EraserToolButton" Style="{StaticResource ToolButtonStyle}" Width="45" Height="45" Click="SelectTool_Click" Tag="Eraser" ToolTip="Eraser">
-                        <TextBlock Text="🧽" FontSize="18"/>
+                    <Button Name="EraserToolButton" Style="{StaticResource ToolButtonStyle}" Width="40" Height="40" Click="SelectTool_Click" Tag="Eraser" ToolTip="Eraser">
+                        <TextBlock Text="🧽" FontSize="16"/>
                     </Button>
                 </StackPanel>
                 
                 <!-- 편집 도구 (가로 배치) -->
                 <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Center">
                     <!-- Undo -->
-                    <Button Name="UndoButton" Style="{StaticResource ToolButtonStyle}" Width="45" Height="45" Click="Undo_Click" ToolTip="Undo" Margin="0,0,5,0">
-                        <TextBlock Text="↶" FontSize="18"/>
+                    <Button Name="UndoButton" Style="{StaticResource ToolButtonStyle}" Width="40" Height="40" Click="Undo_Click" ToolTip="Undo" Margin="0,0,4,0">
+                        <TextBlock Text="↶" FontSize="16"/>
                     </Button>
                     
                     <!-- Redo -->
-                    <Button Name="RedoButton" Style="{StaticResource ToolButtonStyle}" Width="45" Height="45" Click="Redo_Click" ToolTip="Redo" Margin="0,0,5,0">
-                        <TextBlock Text="↷" FontSize="18"/>
+                    <Button Name="RedoButton" Style="{StaticResource ToolButtonStyle}" Width="40" Height="40" Click="Redo_Click" ToolTip="Redo" Margin="0,0,4,0">
+                        <TextBlock Text="↷" FontSize="16"/>
                     </Button>
                     
                     <!-- 초기화 -->
-                    <Button Name="ClearButton" Style="{StaticResource ToolButtonStyle}" Width="45" Height="45" Click="Clear_Click" ToolTip="Clear All">
-                        <TextBlock Text="🗑" FontSize="18"/>
+                    <Button Name="ClearButton" Style="{StaticResource ToolButtonStyle}" Width="40" Height="40" Click="Clear_Click" ToolTip="Clear All">
+                        <TextBlock Text="🗑" FontSize="16"/>
                     </Button>
                 </StackPanel>
                 
@@ -306,15 +299,72 @@
             </ScrollViewer>
         </Border>
 
-        <!-- 하단 상태 바 -->
-        <Border Grid.Row="2" Background="White" Padding="15,8" BorderBrush="#E0E0E0" BorderThickness="0,1,0,0">
-            <Grid>
-                <TextBlock Name="StatusText" Text="Select a tool" Foreground="#6B7280" FontSize="11"/>
-                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
-                    <TextBlock Name="CurrentToolText" Text="Selected tool: None" Foreground="#374151" FontSize="11" Margin="0,0,15,0"/>
-                    <TextBlock Name="ImageSizeText" Text="" Foreground="#374151" FontSize="11"/>
+            <!-- 하단 상태 바 -->
+            <Border Grid.Row="2" Background="White" Padding="15,8" BorderBrush="#E0E0E0" BorderThickness="0,1,0,0">
+                <Grid>
+                    <TextBlock Name="StatusText" Text="Select a tool" Foreground="#6B7280" FontSize="11"/>
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                        <TextBlock Name="CurrentToolText" Text="Selected tool: None" Foreground="#374151" FontSize="11" Margin="0,0,15,0"/>
+                        <TextBlock Name="ImageSizeText" Text="" Foreground="#374151" FontSize="11"/>
+                    </StackPanel>
+                </Grid>
+            </Border>
+        </Grid>
+        
+        <!-- 오른쪽 속성 패널 (매우 가늘게) -->
+        <Border Grid.Column="1" Width="56" Background="#F9FAFB" BorderBrush="#E5E7EB" BorderThickness="1,0,0,0" Padding="6,12">
+            <StackPanel Orientation="Vertical">
+                
+                <!-- 색상 선택 (세로 1열, 작게) -->
+                <StackPanel Name="ColorPropertyPanel" Orientation="Vertical" Margin="0,0,0,10" Visibility="Collapsed">
+                    <TextBlock Text="Color" FontSize="8" FontWeight="Medium" Foreground="#6B7280" Margin="0,0,0,4" HorizontalAlignment="Center"/>
+                    <StackPanel Name="PenColorPanel" Orientation="Vertical" HorizontalAlignment="Center">
+                        <Button Style="{StaticResource ColorButtonStyle}" Width="24" Height="24" Margin="0,2" Background="#FF0000" Click="ColorButton_Click" Tag="#FF0000"/>
+                        <Button Style="{StaticResource ColorButtonStyle}" Width="24" Height="24" Margin="0,2" Background="#0000FF" Click="ColorButton_Click" Tag="#0000FF"/>
+                        <Button Style="{StaticResource ColorButtonStyle}" Width="24" Height="24" Margin="0,2" Background="#00FF00" Click="ColorButton_Click" Tag="#00FF00"/>
+                        <Button Style="{StaticResource ColorButtonStyle}" Width="24" Height="24" Margin="0,2" Background="#FFFF00" Click="ColorButton_Click" Tag="#FFFF00"/>
+                        <Button Style="{StaticResource ColorButtonStyle}" Width="24" Height="24" Margin="0,2" Background="#000000" Click="ColorButton_Click" Tag="#000000"/>
+                        <Button Style="{StaticResource ColorButtonStyle}" Width="24" Height="24" Margin="0,2" Background="#FFFFFF" Click="ColorButton_Click" Tag="#FFFFFF"/>
+                    </StackPanel>
                 </StackPanel>
-            </Grid>
+                
+                <!-- 선 굵기 (세로 슬라이더, 작게) -->
+                <StackPanel Name="StrokeWidthPanel" Orientation="Vertical" Margin="0,0,0,10" Visibility="Collapsed">
+                    <TextBlock Text="Width" FontSize="8" FontWeight="Medium" Foreground="#6B7280" Margin="0,0,0,4" HorizontalAlignment="Center"/>
+                    
+                    <TextBlock Name="PenStrokeWidthValue" Text="5" FontSize="9" Foreground="#374151" HorizontalAlignment="Center" FontWeight="SemiBold" Margin="0,0,0,6"/>
+                    
+                    <!-- 세로 슬라이더 (더 짧게) -->
+                    <Slider Name="PenStrokeWidthSlider" Minimum="1" Maximum="20" Value="5" 
+                            TickFrequency="1" IsSnapToTickEnabled="True"
+                            ValueChanged="StrokeWidthSlider_ValueChanged" 
+                            Orientation="Vertical" Height="100" HorizontalAlignment="Center"/>
+                    
+                    <!-- 두께 미리보기 (작게) -->
+                    <Border Name="PenStrokePreview" Background="#FF0000" Height="15" Width="40" CornerRadius="2" Margin="0,6,0,0" HorizontalAlignment="Center"/>
+                </StackPanel>
+                
+                <!-- 폰트 크기 (세로 슬라이더, 텍스트 도구용) -->
+                <StackPanel Name="FontSizePanel" Orientation="Vertical" Margin="0,0,0,10" Visibility="Collapsed">
+                    <TextBlock Text="Size" FontSize="8" FontWeight="Medium" Foreground="#6B7280" Margin="0,0,0,4" HorizontalAlignment="Center"/>
+                    
+                    <TextBlock Name="FontSizeValue" Text="16" FontSize="9" Foreground="#374151" HorizontalAlignment="Center" FontWeight="SemiBold" Margin="0,0,0,6"/>
+                    
+                    <!-- 세로 슬라이더 -->
+                    <Slider Name="FontSizeSlider" Minimum="8" Maximum="72" Value="16" 
+                            TickFrequency="2" IsSnapToTickEnabled="True"
+                            ValueChanged="FontSizeSlider_ValueChanged" 
+                            Orientation="Vertical" Height="100" HorizontalAlignment="Center"/>
+                    
+                    <!-- 폰트 크기 미리보기 -->
+                    <TextBlock Name="FontPreview" Text="A" FontSize="16" Foreground="#000000" HorizontalAlignment="Center" Margin="0,6,0,0"/>
+                </StackPanel>
+                
+                <!-- 빈 상태 메시지 -->
+                <TextBlock Name="EmptyPropertiesMessage" Text="..." 
+                           FontSize="8" Foreground="#9CA3AF" TextWrapping="Wrap" TextAlignment="Center"
+                           HorizontalAlignment="Center" VerticalAlignment="Center" Margin="0,20,0,0"/>
+            </StackPanel>
         </Border>
     </Grid>
 </Window>

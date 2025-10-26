@@ -28,10 +28,10 @@
         <!-- Style for selected thumbnails -->
         <Style x:Key="SelectedThumbnailBorderStyle" TargetType="Border" BasedOn="{StaticResource ThumbnailBorderStyle}">
             <Setter Property="BorderBrush" Value="#FF4444"/> <!-- Bright red when selected -->
-            <Setter Property="BorderThickness" Value="4"/>
+            <Setter Property="BorderThickness" Value="2"/>
             <Setter Property="Effect">
                 <Setter.Value>
-                    <DropShadowEffect Color="#FF4444" ShadowDepth="0" Direction="270" BlurRadius="8" Opacity="0.8"/>
+                    <DropShadowEffect Color="#FF4444" ShadowDepth="0" Direction="270" BlurRadius="6" Opacity="0.6"/>
                 </Setter.Value>
             </Setter>
         </Style>
@@ -359,38 +359,40 @@
                     <Border.Effect>
                         <DropShadowEffect Color="#000000" Opacity="0.05" ShadowDepth="1" BlurRadius="6"/>
                     </Border.Effect>
-                    <StackPanel>
-                        <TextBlock Text="📷 캡쳐 모드 선택" 
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
+                        <TextBlock Text="Capture Mode" 
                                    FontSize="16" 
                                    FontWeight="SemiBold" 
                                    Foreground="#374151"
-                                   Margin="0,0,0,12"/>
-                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
-                            <RadioButton Name="AreaModeRadio" 
-                                         Content="영역" 
-                                         GroupName="CaptureMode" 
-                                         IsChecked="True"
-                                         Margin="0,0,20,0"
-                                         FontSize="14"
-                                         FontWeight="Medium"
-                                         Foreground="#4B5563"
-                                         Checked="CaptureMode_Changed"/>
-                            <RadioButton Name="FullModeRadio" 
-                                         Content="전체" 
-                                         GroupName="CaptureMode"
-                                         Margin="0,0,20,0"
-                                         FontSize="14"
-                                         FontWeight="Medium"
-                                         Foreground="#4B5563"
-                                         Checked="CaptureMode_Changed"/>
-                            <RadioButton Name="WindowModeRadio" 
-                                         Content="창" 
-                                         GroupName="CaptureMode"
-                                         FontSize="14"
-                                         FontWeight="Medium"
-                                         Foreground="#4B5563"
-                                         Checked="CaptureMode_Changed"/>
-                        </StackPanel>
+                                   VerticalAlignment="Center"
+                                   Margin="0,0,20,0"/>
+                        <RadioButton Name="AreaModeRadio" 
+                                     Content="Area" 
+                                     GroupName="CaptureMode" 
+                                     IsChecked="True"
+                                     Margin="0,0,20,0"
+                                     FontSize="14"
+                                     FontWeight="Medium"
+                                     Foreground="#4B5563"
+                                     VerticalAlignment="Center"
+                                     Checked="CaptureMode_Changed"/>
+                        <RadioButton Name="WindowModeRadio" 
+                                     Content="Window" 
+                                     GroupName="CaptureMode"
+                                     Margin="0,0,20,0"
+                                     FontSize="14"
+                                     FontWeight="Medium"
+                                     Foreground="#4B5563"
+                                     VerticalAlignment="Center"
+                                     Checked="CaptureMode_Changed"/>
+                        <RadioButton Name="FullModeRadio" 
+                                     Content="Full" 
+                                     GroupName="CaptureMode"
+                                     FontSize="14"
+                                     FontWeight="Medium"
+                                     Foreground="#4B5563"
+                                     VerticalAlignment="Center"
+                                     Checked="CaptureMode_Changed"/>
                     </StackPanel>
                 </Border>
             </StackPanel>
@@ -398,175 +400,6 @@
 
         <!-- Main Content -->
         <StackPanel Grid.Row="1" Margin="20,0,20,20">
-
-        <!-- Advertisement Banner -->
-        <Grid Margin="0,10,0,0">
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="*"/>
-                <ColumnDefinition Width="Auto"/>
-            </Grid.ColumnDefinitions>
-            
-            <!-- Ad Banner (clickable) -->
-            <Border Grid.Column="0"
-                    Name="AdBanner"
-                    CornerRadius="12"
-                    Padding="18,14"
-                    Height="80"
-                    Margin="0,0,10,0"
-                    Cursor="Hand"
-                    MouseLeftButtonDown="AdBanner_Click">
-                <Border.Background>
-                    <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
-                        <GradientStop Color="#EFF6FF" Offset="0"/>
-                        <GradientStop Color="#DBEAFE" Offset="1"/>
-                    </LinearGradientBrush>
-                </Border.Background>
-                <Border.Effect>
-                    <DropShadowEffect Color="#3B82F6" Opacity="0.15" ShadowDepth="2" BlurRadius="10"/>
-                </Border.Effect>
-                <Border.Style>
-                    <Style TargetType="Border">
-                        <Style.Triggers>
-                            <Trigger Property="IsMouseOver" Value="True">
-                                <Setter Property="Background">
-                                    <Setter.Value>
-                                        <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
-                                            <GradientStop Color="#DBEAFE" Offset="0"/>
-                                            <GradientStop Color="#BFDBFE" Offset="1"/>
-                                        </LinearGradientBrush>
-                                    </Setter.Value>
-                                </Setter>
-                                <Setter Property="Effect">
-                                    <Setter.Value>
-                                        <DropShadowEffect Color="#3B82F6" Opacity="0.25" ShadowDepth="3" BlurRadius="14"/>
-                                    </Setter.Value>
-                                </Setter>
-                            </Trigger>
-                        </Style.Triggers>
-                    </Style>
-                </Border.Style>
-                <Grid>
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="Auto"/>
-                        <ColumnDefinition Width="*"/>
-                        <ColumnDefinition Width="Auto"/>
-                    </Grid.ColumnDefinitions>
-                    
-                    <!-- Icon -->
-                    <Border Grid.Column="0"
-                            Background="#3B82F6"
-                            CornerRadius="8"
-                            Width="40"
-                            Height="40"
-                            Margin="0,0,15,0"
-                            VerticalAlignment="Center">
-                        <TextBlock Text="⚡" 
-                                   FontSize="24" 
-                                   HorizontalAlignment="Center"
-                                   VerticalAlignment="Center"/>
-                    </Border>
-                    
-                    <!-- Ad Content -->
-                    <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                        <StackPanel Orientation="Horizontal" Margin="0,0,0,3">
-                            <TextBlock Text="Ad" 
-                                       FontSize="9"
-                                       FontWeight="Bold"
-                                       Foreground="#9CA3AF"
-                                       Background="#F3F4F6"
-                                       Padding="4,1"
-                                       VerticalAlignment="Center"
-                                       Margin="0,0,6,0"/>
-                            <TextBlock Name="AdTitle" 
-                                       Text="Want faster workflow?" 
-                                       FontWeight="Bold"
-                                       FontSize="14"
-                                       Foreground="#1E40AF"
-                                       FontFamily="Segoe UI"
-                                       VerticalAlignment="Center"/>
-                        </StackPanel>
-                        <TextBlock Name="AdDescription" 
-                                   Text="Upgrade to Pro - Unlimited captures, cloud storage, advanced editing" 
-                                   FontSize="11"
-                                   Foreground="#6B7280"
-                                   FontFamily="Segoe UI"
-                                   TextWrapping="Wrap"/>
-                    </StackPanel>
-                    
-                    <!-- CTA Button -->
-                    <Border Grid.Column="2"
-                            Background="#3B82F6"
-                            CornerRadius="8"
-                            Padding="12,6"
-                            VerticalAlignment="Center"
-                            Margin="10,0,0,0">
-                        <TextBlock Text="Learn More →" 
-                                   FontSize="11"
-                                   FontWeight="SemiBold"
-                                   Foreground="White"/>
-                    </Border>
-                </Grid>
-            </Border>
-            
-            <!-- Remove Ads Button -->
-            <Border Grid.Column="1"
-                    CornerRadius="12"
-                    Padding="16,0"
-                    Height="80"
-                    MinWidth="105"
-                    Cursor="Hand"
-                    MouseLeftButtonDown="RemoveAds_Click">
-                <Border.Background>
-                    <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
-                        <GradientStop Color="#F59E0B" Offset="0"/>
-                        <GradientStop Color="#F97316" Offset="1"/>
-                    </LinearGradientBrush>
-                </Border.Background>
-                <Border.Effect>
-                    <DropShadowEffect Color="#F59E0B" Opacity="0.25" ShadowDepth="2" BlurRadius="12"/>
-                </Border.Effect>
-                <Border.Style>
-                    <Style TargetType="Border">
-                        <Style.Triggers>
-                            <Trigger Property="IsMouseOver" Value="True">
-                                <Setter Property="Background">
-                                    <Setter.Value>
-                                        <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
-                                            <GradientStop Color="#FBBF24" Offset="0"/>
-                                            <GradientStop Color="#FB923C" Offset="1"/>
-                                        </LinearGradientBrush>
-                                    </Setter.Value>
-                                </Setter>
-                                <Setter Property="Effect">
-                                    <Setter.Value>
-                                        <DropShadowEffect Color="#F59E0B" Opacity="0.4" ShadowDepth="3" BlurRadius="16"/>
-                                    </Setter.Value>
-                                </Setter>
-                            </Trigger>
-                        </Style.Triggers>
-                    </Style>
-                </Border.Style>
-                <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
-                    <TextBlock Text="💎" 
-                               FontSize="20"
-                               HorizontalAlignment="Center"
-                               Margin="0,0,0,4"/>
-                    <TextBlock Text="Remove Ads" 
-                               FontSize="11"
-                               FontWeight="Bold"
-                               Foreground="White"
-                               HorizontalAlignment="Center"
-                               FontFamily="Segoe UI"/>
-                    <TextBlock Text="$2.49" 
-                               FontSize="18"
-                               FontWeight="ExtraBold"
-                               Foreground="White"
-                               HorizontalAlignment="Center"
-                               Margin="0,2,0,0"
-                               FontFamily="Segoe UI"/>
-                </StackPanel>
-            </Border>
-        </Grid>
 
             <!-- Header -->
             <Border Background="#F9FAFB" CornerRadius="12" Padding="16,8" Margin="0,10,0,5">
