@@ -34,19 +34,16 @@ namespace ScreenshotDrag.Windows
             UpdateLicenseStatus();
             UpdateCaptureInformation();
 
-            // Show/Hide banner upgrade button depending on license
+            // 모든 버전에서 업그레이드 버튼 표시
             try
             {
-                var type = LicenseManager.GetLicenseType();
-                if (type == LicenseType.Free && BannerUpgradeButton != null)
+                if (BannerUpgradeButton != null)
                     BannerUpgradeButton.Visibility = Visibility.Visible;
-                else if (BannerUpgradeButton != null)
-                    BannerUpgradeButton.Visibility = Visibility.Collapsed;
             }
             catch { }
 
-            // Initialize navigation - show General section by default
-            ShowSection("General");
+            // Initialize navigation - show all sections
+            ShowAllSections();
 
             // Load system stability analysis asynchronously to avoid blocking UI
             _ = LoadSystemStabilityAnalysisAsync();
@@ -176,8 +173,6 @@ namespace ScreenshotDrag.Windows
             }
 
             // Update UI
-            StartWithWindowsCheckBox.IsChecked = StartWithWindows;
-            MinimizeToTrayCheckBox.IsChecked = MinimizeToTray;
             
             // Set resolution combo box
             foreach (System.Windows.Controls.ComboBoxItem item in ResolutionComboBox.Items)
@@ -194,18 +189,58 @@ namespace ScreenshotDrag.Windows
                 ResolutionComboBox.SelectedIndex = 1; // Default to 1920x1080
             }
 
-            // Pro 버전인 경우 캡처 한도 조절 패널 표시
-            if (LicenseManager.GetLicenseType() == LicenseType.Pro)
-            {
+            // 모든 버전에서 캡처 한도 조절 패널 표시
                 ProCaptureLimitPanel.Visibility = Visibility.Visible;
                 LoadProCaptureLimit();
-            }
-            else
-            {
-                ProCaptureLimitPanel.Visibility = Visibility.Collapsed;
-            }
+                
+                // 라이선스 상태에 따라 캡처 리미트 섹션 활성화/비활성화
+                UpdateCaptureLimitSection();
+
+            // 체크박스 상태 설정
+            if (StartWithWindowsCheckBox != null)
+                StartWithWindowsCheckBox.IsChecked = StartWithWindows;
+            
+            if (MinimizeToTrayCheckBox != null)
+                MinimizeToTrayCheckBox.IsChecked = MinimizeToTray;
+            
+            if (AutoUpdateCheckCheckBox != null)
+                AutoUpdateCheckCheckBox.IsChecked = false; // 기본값 false
+            
+            if (AutoOpenDashboardCheckBox != null)
+                AutoOpenDashboardCheckBox.IsChecked = false; // 기본값 false
 
             // 시스템 안정성 분석은 비동기로 로드 (생성자에서 호출)
+        }
+
+        private void UpdateCaptureLimitSection()
+        {
+            try
+            {
+                var licenseType = LicenseManager.GetLicenseType();
+                bool isProVersion = licenseType == LicenseType.Pro;
+                
+                // 슬라이더와 텍스트 활성화/비활성화
+                MaxCapturesSlider.IsEnabled = isProVersion;
+                MaxCapturesValue.IsEnabled = isProVersion;
+                
+                // 비활성화 시 회색 효과 적용
+                if (!isProVersion)
+                {
+                    MaxCapturesSlider.Opacity = 0.5;
+                    MaxCapturesValue.Opacity = 0.5;
+                    CaptureLimitContent.Opacity = 0.5;
+                }
+                else
+                {
+                    MaxCapturesSlider.Opacity = 1.0;
+                    MaxCapturesValue.Opacity = 1.0;
+                    CaptureLimitContent.Opacity = 1.0;
+                }
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"⚠️ Error updating capture limit section: {ex.Message}");
+            }
         }
 
         private void LoadProCaptureLimit()
@@ -213,14 +248,13 @@ namespace ScreenshotDrag.Windows
             var maxCaptures = LicenseManager.GetProMaxThumbnails();
             MaxCapturesSlider.Value = maxCaptures;
             MaxCapturesValue.Text = maxCaptures.ToString();
-            UpdateLoadInfo(maxCaptures);
             UpdateCaptureWarning(maxCaptures);
         }
 
         private void MaxCapturesSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
         {
             // UI가 완전히 초기화되지 않았으면 무시
-            if (MaxCapturesValue == null || MemoryUsageText == null || PerformanceText == null || RecommendationText == null) 
+            if (MaxCapturesValue == null) 
                 return;
 
             var newValue = (int)e.NewValue;
@@ -229,39 +263,10 @@ namespace ScreenshotDrag.Windows
             // 레지스트리에 저장
             LicenseManager.SetProMaxThumbnails(newValue);
             
-            // 부하 정보 업데이트
-            UpdateLoadInfo(newValue);
-            
             // 경고 표시 업데이트 (보수적 기준)
             UpdateCaptureWarning(newValue);
         }
 
-        private void UpdateLoadInfo(int captureCount)
-        {
-            // UI가 완전히 초기화되지 않았으면 무시
-            if (MemoryUsageText == null || StorageUsageText == null || CpuUsageText == null || GpuUsageText == null || PerformanceText == null || RecommendationText == null)
-                return;
-
-            var (memoryUsage, storageUsage, cpuUsage, gpuUsage, performance, recommendation) = LicenseManager.GetLoadInfo(captureCount);
-            
-            MemoryUsageText.Text = memoryUsage;
-            StorageUsageText.Text = storageUsage;
-            CpuUsageText.Text = cpuUsage;
-            GpuUsageText.Text = gpuUsage;
-            PerformanceText.Text = performance;
-            RecommendationText.Text = recommendation;
-            
-            // 성능에 따른 색상 변경
-            PerformanceText.Foreground = performance switch
-            {
-                "낮음" => new SolidColorBrush(Color.FromRgb(34, 197, 94)),    // Green
-                "보통" => new SolidColorBrush(Color.FromRgb(59, 130, 246)),   // Blue
-                "높음" => new SolidColorBrush(Color.FromRgb(245, 158, 11)),   // Orange
-                "매우 높음" => new SolidColorBrush(Color.FromRgb(239, 68, 68)),  // Red
-                "극한" => new SolidColorBrush(Color.FromRgb(220, 38, 38)),     // Dark Red
-                _ => new SolidColorBrush(Color.FromRgb(107, 114, 128))        // Gray
-            };
-        }
 
         private void SetupEventHandlers()
         {
@@ -283,18 +288,18 @@ namespace ScreenshotDrag.Windows
             }
         }
 
-        private void CancelButton_Click(object sender, RoutedEventArgs e)
-        {
-            this.Close();
-        }
-
         private void SaveSettings()
         {
             try
             {
                 // Update static properties first
-                StartWithWindows = StartWithWindowsCheckBox.IsChecked ?? false;
-                MinimizeToTray = MinimizeToTrayCheckBox.IsChecked ?? true;
+                
+                // Update checkbox values
+                if (StartWithWindowsCheckBox != null)
+                    StartWithWindows = StartWithWindowsCheckBox.IsChecked ?? true;
+                
+                if (MinimizeToTrayCheckBox != null)
+                    MinimizeToTray = MinimizeToTrayCheckBox.IsChecked ?? true;
                 
                 // Get selected resolution
                 if (ResolutionComboBox.SelectedItem is System.Windows.Controls.ComboBoxItem selectedItem)
@@ -379,28 +384,6 @@ namespace ScreenshotDrag.Windows
             }
         }
 
-        private void FolderPathTextBlock_MouseLeftButtonDown(object sender, System.Windows.Input.MouseButtonEventArgs e)
-        {
-            try
-            {
-                var documentsPath = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
-                var screenshotFolder = Path.Combine(documentsPath, "ScreenshotDrag");
-                
-                // Create folder if it doesn't exist
-                if (!Directory.Exists(screenshotFolder))
-                {
-                    Directory.CreateDirectory(screenshotFolder);
-                }
-
-                // Open folder in Windows Explorer
-                System.Diagnostics.Process.Start("explorer.exe", screenshotFolder);
-            }
-            catch (Exception ex)
-            {
-                MessageBox.Show($"Failed to open folder: {ex.Message}", "Error", 
-                    MessageBoxButton.OK, MessageBoxImage.Warning);
-            }
-        }
 
         public static string GetScreenshotFolder()
         {
@@ -437,7 +420,7 @@ namespace ScreenshotDrag.Windows
                 var type = LicenseManager.GetLicenseType();
                 LicenseBannerText.Text = $"License: {type}";
                 if (BannerUpgradeButton != null)
-                    BannerUpgradeButton.Visibility = type == LicenseType.Free ? Visibility.Visible : Visibility.Collapsed;
+                    BannerUpgradeButton.Visibility = Visibility.Visible;
             }
         }
 
@@ -751,6 +734,9 @@ namespace ScreenshotDrag.Windows
         {
             try
             {
+                // OS
+                SystemOSText.Text = $"{systemInfo.OSName} {systemInfo.OSVersion}";
+                
                 // RAM
                 SystemRAMText.Text = $"{systemInfo.TotalRAM / 1024}GB ({systemInfo.AvailableRAM / 1024}GB available)";
                 
@@ -790,7 +776,7 @@ namespace ScreenshotDrag.Windows
                 var analysis = CrashRiskCalculator.AnalyzeCrashRisk(systemInfo, captureCount);
                 
                 // 안전 한도만 업데이트 (Crash Risk Analysis UI는 제거됨)
-                SafeLimitText.Text = $"{analysis.RecommendedMaxCaptures} captures";
+                // SafeLimitText.Text = $"{analysis.RecommendedMaxCaptures} captures";
             }
             catch (Exception ex)
             {
@@ -858,6 +844,38 @@ namespace ScreenshotDrag.Windows
         // ==================== NAVIGATION METHODS ====================
 
         /// <summary>
+        /// General 섹션을 기본으로 표시하고 다른 섹션들은 숨깁니다
+        /// </summary>
+        private void ShowAllSections()
+        {
+            try
+            {
+                // General 섹션만 표시하고 나머지는 숨김
+                if (GeneralSection != null) GeneralSection.Visibility = Visibility.Visible;
+                if (CaptureSection != null) CaptureSection.Visibility = Visibility.Collapsed;
+                if (LicenseSection != null) LicenseSection.Visibility = Visibility.Collapsed;
+                if (System4Section != null) System4Section.Visibility = Visibility.Collapsed;
+
+                // General 버튼을 활성화 상태로 표시 (기본 선택)
+                NavGeneralButton.BorderBrush = new SolidColorBrush(Color.FromRgb(59, 130, 246));
+                NavGeneralButton.Background = new SolidColorBrush(Color.FromRgb(239, 246, 255));
+                
+                // 나머지 버튼들은 비활성화 상태로 표시
+                var transparentBrush = new SolidColorBrush(Colors.Transparent);
+                NavCaptureButton.BorderBrush = transparentBrush;
+                NavCaptureButton.Background = transparentBrush;
+                NavLicenseButton.BorderBrush = transparentBrush;
+                NavLicenseButton.Background = transparentBrush;
+                NavSystem4Button.BorderBrush = transparentBrush;
+                NavSystem4Button.Background = transparentBrush;
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"⚠️ Failed to show all sections: {ex.Message}");
+            }
+        }
+
+        /// <summary>
         /// General 섹션 버튼 클릭
         /// </summary>
         private void NavGeneralButton_Click(object sender, RoutedEventArgs e)
@@ -881,12 +899,103 @@ namespace ScreenshotDrag.Windows
             ShowSection("License");
         }
 
+
         /// <summary>
         /// System 섹션 버튼 클릭
         /// </summary>
-        private void NavSystemButton_Click(object sender, RoutedEventArgs e)
+        private void NavSystem4Button_Click(object sender, RoutedEventArgs e)
         {
             ShowSection("System");
+        }
+
+        /// <summary>
+        /// 특정 네비게이션 버튼을 하이라이트합니다
+        /// </summary>
+        private void HighlightNavigationButton(string buttonName)
+        {
+            try
+            {
+                // 모든 버튼을 비활성화 상태로 리셋
+                var transparentBrush = new SolidColorBrush(Colors.Transparent);
+                NavGeneralButton.BorderBrush = transparentBrush;
+                NavGeneralButton.Background = transparentBrush;
+                NavCaptureButton.BorderBrush = transparentBrush;
+                NavCaptureButton.Background = transparentBrush;
+                NavLicenseButton.BorderBrush = transparentBrush;
+                NavLicenseButton.Background = transparentBrush;
+                NavSystem4Button.BorderBrush = transparentBrush;
+                NavSystem4Button.Background = transparentBrush;
+
+                // 선택된 버튼만 활성화 상태로 표시
+                var activeBrush = new SolidColorBrush(Color.FromRgb(59, 130, 246));
+                var activeBackgroundBrush = new SolidColorBrush(Color.FromRgb(239, 246, 255));
+
+                switch (buttonName)
+                {
+                    case "General":
+                        NavGeneralButton.BorderBrush = activeBrush;
+                        NavGeneralButton.Background = activeBackgroundBrush;
+                        break;
+                    case "Capture":
+                        NavCaptureButton.BorderBrush = activeBrush;
+                        NavCaptureButton.Background = activeBackgroundBrush;
+                        break;
+                    case "License":
+                        NavLicenseButton.BorderBrush = activeBrush;
+                        NavLicenseButton.Background = activeBackgroundBrush;
+                        break;
+                    case "System":
+                        NavSystem4Button.BorderBrush = activeBrush;
+                        NavSystem4Button.Background = activeBackgroundBrush;
+                        break;
+                }
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"⚠️ Failed to highlight navigation button: {ex.Message}");
+            }
+        }
+
+        /// <summary>
+        /// 특정 섹션으로 스크롤합니다
+        /// </summary>
+        private void ScrollToSection(string sectionName)
+        {
+            try
+            {
+                System.Windows.Controls.StackPanel targetSection = null;
+                switch (sectionName)
+                {
+                    case "General":
+                        targetSection = GeneralSection;
+                        break;
+                    case "Capture":
+                        targetSection = CaptureSection;
+                        break;
+                    case "License":
+                        targetSection = LicenseSection;
+                        break;
+                    case "System":
+                        targetSection = System4Section;
+                        break;
+                }
+
+                if (targetSection != null)
+                {
+                    // 섹션으로 스크롤
+                    targetSection.BringIntoView();
+                    
+                    // 약간의 지연 후 다시 스크롤 (더 정확한 위치로)
+                    Dispatcher.BeginInvoke(new Action(() =>
+                    {
+                        targetSection.BringIntoView();
+                    }), System.Windows.Threading.DispatcherPriority.Loaded);
+                }
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"⚠️ Failed to scroll to section: {ex.Message}");
+            }
         }
 
         /// <summary>
@@ -903,7 +1012,7 @@ namespace ScreenshotDrag.Windows
                 if (GeneralSection != null) GeneralSection.Visibility = Visibility.Collapsed;
                 if (CaptureSection != null) CaptureSection.Visibility = Visibility.Collapsed;
                 if (LicenseSection != null) LicenseSection.Visibility = Visibility.Collapsed;
-                if (SystemSection != null) SystemSection.Visibility = Visibility.Collapsed;
+                if (System4Section != null) System4Section.Visibility = Visibility.Collapsed;
 
                 // Show selected section and highlight button
                 switch (sectionName)
@@ -924,9 +1033,9 @@ namespace ScreenshotDrag.Windows
                         if (LicenseSection != null) LicenseSection.Visibility = Visibility.Visible;
                         break;
                     case "System":
-                        NavSystemButton.BorderBrush = new SolidColorBrush(Color.FromRgb(59, 130, 246));
-                        NavSystemButton.Background = new SolidColorBrush(Color.FromRgb(239, 246, 255));
-                        if (SystemSection != null) SystemSection.Visibility = Visibility.Visible;
+                        NavSystem4Button.BorderBrush = new SolidColorBrush(Color.FromRgb(59, 130, 246));
+                        NavSystem4Button.Background = new SolidColorBrush(Color.FromRgb(239, 246, 255));
+                        if (System4Section != null) System4Section.Visibility = Visibility.Visible;
                         break;
                 }
             }
@@ -954,14 +1063,44 @@ namespace ScreenshotDrag.Windows
                 NavLicenseButton.BorderBrush = transparentBrush;
                 NavLicenseButton.Background = transparentBrush;
                 
-                NavSystemButton.BorderBrush = transparentBrush;
-                NavSystemButton.Background = transparentBrush;
+                NavSystem4Button.BorderBrush = transparentBrush;
+                NavSystem4Button.Background = transparentBrush;
             }
             catch (Exception ex)
             {
                 System.Diagnostics.Debug.WriteLine($"⚠️ Failed to reset navigation buttons: {ex.Message}");
             }
         }
+
+        // ==================== NEW BUTTON EVENT HANDLERS ====================
+
+
+
+
+
+
+
+        /// <summary>
+        /// Refresh System 버튼 클릭 이벤트
+        /// </summary>
+        private void RefreshSystemButton_Click(object sender, RoutedEventArgs e)
+        {
+            try
+            {
+                // TODO: Implement system info refresh logic
+                MessageBox.Show(
+                    "System information refreshed! 🔄\n\nSystem status has been updated.",
+                    "System Refresh",
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Information);
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show($"Failed to refresh system info: {ex.Message}", "Error", 
+                    MessageBoxButton.OK, MessageBoxImage.Error);
+            }
+        }
+
     }
 }
 

@@ -130,6 +130,7 @@ namespace ScreenshotDrag.Windows
         private readonly List<WindowInfo> _visibleWindows = new List<WindowInfo>();
         private WindowInfo? _currentHoveredWindow = null;
         private IntPtr _overlayHandle;
+        private readonly List<IntPtr> _appWindowHandles = new List<IntPtr>();
         
         #endregion
         
@@ -165,6 +166,9 @@ namespace ScreenshotDrag.Windows
             {
                 _overlayHandle = new System.Windows.Interop.WindowInteropHelper(this).Handle;
                 System.Diagnostics.Debug.WriteLine($"🪟 오버레이 핸들: {_overlayHandle}");
+                
+                // 앱의 모든 창 핸들 수집 (우리 앱 창들 제외하기 위해)
+                CollectAppWindowHandles();
             };
             
             // Setup mouse event handlers
@@ -403,6 +407,39 @@ namespace ScreenshotDrag.Windows
         
         #region Window Detection Methods
         
+        private void CollectAppWindowHandles()
+        {
+            _appWindowHandles.Clear();
+            
+            try
+            {
+                // 현재 프로세스의 모든 WPF 창 수집
+                foreach (Window window in Application.Current.Windows)
+                {
+                    try
+                    {
+                        var handle = new System.Windows.Interop.WindowInteropHelper(window).Handle;
+                        if (handle != IntPtr.Zero)
+                        {
+                            _appWindowHandles.Add(handle);
+                            var windowTitle = window.Title ?? window.GetType().Name;
+                            System.Diagnostics.Debug.WriteLine($"🪟 앱 창 제외 목록에 추가: '{windowTitle}' ({handle})");
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        System.Diagnostics.Debug.WriteLine($"⚠️ 창 핸들 가져오기 실패: {ex.Message}");
+                    }
+                }
+                
+                System.Diagnostics.Debug.WriteLine($"🪟 총 {_appWindowHandles.Count}개의 앱 창을 제외 목록에 추가함");
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"⚠️ CollectAppWindowHandles error: {ex.Message}");
+            }
+        }
+        
         private void LoadVisibleWindows()
         {
             _visibleWindows.Clear();
@@ -466,14 +503,63 @@ namespace ScreenshotDrag.Windows
                 if (hWnd == _overlayHandle)
                     return false;
                 
+                // 우리 앱의 모든 창 제외 (MainWindow, EditorWindow, SettingsWindow 등)
+                if (_appWindowHandles.Contains(hWnd))
+                {
+                    var windowTitle = GetWindowTitle(hWnd);
+                    System.Diagnostics.Debug.WriteLine($"🪟 우리 앱 창 제외: '{windowTitle}' ({hWnd})");
+                    return false;
+                }
+                
                 // 창 크기 확인
                 GetWindowRect(hWnd, out RECT rect);
                 var width = rect.Right - rect.Left;
                 var height = rect.Bottom - rect.Top;
                 
-                // 비정상적으로 작은 창 제외 (더 관대하게)
-                if (width < 5 || height < 5)
+                // 비정상적으로 작은 창 제외 
+                // 최소 100x100 크기 이상이어야 함 (작은 컨트롤이나 시스템 창 제외)
+                if (width < 100 || height < 100)
                     return false;
+                
+                // 화면 영역과 교차하는지 확인 (화면에 보이는 창만 선택)
+                var virtualScreenLeft = (int)SystemParameters.VirtualScreenLeft;
+                var virtualScreenTop = (int)SystemParameters.VirtualScreenTop;
+                var virtualScreenRight = virtualScreenLeft + (int)SystemParameters.VirtualScreenWidth;
+                var virtualScreenBottom = virtualScreenTop + (int)SystemParameters.VirtualScreenHeight;
+                
+                // 창이 화면 영역과 겹치는지 확인
+                bool isOnScreen = !(rect.Right < virtualScreenLeft || 
+                                   rect.Left > virtualScreenRight ||
+                                   rect.Bottom < virtualScreenTop || 
+                                   rect.Top > virtualScreenBottom);
+                
+                if (!isOnScreen)
+                {
+                    System.Diagnostics.Debug.WriteLine($"🪟 화면 밖 창 제외: 창 영역({rect.Left}, {rect.Top}, {rect.Right}, {rect.Bottom}) vs 화면({virtualScreenLeft}, {virtualScreenTop}, {virtualScreenRight}, {virtualScreenBottom})");
+                    return false;
+                }
+                
+                // 창이 화면 밖에 너무 많이 벗어난 경우 제외 (일부만 보이는 경우도 허용)
+                int visibleWidth = Math.Min(rect.Right, virtualScreenRight) - Math.Max(rect.Left, virtualScreenLeft);
+                int visibleHeight = Math.Min(rect.Bottom, virtualScreenBottom) - Math.Max(rect.Top, virtualScreenTop);
+                
+                // 최소 10% 이상이 화면에 보여야 함
+                if (visibleWidth < width * 0.1 || visibleHeight < height * 0.1)
+                {
+                    System.Diagnostics.Debug.WriteLine($"🪟 화면에 충분히 보이지 않는 창 제외: 보이는 크기({visibleWidth}x{visibleHeight}) vs 전체 크기({width}x{height})");
+                    return false;
+                }
+                
+                // 화면 전체 또는 거의 전체를 차지하는 창 제외 (바탕화면, 시스템 레이어 등)
+                // 약간의 여유를 두고 화면 크기의 95% 이상인 경우 제외
+                var screenWidth = virtualScreenRight - virtualScreenLeft;
+                var screenHeight = virtualScreenBottom - virtualScreenTop;
+                
+                if (width >= screenWidth * 0.95 && height >= screenHeight * 0.95)
+                {
+                    System.Diagnostics.Debug.WriteLine($"🪟 전체화면 크기 창 제외: 창 크기({width}x{height}) vs 화면 크기({screenWidth}x{screenHeight})");
+                    return false;
+                }
                 
                 // 창 제목 확인 (제목 없는 창도 허용 - 크롬 내부 창들)
                 var titleLength = GetWindowTextLength(hWnd);
@@ -489,20 +575,64 @@ namespace ScreenshotDrag.Windows
                     "Progman", "WorkerW", "Shell_TrayWnd", "Button", "Static", "Edit", "ComboBox",
                     "ListBox", "ScrollBar", "Toolbar", "StatusBar", "ReBarWindow32", "MSTaskSwWClass",
                     "TrayNotifyWnd", "SysPager", "ToolbarWindow32", "Intermediate D3D Window",
-                    "GDI+ Window", "DesktopWindowXamlSource"
+                    "GDI+ Window", "DesktopWindowXamlSource", "SysListView32", "DirectUIHWND",
+                    "Windows.UI.Core.CoreWindow", "ApplicationFrameWindow"
                 };
                 
                 if (excludedClasses.Any(excluded => classNameStr.Contains(excluded)))
+                {
+                    System.Diagnostics.Debug.WriteLine($"🪟 시스템 창 제외 (클래스): '{title}' - 클래스: {classNameStr}");
                     return false;
+                }
                 
                 // 제목으로 시스템 창 제외
                 var excludedTitles = new[] { 
                     "Program Manager", "Default IME", "MSCTFIME UI", "DWM", "Windows Input Experience",
-                    "Desktop", "Desktop Window Manager", "Windows Shell Experience Host"
+                    "Desktop", "Desktop Window Manager", "Windows Shell Experience Host",
+                    "설정" // Windows 설정 앱
                 };
                 
                 if (!string.IsNullOrWhiteSpace(title) && excludedTitles.Any(excluded => title.Contains(excluded)))
+                {
+                    System.Diagnostics.Debug.WriteLine($"🪟 시스템 창 제외 (제목): '{title}'");
                     return false;
+                }
+                
+                // 제목이 없는 창은 제외 (대부분 시스템 창이거나 백그라운드 프로세스)
+                // 단, 크기가 충분히 큰 경우는 예외 (일부 앱은 제목이 없을 수 있음)
+                if (string.IsNullOrWhiteSpace(title))
+                {
+                    // 크기가 작으면 무조건 제외
+                    if (width < 200 || height < 200)
+                    {
+                        System.Diagnostics.Debug.WriteLine($"🪟 제목 없는 작은 창 제외: 크기 {width}x{height}, 클래스: {classNameStr}");
+                        return false;
+                    }
+                    
+                    // 크기가 크더라도 특정 클래스는 제외
+                    var excludedClassesNoTitle = new[] { "Shell_SecondaryTrayWnd", "XamlExplorerHostIslandWindow" };
+                    if (excludedClassesNoTitle.Any(excluded => classNameStr.Contains(excluded)))
+                    {
+                        System.Diagnostics.Debug.WriteLine($"🪟 제목 없는 시스템 창 제외: 클래스 {classNameStr}");
+                        return false;
+                    }
+                }
+                
+                // 부모 창이 있는 경우 제외 (자식 창은 대부분 컨트롤이나 내부 요소)
+                var parent = GetParent(hWnd);
+                if (parent != IntPtr.Zero)
+                {
+                    System.Diagnostics.Debug.WriteLine($"🪟 자식 창 제외: '{title}' - 부모: {parent}");
+                    return false;
+                }
+                
+                // WS_EX_TOOLWINDOW 스타일 제외
+                var exStyle = GetWindowLong(hWnd, GWL_EXSTYLE);
+                if ((exStyle & WS_EX_TOOLWINDOW) != 0 && (exStyle & WS_EX_APPWINDOW) == 0)
+                {
+                    System.Diagnostics.Debug.WriteLine($"🪟 도구 창 제외: '{title}'");
+                    return false;
+                }
                 
                 // DWM Cloaked 속성 확인 (가상 데스크톱에 있거나 숨겨진 UWP 앱)
                 try
@@ -515,7 +645,7 @@ namespace ScreenshotDrag.Windows
                     // DWM API 실패 시 무시하고 계속 진행
                 }
                 
-                System.Diagnostics.Debug.WriteLine($"🪟 캡처 가능 창 후보: '{title}' ({hWnd}) - 클래스: {classNameStr} - 크기: {width}x{height}");
+                System.Diagnostics.Debug.WriteLine($"🪟 캡처 가능 창 후보: '{title}' ({hWnd}) - 클래스: {classNameStr} - 크기: {width}x{height} - 화면 내 크기: {visibleWidth}x{visibleHeight}");
                 
                 return true;
             }
@@ -657,6 +787,11 @@ namespace ScreenshotDrag.Windows
         {
             try
             {
+                // 클래스명도 가져와서 로그에 출력
+                var className = new System.Text.StringBuilder(256);
+                GetClassName(window.Handle, className, className.Capacity);
+                var classNameStr = className.ToString();
+                
                 // Create highlight border
                 var highlightBorder = new System.Windows.Controls.Border
                 {
@@ -676,7 +811,18 @@ namespace ScreenshotDrag.Windows
                 HighlightCanvas.Children.Clear();
                 HighlightCanvas.Children.Add(highlightBorder);
                 
-                System.Diagnostics.Debug.WriteLine($"🪟 Highlighting window: {window.Title} at ({window.Rect.Left}, {window.Rect.Top})");
+                // 화면에 디버그 정보 표시
+                if (DebugInfoBorder != null && DebugInfoText != null)
+                {
+                    DebugInfoBorder.Visibility = Visibility.Visible;
+                    var width = window.Rect.Right - window.Rect.Left;
+                    var height = window.Rect.Bottom - window.Rect.Top;
+                    DebugInfoText.Text = $"제목: {window.Title}\n클래스: {classNameStr}\n핸들: {window.Handle}\n위치: ({window.Rect.Left}, {window.Rect.Top})\n크기: {width}x{height}";
+                }
+                
+                var msg = $"🪟 ✅ 하이라이트 중인 창: 제목='{window.Title}', 클래스={classNameStr}, 핸들={window.Handle}, 위치=({window.Rect.Left},{window.Rect.Top}), 크기={window.Rect.Right - window.Rect.Left}x{window.Rect.Bottom - window.Rect.Top}";
+                System.Diagnostics.Debug.WriteLine(msg);
+                Console.WriteLine(msg);
             }
             catch (Exception ex)
             {
@@ -687,6 +833,12 @@ namespace ScreenshotDrag.Windows
         private void ClearHighlight()
         {
             HighlightCanvas.Children.Clear();
+            
+            // 디버그 정보도 숨기기
+            if (DebugInfoBorder != null)
+            {
+                DebugInfoBorder.Visibility = Visibility.Collapsed;
+            }
         }
         
         #endregion

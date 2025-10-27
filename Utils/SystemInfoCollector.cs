@@ -41,6 +41,7 @@ namespace ScreenshotDrag.Utils
             public long FreeDiskSpace;      // 여유 디스크 공간 (GB)
             public bool IsLaptop;          // 노트북 여부
             public int RunningProcesses;    // 실행 중인 프로세스 수
+            public string OSName;           // OS 이름
             public string OSVersion;        // OS 버전
             public string CPUName;          // CPU 이름
         }
@@ -69,8 +70,8 @@ namespace ScreenshotDrag.Utils
                 // 실행 중인 프로세스 수
                 info.RunningProcesses = Process.GetProcesses().Length;
 
-                // OS 버전
-                info.OSVersion = Environment.OSVersion.ToString();
+                // OS 정보 수집
+                CollectOSInfo(ref info);
 
                 System.Diagnostics.Debug.WriteLine($"🔍 System Info Collected:");
                 System.Diagnostics.Debug.WriteLine($"  RAM: {info.TotalRAM}MB total, {info.AvailableRAM}MB available");
@@ -84,6 +85,31 @@ namespace ScreenshotDrag.Utils
             }
 
             return info;
+        }
+
+        /// <summary>
+        /// OS 정보를 수집합니다
+        /// </summary>
+        private static void CollectOSInfo(ref SystemInfo info)
+        {
+            try
+            {
+                using (var searcher = new ManagementObjectSearcher("SELECT * FROM Win32_OperatingSystem"))
+                {
+                    foreach (ManagementObject obj in searcher.Get())
+                    {
+                        info.OSName = obj["Caption"]?.ToString() ?? "Unknown OS";
+                        info.OSVersion = obj["Version"]?.ToString() ?? Environment.OSVersion.ToString();
+                        break;
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"⚠️ Error collecting OS info: {ex.Message}");
+                info.OSName = "Windows";
+                info.OSVersion = Environment.OSVersion.ToString();
+            }
         }
 
         /// <summary>

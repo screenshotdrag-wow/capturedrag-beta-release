@@ -520,7 +520,7 @@ namespace ScreenshotDrag.Windows
                         break;
                     case "Highlighter":
                         PenGroupIcon.Text = "🖊";
-                        break;
+                    break;
                 }
             }
             
@@ -554,7 +554,7 @@ namespace ScreenshotDrag.Windows
                         break;
                     case "Triangle":
                         ShapeGroupIcon.Text = "△";
-                        break;
+                    break;
                 }
             }
         }
@@ -1037,34 +1037,34 @@ namespace ScreenshotDrag.Windows
             canvas.Children.Add(line);
             
             // 화살표 머리 그리기
-            double angle = Math.Atan2(_endPoint.Y - _startPoint.Y, _endPoint.X - _startPoint.X);
-            double arrowLength = 15;
-            double arrowAngle = Math.PI / 6; // 30도
-            
-            // 끝점 화살표
-            var arrow1 = new Line
-            {
-                X1 = _endPoint.X,
-                Y1 = _endPoint.Y,
-                X2 = _endPoint.X - arrowLength * Math.Cos(angle - arrowAngle),
-                Y2 = _endPoint.Y - arrowLength * Math.Sin(angle - arrowAngle),
-                Stroke = _currentBrush,
-                StrokeThickness = _strokeWidth
-            };
-            
-            var arrow2 = new Line
-            {
-                X1 = _endPoint.X,
-                Y1 = _endPoint.Y,
-                X2 = _endPoint.X - arrowLength * Math.Cos(angle + arrowAngle),
-                Y2 = _endPoint.Y - arrowLength * Math.Sin(angle + arrowAngle),
-                Stroke = _currentBrush,
-                StrokeThickness = _strokeWidth
-            };
-            
-            canvas.Children.Add(arrow1);
-            canvas.Children.Add(arrow2);
-            
+                double angle = Math.Atan2(_endPoint.Y - _startPoint.Y, _endPoint.X - _startPoint.X);
+                double arrowLength = 15;
+                double arrowAngle = Math.PI / 6; // 30도
+                
+                // 끝점 화살표
+                var arrow1 = new Line
+                {
+                    X1 = _endPoint.X,
+                    Y1 = _endPoint.Y,
+                    X2 = _endPoint.X - arrowLength * Math.Cos(angle - arrowAngle),
+                    Y2 = _endPoint.Y - arrowLength * Math.Sin(angle - arrowAngle),
+                    Stroke = _currentBrush,
+                    StrokeThickness = _strokeWidth
+                };
+                
+                var arrow2 = new Line
+                {
+                    X1 = _endPoint.X,
+                    Y1 = _endPoint.Y,
+                    X2 = _endPoint.X - arrowLength * Math.Cos(angle + arrowAngle),
+                    Y2 = _endPoint.Y - arrowLength * Math.Sin(angle + arrowAngle),
+                    Stroke = _currentBrush,
+                    StrokeThickness = _strokeWidth
+                };
+                
+                canvas.Children.Add(arrow1);
+                canvas.Children.Add(arrow2);
+                
             return canvas;
         }
         
@@ -1113,28 +1113,28 @@ namespace ScreenshotDrag.Windows
             canvas.Children.Add(arrow2);
             
             // 시작점 화살표
-            var arrow3 = new Line
-            {
-                X1 = _startPoint.X,
-                Y1 = _startPoint.Y,
-                X2 = _startPoint.X + arrowLength * Math.Cos(angle - arrowAngle),
-                Y2 = _startPoint.Y + arrowLength * Math.Sin(angle - arrowAngle),
-                Stroke = _currentBrush,
-                StrokeThickness = _strokeWidth
-            };
-            
-            var arrow4 = new Line
-            {
-                X1 = _startPoint.X,
-                Y1 = _startPoint.Y,
-                X2 = _startPoint.X + arrowLength * Math.Cos(angle + arrowAngle),
-                Y2 = _startPoint.Y + arrowLength * Math.Sin(angle + arrowAngle),
-                Stroke = _currentBrush,
-                StrokeThickness = _strokeWidth
-            };
-            
-            canvas.Children.Add(arrow3);
-            canvas.Children.Add(arrow4);
+                    var arrow3 = new Line
+                    {
+                        X1 = _startPoint.X,
+                        Y1 = _startPoint.Y,
+                        X2 = _startPoint.X + arrowLength * Math.Cos(angle - arrowAngle),
+                        Y2 = _startPoint.Y + arrowLength * Math.Sin(angle - arrowAngle),
+                        Stroke = _currentBrush,
+                        StrokeThickness = _strokeWidth
+                    };
+                    
+                    var arrow4 = new Line
+                    {
+                        X1 = _startPoint.X,
+                        Y1 = _startPoint.Y,
+                        X2 = _startPoint.X + arrowLength * Math.Cos(angle + arrowAngle),
+                        Y2 = _startPoint.Y + arrowLength * Math.Sin(angle + arrowAngle),
+                        Stroke = _currentBrush,
+                        StrokeThickness = _strokeWidth
+                    };
+                    
+                    canvas.Children.Add(arrow3);
+                    canvas.Children.Add(arrow4);
             
             return canvas;
         }
@@ -1919,7 +1919,7 @@ namespace ScreenshotDrag.Windows
                         if (PenStrokeWidthValue != null)
                         {
                             PenStrokeWidthValue.Text = _strokeWidth.ToString() + " px";
-                        }
+            }
             
             // 펜 두께 미리보기 업데이트
             UpdatePenStrokePreview();
@@ -1929,6 +1929,9 @@ namespace ScreenshotDrag.Windows
                 CurrentToolText.Text = "Selected tool: Pen";
             if (StatusText != null)
                 StatusText.Text = "Use Pen tool to draw";
+            
+            // 오른쪽 속성 패널 자동으로 열기
+            UpdatePropertiesPanel();
                 
                         FileLogger.Log("✅ SetDefaultToolAndColor UI update completed");
                     }
@@ -2023,6 +2026,49 @@ namespace ScreenshotDrag.Windows
                 _selectedTextBorder = null;
                 
                 StatusText.Text = "모든 편집 내용이 삭제되었습니다.";
+            }
+        }
+        
+        // Save 버튼 클릭 이벤트 핸들러
+        private void Save_Click(object sender, RoutedEventArgs e)
+        {
+            try
+            {
+                // 현재 비트맵을 가져와서 저장
+                var savedBitmap = GetCurrentBitmap();
+                
+                if (savedBitmap != null)
+                {
+                    // 원본 비트맵 업데이트
+                    _originalBitmap?.Dispose();
+                    _originalBitmap = (System.Drawing.Bitmap)savedBitmap.Clone();
+                    
+                    // 작업 비트맵 업데이트
+                    _workingBitmap?.Dispose();
+                    _workingBitmap = (System.Drawing.Bitmap)savedBitmap.Clone();
+                    
+                    // 이미지 변경 이벤트 발생 (썸네일 업데이트를 위해)
+                    ImageChanged?.Invoke(savedBitmap);
+                    
+                    // 상태 메시지 업데이트
+                    if (StatusText != null)
+                        StatusText.Text = "변경사항이 저장되었습니다.";
+                    
+                    FileLogger.Log("✅ 이미지 저장 완료");
+                }
+                else
+                {
+                    if (StatusText != null)
+                        StatusText.Text = "저장에 실패했습니다.";
+                    
+                    FileLogger.Log("❌ 이미지 저장 실패");
+                }
+            }
+            catch (Exception ex)
+            {
+                FileLogger.Log($"❌ Save_Click 오류: {ex.Message}");
+                if (StatusText != null)
+                    StatusText.Text = "저장 중 오류가 발생했습니다.";
             }
         }
         

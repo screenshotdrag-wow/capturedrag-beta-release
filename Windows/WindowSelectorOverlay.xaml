@@ -19,31 +19,26 @@
                    Stroke="Transparent" 
                    StrokeThickness="0"/>
         
-        <!-- Instructions overlay -->
-        <Border Background="#80000000" 
-                CornerRadius="10" 
-                Padding="20,15" 
-                HorizontalAlignment="Center" 
-                VerticalAlignment="Top"
-                Margin="0,50,0,0"
-                IsHitTestVisible="False">
-            <StackPanel>
-                <TextBlock Text="🪟 창 위에 마우스를 올려주세요" 
-                           FontSize="16" 
-                           FontWeight="Bold" 
-                           Foreground="White"
-                           HorizontalAlignment="Center"/>
-                <TextBlock Text="파란색 테두리가 나타나면 클릭하여 캡쳐 • 우클릭 또는 ESC: 취소" 
-                           FontSize="12" 
-                           Foreground="#CCCCCC"
-                           HorizontalAlignment="Center"
-                           Margin="0,5,0,0"/>
-            </StackPanel>
-        </Border>
         
         <!-- Canvas for window highlights -->
         <Canvas Name="HighlightCanvas" 
                 Background="Transparent"
                 IsHitTestVisible="False"/>
+        
+        <!-- Debug info display -->
+        <Border Name="DebugInfoBorder"
+                Background="#CC000000" 
+                CornerRadius="5" 
+                Padding="10" 
+                HorizontalAlignment="Left" 
+                VerticalAlignment="Bottom"
+                Margin="10,0,0,10"
+                IsHitTestVisible="False"
+                Visibility="Collapsed">
+            <TextBlock Name="DebugInfoText"
+                       FontSize="11" 
+                       Foreground="White"
+                       FontFamily="Consolas"/>
+        </Border>
     </Grid>
 </Window>

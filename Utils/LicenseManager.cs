@@ -121,7 +121,7 @@ namespace ScreenshotDrag.Utils
                 // Pro 버전: 기본 30개, 10~150개 범위에서 조절 가능
                 return GetProMaxThumbnails();
             }
-            return 8; // Free 버전: 고정 8개
+            return 3; // Free 버전: 고정 3개
         }
 
         /// <summary>
@@ -148,8 +148,8 @@ namespace ScreenshotDrag.Utils
                 System.Diagnostics.Debug.WriteLine($"⚠️ Failed to read max thumbnails from registry: {ex.Message}");
             }
 
-            // 기본값: 30개 (안정적인 시작점)
-            return 30;
+            // 기본값: 20개 (안정적인 시작점)
+            return 20;
         }
 
         /// <summary>
@@ -281,7 +281,7 @@ namespace ScreenshotDrag.Utils
                 return "Pro License";
             }
 
-            return "Free License (Max 8 captures)";
+            return "Free License (Max 3 captures)";
         }
 
         public static void ResetToFree()
