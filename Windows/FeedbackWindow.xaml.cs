@@ -179,7 +179,7 @@ namespace ScreenshotDrag.Windows
                     Rating = 0, // Use 0 as default since Rating is int, not int?
                     FeedbackType = feedbackType,
                     UserEmail = string.IsNullOrWhiteSpace(EmailTextBox.Text) ? null : EmailTextBox.Text,
-                    AppVersion = "1.4.4",
+                    AppVersion = "1.5.5",
                     OsVersion = Environment.OSVersion.ToString(),
                     LicenseType = LicenseManager.GetLicenseType().ToString(),
                     Country = countryInfo.Country,
