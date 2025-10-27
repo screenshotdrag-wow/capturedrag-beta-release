@@ -181,7 +181,7 @@ namespace ScreenshotDrag.Windows
                     UserEmail = string.IsNullOrWhiteSpace(EmailTextBox.Text) ? null : EmailTextBox.Text,
                     AppVersion = "1.4.4",
                     OsVersion = Environment.OSVersion.ToString(),
-                    LicenseType = "Free", // TODO: Get from LicenseManager
+                    LicenseType = LicenseManager.GetLicenseType().ToString(),
                     Country = countryInfo.Country,
                     CountryCode = countryInfo.CountryCode,
                     ScreenshotUrl = screenshotUrl // Set the uploaded screenshot URL
