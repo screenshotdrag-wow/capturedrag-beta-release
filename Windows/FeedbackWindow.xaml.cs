@@ -27,9 +27,17 @@ namespace ScreenshotDrag.Windows
             // Ensure SupabaseService is disposed when window closes
             this.Closed += (s, e) => _supabaseService?.Dispose();
             
-            // Set placeholder texts
-            EmailTextBox.Text = "";
+            // Set placeholder text
             MessageTextBox.Text = "";
+        }
+
+        private void Window_KeyDown(object sender, System.Windows.Input.KeyEventArgs e)
+        {
+            if (e.Key == System.Windows.Input.Key.Escape)
+            {
+                this.Close();
+                e.Handled = true;
+            }
         }
         
         // Rating UI removed; keep placeholders to avoid breaking references
@@ -66,9 +74,15 @@ namespace ScreenshotDrag.Windows
         
         private void UpdateSendButtonState()
         {
-            // 최소 글자수 제한 제거, 단 공백 불가
+            // 메시지 입력 + 개인정보 수집 동의 체크 필수
             bool hasMessage = !string.IsNullOrWhiteSpace(MessageTextBox.Text);
-            SendButton.IsEnabled = hasMessage;
+            bool hasConsent = ConsentCheckBox.IsChecked == true;
+            SendButton.IsEnabled = hasMessage && hasConsent;
+        }
+        
+        private void ConsentCheckBox_Changed(object sender, RoutedEventArgs e)
+        {
+            UpdateSendButtonState();
         }
         
         private void CancelButton_Click(object sender, RoutedEventArgs e)
@@ -96,9 +110,6 @@ namespace ScreenshotDrag.Windows
                 // Disable button to prevent double submission
                 SendButton.IsEnabled = false;
                 SendButton.Content = "Sending...";
-                
-                // Get country info
-                var countryInfo = await GeoLocationService.GetCountryInfoAsync();
                 
                 // Determine feedback type
                 string feedbackType = "general";
@@ -178,12 +189,12 @@ namespace ScreenshotDrag.Windows
                     FeedbackText = MessageTextBox.Text,
                     Rating = 0, // Use 0 as default since Rating is int, not int?
                     FeedbackType = feedbackType,
-                    UserEmail = string.IsNullOrWhiteSpace(EmailTextBox.Text) ? null : EmailTextBox.Text,
+                    UserEmail = null, // 이메일 수집하지 않음 (Windows Store 정책 준수)
                     AppVersion = "1.5.5",
                     OsVersion = Environment.OSVersion.ToString(),
                     LicenseType = LicenseManager.GetLicenseType().ToString(),
-                    Country = countryInfo.Country,
-                    CountryCode = countryInfo.CountryCode,
+                    Country = null, // 국가 정보 수집하지 않음 (Windows Store 정책 준수)
+                    CountryCode = null, // 국가 정보 수집하지 않음 (Windows Store 정책 준수)
                     ScreenshotUrl = screenshotUrl // Set the uploaded screenshot URL
                 };
                 

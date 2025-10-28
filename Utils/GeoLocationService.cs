@@ -8,7 +8,10 @@ namespace ScreenshotDrag.Utils
     /// <summary>
     /// Service for detecting user's country based on IP address
     /// Uses free IP geolocation API
+    /// ⚠️ DEPRECATED: 국가 정보 수집을 중단했습니다 (Windows Store 정책 준수)
+    /// 이 클래스는 향후 참고용으로만 보관됩니다.
     /// </summary>
+    [Obsolete("국가 정보 수집을 중단했습니다. 더 이상 사용하지 않습니다.")]
     public class GeoLocationService
     {
         private static readonly HttpClient _httpClient = new HttpClient();

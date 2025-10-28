@@ -17,6 +17,7 @@ namespace ScreenshotDrag.Windows
         public static bool MinimizeToTray { get; private set; } = true;
         public static bool AutoCleanup { get; private set; } = true;
         public static string StandardResolution { get; private set; } = "1920x1080";
+        public static bool ConfirmEditorClose { get; set; } = true;
 
         [DllImport("user32.dll")]
         private static extern bool RegisterHotKey(IntPtr hWnd, int id, uint fsModifiers, uint vk);
@@ -33,14 +34,6 @@ namespace ScreenshotDrag.Windows
             SetWindowPosition();
             UpdateLicenseStatus();
             UpdateCaptureInformation();
-
-            // 모든 버전에서 업그레이드 버튼 표시
-            try
-            {
-                if (BannerUpgradeButton != null)
-                    BannerUpgradeButton.Visibility = Visibility.Visible;
-            }
-            catch { }
 
             // Initialize navigation - show all sections
             ShowAllSections();
@@ -165,6 +158,21 @@ namespace ScreenshotDrag.Windows
                         }
 
                         StandardResolution = (string)(key.GetValue(Constants.REGISTRY_VALUE_STANDARD_RESOLUTION) ?? "1920x1080");
+
+                        // ConfirmEditorClose - default true for new users
+                        var confirmEditorCloseValue = key.GetValue(Constants.REGISTRY_VALUE_CONFIRM_EDITOR_CLOSE);
+                        if (confirmEditorCloseValue == null)
+                        {
+                            ConfirmEditorClose = true;
+                            using (var writeKey = Registry.CurrentUser.CreateSubKey(Constants.REGISTRY_KEY))
+                            {
+                                writeKey?.SetValue(Constants.REGISTRY_VALUE_CONFIRM_EDITOR_CLOSE, true);
+                            }
+                        }
+                        else
+                        {
+                            ConfirmEditorClose = (bool)confirmEditorCloseValue;
+                        }
                     }
                 }
             }
@@ -208,6 +216,9 @@ namespace ScreenshotDrag.Windows
             
             if (AutoOpenDashboardCheckBox != null)
                 AutoOpenDashboardCheckBox.IsChecked = false; // 기본값 false
+            
+            if (ConfirmEditorCloseCheckBox != null)
+                ConfirmEditorCloseCheckBox.IsChecked = ConfirmEditorClose;
 
             // 시스템 안정성 분석은 비동기로 로드 (생성자에서 호출)
         }
@@ -273,6 +284,15 @@ namespace ScreenshotDrag.Windows
             // Event handlers for other controls can be added here
         }
 
+        private void Window_KeyDown(object sender, System.Windows.Input.KeyEventArgs e)
+        {
+            if (e.Key == System.Windows.Input.Key.Escape)
+            {
+                this.Close();
+                e.Handled = true;
+            }
+        }
+
         private void OKButton_Click(object sender, RoutedEventArgs e)
         {
             try
@@ -301,6 +321,9 @@ namespace ScreenshotDrag.Windows
                 if (MinimizeToTrayCheckBox != null)
                     MinimizeToTray = MinimizeToTrayCheckBox.IsChecked ?? true;
                 
+                if (ConfirmEditorCloseCheckBox != null)
+                    ConfirmEditorClose = ConfirmEditorCloseCheckBox.IsChecked ?? true;
+                
                 // Get selected resolution
                 if (ResolutionComboBox.SelectedItem is System.Windows.Controls.ComboBoxItem selectedItem)
                 {
@@ -320,6 +343,7 @@ namespace ScreenshotDrag.Windows
                         key.SetValue(Constants.REGISTRY_VALUE_SAVE_TO_FOLDER, SaveToLocalFolder);
                         key.SetValue(Constants.REGISTRY_VALUE_START_WITH_WINDOWS, StartWithWindows);
                         key.SetValue(Constants.REGISTRY_VALUE_MINIMIZE_TO_TRAY, MinimizeToTray);
+                        key.SetValue(Constants.REGISTRY_VALUE_CONFIRM_EDITOR_CLOSE, ConfirmEditorClose);
                         key.SetValue(Constants.REGISTRY_VALUE_STANDARD_RESOLUTION, StandardResolution);
                     }
                     else
@@ -388,14 +412,52 @@ namespace ScreenshotDrag.Windows
         public static string GetScreenshotFolder()
         {
             if (!SaveToLocalFolder)
-                return string.Empty;
-
-            var documentsPath = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
-            var screenshotFolder = Path.Combine(documentsPath, "ScreenshotDrag");
-            
-            if (!Directory.Exists(screenshotFolder))
             {
-                Directory.CreateDirectory(screenshotFolder);
+                System.Diagnostics.Debug.WriteLine("❌ SaveToLocalFolder is FALSE - not saving");
+                return string.Empty;
+            }
+
+            // 레지스트리에서 사용자 지정 경로 확인
+            try
+            {
+                using (var key = Registry.CurrentUser.OpenSubKey(Constants.REGISTRY_KEY))
+                {
+                    if (key != null)
+                    {
+                        string? customPath = key.GetValue("ScreenshotFolder") as string;
+                        if (!string.IsNullOrEmpty(customPath))
+                        {
+                            if (!Directory.Exists(customPath))
+                            {
+                                Directory.CreateDirectory(customPath);
+                            }
+                            System.Diagnostics.Debug.WriteLine($"📁 Using custom path: {customPath}");
+                            return customPath;
+                        }
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"⚠️ Failed to read custom folder path: {ex.Message}");
+            }
+
+            // 기본 경로 사용 - 로컬 PC 경로 (OneDrive 클라우드 동기화 완전 회피)
+            var localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+            var screenshotFolder = Path.Combine(localAppData, "CaptureDrag");
+            
+            try
+            {
+                if (!Directory.Exists(screenshotFolder))
+                {
+                    Directory.CreateDirectory(screenshotFolder);
+                    System.Diagnostics.Debug.WriteLine($"📁 Created default folder: {screenshotFolder}");
+                }
+                System.Diagnostics.Debug.WriteLine($"📁 Using default path: {screenshotFolder}");
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"❌ Failed to create folder: {ex.Message}");
             }
 
             return screenshotFolder;
@@ -419,8 +481,22 @@ namespace ScreenshotDrag.Windows
             {
                 var type = LicenseManager.GetLicenseType();
                 LicenseBannerText.Text = $"License: {type}";
+                
+                // Pro 라이선스면 업그레이드 버튼 숨기기 & 배너 테두리 블루로
+                bool isPro = (type == LicenseType.Pro);
+                
                 if (BannerUpgradeButton != null)
-                    BannerUpgradeButton.Visibility = Visibility.Visible;
+                {
+                    BannerUpgradeButton.Visibility = isPro ? Visibility.Collapsed : Visibility.Visible;
+                }
+                
+                // Pro면 배너 테두리 블루로 변경
+                if (LicenseBanner != null)
+                {
+                    LicenseBanner.BorderBrush = isPro 
+                        ? new SolidColorBrush(Color.FromRgb(0x3B, 0x82, 0xF6)) // #3B82F6 블루
+                        : new SolidColorBrush(Color.FromRgb(0xC7, 0xD2, 0xFE)); // 기본 연한 보라
+                }
             }
         }
 

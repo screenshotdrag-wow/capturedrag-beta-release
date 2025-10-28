@@ -40,6 +40,24 @@ namespace ScreenshotDrag.Windows
             this.ShowInTaskbar = false;
             this.WindowState = WindowState.Normal;
             
+            // 키보드 입력을 받을 수 있도록 설정
+            this.Focusable = true;
+            this.KeyDown += Window_KeyDown;
+            
+            // Loaded 이벤트에서 포커스 강제 설정
+            this.Loaded += (s, e) => {
+                this.Focus();
+                this.Activate();
+                System.Diagnostics.Debug.WriteLine("✅ SelectionOverlayWindow Loaded - Focus set");
+            };
+            
+            // ContentRendered 이벤트에서도 포커스 강제 설정 (더 확실하게)
+            this.ContentRendered += (s, e) => {
+                this.Focus();
+                Keyboard.Focus(this);
+                System.Diagnostics.Debug.WriteLine("✅ SelectionOverlayWindow ContentRendered - Focus forced");
+            };
+            
             // Set window to cover all screens with proper multi-monitor support
             SetupMultiMonitorWindow();
             
@@ -52,6 +70,8 @@ namespace ScreenshotDrag.Windows
             
             this.Focus();
             this.Activate();
+            
+            System.Diagnostics.Debug.WriteLine("✅ SelectionOverlayWindow created - ESC key enabled");
         }
 
         public void SetToolbarBounds(System.Windows.Rect toolbarRect)
@@ -113,17 +133,25 @@ namespace ScreenshotDrag.Windows
 
         private void Window_KeyDown(object sender, KeyEventArgs e)
         {
+            System.Diagnostics.Debug.WriteLine($"⌨️ Key pressed in SelectionOverlay: {e.Key}");
+            
             if (e.Key == Key.Escape)
             {
-                // 연속 캡처 모드인 경우 취소 이벤트 발생
-                if (IsContinuousMode)
-                {
-                    CaptureCancelled?.Invoke(this, EventArgs.Empty);
-                }
+                System.Diagnostics.Debug.WriteLine("🚫 ESC pressed - Cancelling capture");
+                
+                // ESC 키로 캡쳐 취소 (싱글/멀티 모두)
+                // 연속 캡처 모드가 아니어도 취소 이벤트 발생
+                CaptureCancelled?.Invoke(this, EventArgs.Empty);
+                
+                // 이벤트 처리 완료 표시
+                e.Handled = true;
+                
+                // 창을 즉시 닫기
                 this.Close();
             }
             else if (e.Key == Key.Enter)
             {
+                System.Diagnostics.Debug.WriteLine("✅ Enter pressed - Confirming selection");
                 ConfirmSelection();
             }
         }
@@ -148,6 +176,18 @@ namespace ScreenshotDrag.Windows
             _endPoint = _startPoint;
             SelectionRectangle.Visibility = Visibility.Visible;
             SelectionPreviewImage.Visibility = Visibility.Collapsed;
+        }
+
+        private void Overlay_MouseRightButtonDown(object sender, MouseButtonEventArgs e)
+        {
+            System.Diagnostics.Debug.WriteLine("🚫 Right click detected - Cancelling capture");
+            
+            // 우클릭 시 캡쳐 취소 (싱글/멀티 모두)
+            // 연속 캡처 모드가 아니어도 취소 이벤트 발생
+            CaptureCancelled?.Invoke(this, EventArgs.Empty);
+            
+            e.Handled = true;
+            this.Close();
         }
 
         private void Overlay_MouseMove(object sender, MouseEventArgs e)

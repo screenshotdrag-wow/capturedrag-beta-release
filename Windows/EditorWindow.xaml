@@ -8,7 +8,10 @@
         ResizeMode="CanResize"
         WindowStartupLocation="Manual"
         Background="#F5F5F5"
-        Loaded="EditorWindow_Loaded">
+        Loaded="EditorWindow_Loaded"
+        KeyDown="EditorWindow_KeyDown"
+        IsManipulationEnabled="True">
+
 
     <Window.Resources>
         <!-- 도구 버튼 스타일 -->
@@ -71,39 +74,82 @@
         
         <!-- Save 버튼 스타일 -->
         <Style x:Key="SaveButtonStyle" TargetType="Button">
-            <Setter Property="Width" Value="80"/>
-            <Setter Property="Height" Value="40"/>
+            <Setter Property="Width" Value="130"/>
+            <Setter Property="Height" Value="55"/>
             <Setter Property="Margin" Value="8,0"/>
             <Setter Property="Background">
                 <Setter.Value>
                     <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
-                        <GradientStop Color="#10B981" Offset="0"/>
-                        <GradientStop Color="#059669" Offset="1"/>
+                        <GradientStop Color="#0EA5E9" Offset="0"/>
+                        <GradientStop Color="#06B6D4" Offset="1"/>
                     </LinearGradientBrush>
                 </Setter.Value>
             </Setter>
             <Setter Property="Foreground" Value="White"/>
-            <Setter Property="BorderBrush" Value="#059669"/>
-            <Setter Property="BorderThickness" Value="2"/>
+            <Setter Property="BorderBrush" Value="#0284C7"/>
+            <Setter Property="BorderThickness" Value="3"/>
             <Setter Property="FontWeight" Value="Bold"/>
-            <Setter Property="FontSize" Value="14"/>
+            <Setter Property="FontSize" Value="18"/>
             <Setter Property="Cursor" Value="Hand"/>
             <Setter Property="Effect">
                 <Setter.Value>
-                    <DropShadowEffect Color="#10B981" Opacity="0.3" ShadowDepth="2" BlurRadius="8"/>
+                    <DropShadowEffect Color="#0EA5E9" Opacity="0.6" ShadowDepth="4" BlurRadius="15"/>
+                </Setter.Value>
+            </Setter>
+            <Setter Property="RenderTransformOrigin" Value="0.5,0.5"/>
+            <Setter Property="RenderTransform">
+                <Setter.Value>
+                    <ScaleTransform ScaleX="1" ScaleY="1"/>
                 </Setter.Value>
             </Setter>
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
-                        <Border Background="{TemplateBinding Background}" 
+                        <Border x:Name="border"
+                                Background="{TemplateBinding Background}" 
                                 BorderBrush="{TemplateBinding BorderBrush}" 
                                 BorderThickness="{TemplateBinding BorderThickness}"
-                                CornerRadius="8"
-                                Effect="{TemplateBinding Effect}">
+                                CornerRadius="10"
+                                Effect="{TemplateBinding Effect}"
+                                RenderTransformOrigin="0.5,0.5">
+                            <Border.RenderTransform>
+                                <ScaleTransform x:Name="scaleTransform" ScaleX="1" ScaleY="1"/>
+                            </Border.RenderTransform>
                             <ContentPresenter HorizontalAlignment="Center" 
-                                            VerticalAlignment="Center"/>
+                                            VerticalAlignment="Center"
+                                            TextElement.Foreground="White"
+                                            TextElement.FontWeight="Bold"/>
                         </Border>
+                        <ControlTemplate.Triggers>
+                            <EventTrigger RoutedEvent="MouseEnter">
+                                <BeginStoryboard>
+                                    <Storyboard>
+                                        <DoubleAnimation Storyboard.TargetName="scaleTransform"
+                                                       Storyboard.TargetProperty="ScaleX"
+                                                       To="1.08"
+                                                       Duration="0:0:0.15"/>
+                                        <DoubleAnimation Storyboard.TargetName="scaleTransform"
+                                                       Storyboard.TargetProperty="ScaleY"
+                                                       To="1.08"
+                                                       Duration="0:0:0.15"/>
+                                    </Storyboard>
+                                </BeginStoryboard>
+                            </EventTrigger>
+                            <EventTrigger RoutedEvent="MouseLeave">
+                                <BeginStoryboard>
+                                    <Storyboard>
+                                        <DoubleAnimation Storyboard.TargetName="scaleTransform"
+                                                       Storyboard.TargetProperty="ScaleX"
+                                                       To="1"
+                                                       Duration="0:0:0.15"/>
+                                        <DoubleAnimation Storyboard.TargetName="scaleTransform"
+                                                       Storyboard.TargetProperty="ScaleY"
+                                                       To="1"
+                                                       Duration="0:0:0.15"/>
+                                    </Storyboard>
+                                </BeginStoryboard>
+                            </EventTrigger>
+                        </ControlTemplate.Triggers>
                     </ControlTemplate>
                 </Setter.Value>
             </Setter>
@@ -112,14 +158,14 @@
                     <Setter Property="Background">
                         <Setter.Value>
                             <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
-                                <GradientStop Color="#059669" Offset="0"/>
-                                <GradientStop Color="#047857" Offset="1"/>
+                                <GradientStop Color="#0284C7" Offset="0"/>
+                                <GradientStop Color="#0891B2" Offset="1"/>
                             </LinearGradientBrush>
                         </Setter.Value>
                     </Setter>
                     <Setter Property="Effect">
                         <Setter.Value>
-                            <DropShadowEffect Color="#10B981" Opacity="0.4" ShadowDepth="3" BlurRadius="12"/>
+                            <DropShadowEffect Color="#0EA5E9" Opacity="0.8" ShadowDepth="6" BlurRadius="20"/>
                         </Setter.Value>
                     </Setter>
                 </Trigger>
@@ -127,8 +173,8 @@
                     <Setter Property="Background">
                         <Setter.Value>
                             <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
-                                <GradientStop Color="#047857" Offset="0"/>
-                                <GradientStop Color="#065F46" Offset="1"/>
+                                <GradientStop Color="#075985" Offset="0"/>
+                                <GradientStop Color="#0E7490" Offset="1"/>
                             </LinearGradientBrush>
                         </Setter.Value>
                     </Setter>
@@ -205,10 +251,23 @@
                     <ColumnDefinition Width="Auto"/>
                 </Grid.ColumnDefinitions>
                 
-                <!-- 도구 선택 (가로 배치) -->
+                <!-- Save 버튼 (좌측) -->
                 <StackPanel Grid.Column="0" Orientation="Horizontal" Margin="0,0,20,0">
-                    <TextBlock Text="Tools:" FontSize="12" FontWeight="Medium" VerticalAlignment="Center" Margin="0,0,10,0" Foreground="#374151"/>
-                    
+                    <Button Name="SaveButton" Style="{StaticResource SaveButtonStyle}" Click="Save_Click" ToolTip="Save Changes">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="💾" FontSize="20" Margin="0,0,8,0" Foreground="White"/>
+                            <TextBlock Text="Save" FontSize="18" FontWeight="Bold" Foreground="White"/>
+                        </StackPanel>
+                    </Button>
+                </StackPanel>
+                
+                <!-- 빈 공간 (중앙) -->
+                <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Center">
+                    <!-- 상단 속성 패널 제거됨 - 오른쪽 패널만 사용 -->
+                </StackPanel>
+                
+                <!-- 도구 선택 + 편집 도구 (우측) -->
+                <StackPanel Grid.Column="2" Orientation="Horizontal" HorizontalAlignment="Right">
                     <!-- 펜 그룹 -->
                     <Button Name="PenGroupButton" Style="{StaticResource ToolButtonStyle}" Width="40" Height="40" Click="PenGroup_Click" ToolTip="Pen">
                         <TextBlock Name="PenGroupIcon" Text="✒" FontSize="16"/>
@@ -221,46 +280,6 @@
                                 </Button>
                                 <Button Style="{StaticResource ToolButtonStyle}" Width="40" Height="40" Click="SelectTool_Click" Tag="Highlighter" ToolTip="Highlighter">
                                     <TextBlock Text="🖊" FontSize="16"/>
-                                </Button>
-                            </StackPanel>
-                        </Border>
-                    </Popup>
-                    
-                    <!-- 화살표 그룹 -->
-                    <Button Name="ArrowGroupButton" Style="{StaticResource ToolButtonStyle}" Width="40" Height="40" Click="ArrowGroup_Click" ToolTip="Arrow">
-                        <TextBlock Name="ArrowGroupIcon" Text="→" FontSize="16"/>
-                    </Button>
-                    <Popup Name="ArrowGroupPopup" PlacementTarget="{Binding ElementName=ArrowGroupButton}" Placement="Bottom" StaysOpen="False">
-                        <Border Background="White" BorderBrush="#E5E7EB" BorderThickness="1" CornerRadius="4" Padding="4">
-                            <StackPanel Orientation="Horizontal">
-                                <Button Style="{StaticResource ToolButtonStyle}" Width="40" Height="40" Click="SelectTool_Click" Tag="Line" ToolTip="Line">
-                                    <TextBlock Text="─" FontSize="16"/>
-                                </Button>
-                                <Button Style="{StaticResource ToolButtonStyle}" Width="40" Height="40" Click="SelectTool_Click" Tag="Arrow" ToolTip="Arrow">
-                                    <TextBlock Text="→" FontSize="16"/>
-                                </Button>
-                                <Button Style="{StaticResource ToolButtonStyle}" Width="40" Height="40" Click="SelectTool_Click" Tag="DoubleArrow" ToolTip="Double Arrow">
-                                    <TextBlock Text="↔" FontSize="16"/>
-                                </Button>
-                            </StackPanel>
-                        </Border>
-                    </Popup>
-                    
-                    <!-- 도형 그룹 -->
-                    <Button Name="ShapeGroupButton" Style="{StaticResource ToolButtonStyle}" Width="40" Height="40" Click="ShapeGroup_Click" ToolTip="Shape">
-                        <TextBlock Name="ShapeGroupIcon" Text="□" FontSize="16"/>
-                    </Button>
-                    <Popup Name="ShapeGroupPopup" PlacementTarget="{Binding ElementName=ShapeGroupButton}" Placement="Bottom" StaysOpen="False">
-                        <Border Background="White" BorderBrush="#E5E7EB" BorderThickness="1" CornerRadius="4" Padding="4">
-                            <StackPanel Orientation="Horizontal">
-                                <Button Style="{StaticResource ToolButtonStyle}" Width="40" Height="40" Click="SelectTool_Click" Tag="Rectangle" ToolTip="Rectangle">
-                                    <TextBlock Text="□" FontSize="16"/>
-                                </Button>
-                                <Button Style="{StaticResource ToolButtonStyle}" Width="40" Height="40" Click="SelectTool_Click" Tag="Ellipse" ToolTip="Circle">
-                                    <TextBlock Text="○" FontSize="16"/>
-                                </Button>
-                                <Button Style="{StaticResource ToolButtonStyle}" Width="40" Height="40" Click="SelectTool_Click" Tag="Triangle" ToolTip="Triangle">
-                                    <TextBlock Text="△" FontSize="16"/>
                                 </Button>
                             </StackPanel>
                         </Border>
@@ -287,66 +306,24 @@
                     </Button>
                     
                     <!-- 지우개 -->
-                    <Button Name="EraserToolButton" Style="{StaticResource ToolButtonStyle}" Width="40" Height="40" Click="SelectTool_Click" Tag="Eraser" ToolTip="Eraser">
+                    <Button Name="EraserToolButton" Style="{StaticResource ToolButtonStyle}" Width="40" Height="40" Click="SelectTool_Click" Tag="Eraser" ToolTip="Eraser" Margin="4,4,20,4">
                         <TextBlock Text="🧽" FontSize="16"/>
-                    </Button>
-                </StackPanel>
-                
-                <!-- 편집 도구 (가로 배치) -->
-                <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Center">
-                    <!-- Save 버튼 -->
-                    <Button Name="SaveButton" Style="{StaticResource SaveButtonStyle}" Click="Save_Click" ToolTip="Save Changes">
-                        <StackPanel Orientation="Horizontal">
-                            <TextBlock Text="💾" FontSize="16" Margin="0,0,4,0"/>
-                            <TextBlock Text="Save" FontSize="14" FontWeight="Bold"/>
-                        </StackPanel>
                     </Button>
                     
                     <!-- Undo -->
-                    <Button Name="UndoButton" Style="{StaticResource ToolButtonStyle}" Width="40" Height="40" Click="Undo_Click" ToolTip="Undo" Margin="0,0,4,0">
+                    <Button Name="UndoButton" Style="{StaticResource ToolButtonStyle}" Width="40" Height="40" Click="Undo_Click" ToolTip="Undo" Margin="4,4,4,4">
                         <TextBlock Text="↶" FontSize="16"/>
                     </Button>
                     
                     <!-- Redo -->
-                    <Button Name="RedoButton" Style="{StaticResource ToolButtonStyle}" Width="40" Height="40" Click="Redo_Click" ToolTip="Redo" Margin="0,0,4,0">
+                    <Button Name="RedoButton" Style="{StaticResource ToolButtonStyle}" Width="40" Height="40" Click="Redo_Click" ToolTip="Redo" Margin="4,4,4,4">
                         <TextBlock Text="↷" FontSize="16"/>
                     </Button>
                     
                     <!-- 초기화 -->
-                    <Button Name="ClearButton" Style="{StaticResource ToolButtonStyle}" Width="40" Height="40" Click="Clear_Click" ToolTip="Clear All">
-                        <TextBlock Text="🗑" FontSize="16"/>
+                    <Button Name="ClearButton" Style="{StaticResource ToolButtonStyle}" Width="40" Height="40" Click="Clear_Click" ToolTip="Reset to original" Margin="4,4,0,4">
+                        <TextBlock Text="🔄" FontSize="16"/>
                     </Button>
-                </StackPanel>
-                
-                <!-- 속성 설정 (가로 배치) - 빈 공간으로 유지 -->
-                <StackPanel Grid.Column="2" Orientation="Horizontal" HorizontalAlignment="Right">
-                    <!-- 기타 도구 속성 패널 (숨김) -->
-                    <StackPanel Name="OtherPropertiesPanel" Orientation="Horizontal" Visibility="Collapsed">
-                        <!-- 색상 선택 -->
-                        <StackPanel Orientation="Horizontal" Margin="0,0,15,0">
-                            <TextBlock Text="Color:" FontSize="11" FontWeight="Medium" VerticalAlignment="Center" Margin="0,0,8,0" Foreground="#374151"/>
-                            <WrapPanel Name="ColorPanel" MaxWidth="200">
-                                <Button Style="{StaticResource ColorButtonStyle}" Width="24" Height="24" Margin="2" Background="#FF0000" Click="ColorButton_Click" Tag="#FF0000"/>
-                                <Button Style="{StaticResource ColorButtonStyle}" Width="24" Height="24" Margin="2" Background="#00FF00" Click="ColorButton_Click" Tag="#00FF00"/>
-                                <Button Style="{StaticResource ColorButtonStyle}" Width="24" Height="24" Margin="2" Background="#0000FF" Click="ColorButton_Click" Tag="#0000FF"/>
-                                <Button Style="{StaticResource ColorButtonStyle}" Width="24" Height="24" Margin="2" Background="#FFFF00" Click="ColorButton_Click" Tag="#FFFF00"/>
-                                <Button Style="{StaticResource ColorButtonStyle}" Width="24" Height="24" Margin="2" Background="#FF00FF" Click="ColorButton_Click" Tag="#FF00FF"/>
-                                <Button Style="{StaticResource ColorButtonStyle}" Width="24" Height="24" Margin="2" Background="#00FFFF" Click="ColorButton_Click" Tag="#00FFFF"/>
-                                <Button Style="{StaticResource ColorButtonStyle}" Width="24" Height="24" Margin="2" Background="#000000" Click="ColorButton_Click" Tag="#000000"/>
-                                <Button Style="{StaticResource ColorButtonStyle}" Width="24" Height="24" Margin="2" Background="#FFFFFF" Click="ColorButton_Click" Tag="#FFFFFF"/>
-                            </WrapPanel>
-                        </StackPanel>
-                        
-                        <!-- 선 굵기 -->
-                        <StackPanel Orientation="Horizontal" Margin="0,0,15,0">
-                            <TextBlock Text="Width:" FontSize="11" FontWeight="Medium" VerticalAlignment="Center" Margin="0,0,8,0" Foreground="#374151"/>
-                            <Slider Name="StrokeWidthSlider" Width="80" Minimum="1" Maximum="20" Value="3" 
-                                    TickFrequency="1" IsSnapToTickEnabled="True" VerticalAlignment="Center"
-                                    ValueChanged="StrokeWidthSlider_ValueChanged"/>
-                            <TextBlock Name="StrokeWidthValue" Text="3" Width="25" FontSize="11" VerticalAlignment="Center" Margin="5,0,0,0"/>
-                        </StackPanel>
-                        
-                    </StackPanel>
                 </StackPanel>
             </Grid>
         </Border>
@@ -355,20 +332,25 @@
         <Border Grid.Row="1" Background="#E0E0E0" Padding="10">
             <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto"
                           PanningMode="None"
-                          Focusable="False">
-                <Canvas Name="EditorCanvas" 
-                        Background="#01FFFFFF" 
-                        ClipToBounds="True"
-                        MouseLeftButtonDown="EditorCanvas_MouseLeftButtonDown"
-                        MouseMove="EditorCanvas_MouseMove"
-                        MouseLeftButtonUp="EditorCanvas_MouseLeftButtonUp">
-                    <Image Name="ImageDisplay" 
-                           Stretch="None" 
-                           Canvas.Left="0" 
-                           Canvas.Top="0"
-                           Panel.ZIndex="0" 
-                           IsHitTestVisible="False"/>
-                </Canvas>
+                          Focusable="False"
+                          PreviewMouseWheel="ScrollViewer_PreviewMouseWheel">
+                <Border Name="CanvasContainer" Background="Transparent">
+                    <Canvas Name="EditorCanvas" 
+                            Background="#01FFFFFF" 
+                            ClipToBounds="True"
+                            IsManipulationEnabled="True"
+                            ManipulationDelta="EditorCanvas_ManipulationDelta"
+                            MouseLeftButtonDown="EditorCanvas_MouseLeftButtonDown"
+                            MouseMove="EditorCanvas_MouseMove"
+                            MouseLeftButtonUp="EditorCanvas_MouseLeftButtonUp">
+                        <Image Name="ImageDisplay" 
+                               Stretch="None" 
+                               Canvas.Left="0" 
+                               Canvas.Top="0"
+                               Panel.ZIndex="0" 
+                               IsHitTestVisible="False"/>
+                    </Canvas>
+                </Border>
             </ScrollViewer>
         </Border>
 
@@ -376,6 +358,10 @@
             <Border Grid.Row="2" Background="White" Padding="15,8" BorderBrush="#E0E0E0" BorderThickness="0,1,0,0">
                 <Grid>
                     <TextBlock Name="StatusText" Text="Select a tool" Foreground="#6B7280" FontSize="11"/>
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+                        <TextBlock Text="⚡ Wheel: Zoom" Foreground="#6B7280" FontSize="11" Margin="0,0,20,0" FontWeight="Medium"/>
+                        <TextBlock Text="✋ Ctrl+Drag: Pan" Foreground="#6B7280" FontSize="11" FontWeight="Medium"/>
+                    </StackPanel>
                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
                         <TextBlock Name="CurrentToolText" Text="Selected tool: None" Foreground="#374151" FontSize="11" Margin="0,0,15,0"/>
                         <TextBlock Name="ImageSizeText" Text="" Foreground="#374151" FontSize="11"/>

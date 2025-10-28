@@ -58,7 +58,7 @@ namespace ScreenshotDrag {
             
             #line default
             #line hidden
-            System.Uri resourceLocater = new System.Uri("/CaptureDrag;V1.5.2.0;component/app.xaml", System.UriKind.Relative);
+            System.Uri resourceLocater = new System.Uri("/CaptureDrag;V1.5.5.0;component/app.xaml", System.UriKind.Relative);
             
             #line 1 "..\..\..\..\App.xaml"
             System.Windows.Application.LoadComponent(this, resourceLocater);

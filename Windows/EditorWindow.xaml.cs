@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.ComponentModel;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
@@ -23,8 +24,9 @@ namespace ScreenshotDrag.Windows
 {
     public partial class EditorWindow : Window
     {
-        private System.Drawing.Bitmap _originalBitmap;
-        private System.Drawing.Bitmap _workingBitmap;
+        private System.Drawing.Bitmap _initialBitmap;   // 에디터창 열었을 때의 최초 원본 (초기화용)
+        private System.Drawing.Bitmap _originalBitmap;  // 현재 작업 기준 원본 (Undo/Redo용)
+        private System.Drawing.Bitmap _workingBitmap;   // 현재 편집 중인 이미지
         
         public event Action<System.Drawing.Bitmap>? ImageChanged;
         public event Action<bool>? ToolsReady;
@@ -39,6 +41,8 @@ namespace ScreenshotDrag.Windows
         
         private Stack<List<UIElement>> _undoStack = new Stack<List<UIElement>>();
         private Stack<List<UIElement>> _redoStack = new Stack<List<UIElement>>();
+        private Stack<(System.Drawing.Bitmap working, System.Drawing.Bitmap original)> _undoBitmapStack = new Stack<(System.Drawing.Bitmap, System.Drawing.Bitmap)>();
+        private Stack<(System.Drawing.Bitmap working, System.Drawing.Bitmap original)> _redoBitmapStack = new Stack<(System.Drawing.Bitmap, System.Drawing.Bitmap)>();
         private const int MAX_UNDO_STACK_SIZE = 20;
         
         private System.Windows.Media.Brush _currentBrush = new SolidColorBrush(Colors.Red);
@@ -56,19 +60,31 @@ namespace ScreenshotDrag.Windows
         private Point _textDragStart;
         private bool _isDraggingText = false;
         
+        // 편집 상태 추적
+        private bool _hasUnsavedChanges = false;
+        
         private double _zoomLevel = 1.0;
         private bool _isPanning = false;
         private Point _lastPanPosition;
         private Point _panOffset = new Point(0, 0);
         private Point _zoomCenter = new Point(0, 0);
         
+        // 핀치 제스처 관련 필드
+        private double _initialPinchDistance = 0;
+        private double _initialPinchZoom = 1.0;
+        private bool _isPinching = false;
+        
         private List<Point> _penPoints = new List<Point>();
         private UIElement? _currentPenPath = null;
+        
+        private List<Point> _eraserPoints = new List<Point>();
+        private UIElement? _currentEraserPath = null;
         
         public EditorWindow(System.Drawing.Bitmap bitmap)
         {
             InitializeComponent();
             
+            _initialBitmap = (System.Drawing.Bitmap)bitmap.Clone();   // 최초 원본 저장
             _originalBitmap = (System.Drawing.Bitmap)bitmap.Clone();
             _workingBitmap = (System.Drawing.Bitmap)bitmap.Clone();
             
@@ -126,8 +142,10 @@ namespace ScreenshotDrag.Windows
         {
             try
             {
+                _initialBitmap?.Dispose();
                 _originalBitmap?.Dispose();
                 _workingBitmap?.Dispose();
+                _initialBitmap = null!;
                 _originalBitmap = null!;
                 _workingBitmap = null!;
             }
@@ -146,9 +164,11 @@ namespace ScreenshotDrag.Windows
         /// <param name="bitmap">The new bitmap to load</param>
         public void LoadNewImage(System.Drawing.Bitmap bitmap)
         {
+            _initialBitmap?.Dispose();
             _originalBitmap?.Dispose();
             _workingBitmap?.Dispose();
             
+            _initialBitmap = (System.Drawing.Bitmap)bitmap.Clone();   // 최초 원본 저장
             _originalBitmap = (System.Drawing.Bitmap)bitmap.Clone();
             _workingBitmap = (System.Drawing.Bitmap)bitmap.Clone();
             
@@ -242,7 +262,7 @@ namespace ScreenshotDrag.Windows
         {
             try
             {
-                if (LicenseManager.GetLicenseType() == LicenseType.Pro)
+                if (ScreenshotDrag.Utils.LicenseManager.GetLicenseType() == LicenseType.Pro)
                     return;
 
                 var upgrade = new UpgradeWindow();
@@ -308,42 +328,107 @@ namespace ScreenshotDrag.Windows
             }
         }
         
-        private void EditorCanvas_MouseWheel(object sender, MouseWheelEventArgs e)
+        private void ScrollViewer_PreviewMouseWheel(object sender, MouseWheelEventArgs e)
         {
-            // 마우스 커서 위치를 줌 중심점으로 사용
-            Point mousePosition = e.GetPosition(EditorCanvas);
+            // ScrollViewer가 마우스 휠을 가로채지 않도록 처리
+            // 대신 줌 기능을 직접 실행
             
-            // Ctrl + 휠: 정밀 줌 (기존 기능)
-            if (Keyboard.Modifiers == ModifierKeys.Control)
+            try
             {
-                double delta = e.Delta > 0 ? Constants.ZOOM_STEP : -Constants.ZOOM_STEP;
+                // 마우스 커서 위치를 줌 중심점으로 사용
+                Point mousePosition = e.GetPosition(EditorCanvas);
+                
+                // 마우스 휠로 줌 인/아웃 (데스크탑과 노트북 모두 지원)
+                double zoomStep = Constants.ZOOM_STEP * 1.5; // 적절한 줌 속도
+                double delta = e.Delta > 0 ? zoomStep : -zoomStep;
                 double newZoom = Math.Max(Constants.MIN_ZOOM, Math.Min(Constants.MAX_ZOOM, _zoomLevel + delta));
                 
                 if (newZoom != _zoomLevel)
                 {
                     _zoomLevel = newZoom;
-                    _zoomCenter = mousePosition; // 줌 중심점 저장
+                    _zoomCenter = mousePosition; // 마우스 위치를 중심으로 줌
                     ApplyZoomAndPan();
+                    FileLogger.Log($"🔍 Mouse wheel zoom: {_zoomLevel:F2}x at ({mousePosition.X:F0}, {mousePosition.Y:F0})");
+                }
+                
+                // 이벤트를 여기서 처리했으므로 ScrollViewer가 스크롤하지 않도록 함
+                e.Handled = true;
+            }
+            catch (Exception ex)
+            {
+                FileLogger.Log($"❌ ScrollViewer_PreviewMouseWheel error: {ex.Message}");
+            }
+        }
+        
+        private void EditorCanvas_MouseWheel(object sender, MouseWheelEventArgs e)
+        {
+            // 이 핸들러는 예비용 (PreviewMouseWheel에서 처리되지 않은 경우)
+            try
+            {
+                // 마우스 커서 위치를 줌 중심점으로 사용
+                Point mousePosition = e.GetPosition(EditorCanvas);
+                
+                // 마우스 휠로 줌 인/아웃 (데스크탑과 노트북 모두 지원)
+                double zoomStep = Constants.ZOOM_STEP * 1.5; // 적절한 줌 속도
+                double delta = e.Delta > 0 ? zoomStep : -zoomStep;
+                double newZoom = Math.Max(Constants.MIN_ZOOM, Math.Min(Constants.MAX_ZOOM, _zoomLevel + delta));
+                
+                if (newZoom != _zoomLevel)
+                {
+                    _zoomLevel = newZoom;
+                    _zoomCenter = mousePosition; // 마우스 위치를 중심으로 줌
+                    ApplyZoomAndPan();
+                    FileLogger.Log($"🔍 Canvas wheel zoom: {_zoomLevel:F2}x at ({mousePosition.X:F0}, {mousePosition.Y:F0})");
                 }
                 
                 e.Handled = true;
             }
-            // 휠만: 빠른 줌 (새로운 기능)
-            else
+            catch (Exception ex)
             {
-                // 더 큰 줌 스텝으로 빠른 조정
-                double fastZoomStep = Constants.ZOOM_STEP * 2; // 2배 빠른 줌
-                double delta = e.Delta > 0 ? fastZoomStep : -fastZoomStep;
-                double newZoom = Math.Max(Constants.MIN_ZOOM, Math.Min(Constants.MAX_ZOOM, _zoomLevel + delta));
-                
-                if (newZoom != _zoomLevel)
+                FileLogger.Log($"❌ EditorCanvas_MouseWheel error: {ex.Message}");
+            }
+        }
+        
+        private void EditorCanvas_ManipulationDelta(object sender, ManipulationDeltaEventArgs e)
+        {
+            try
+            {
+                // 핀치 제스처로 줌 인/아웃
+                if (e.DeltaManipulation.Scale.X != 1.0 || e.DeltaManipulation.Scale.Y != 1.0)
                 {
-                    _zoomLevel = newZoom;
-                    _zoomCenter = mousePosition; // 줌 중심점 저장
+                    // 스케일 변화 감지 (핀치)
+                    double scaleFactor = (e.DeltaManipulation.Scale.X + e.DeltaManipulation.Scale.Y) / 2.0;
+                    
+                    // 줌 레벨 계산
+                    double newZoom = _zoomLevel * scaleFactor;
+                    newZoom = Math.Max(Constants.MIN_ZOOM, Math.Min(Constants.MAX_ZOOM, newZoom));
+                    
+                    if (Math.Abs(newZoom - _zoomLevel) > 0.01) // 작은 변화는 무시
+                    {
+                        Point manipulationOrigin = e.ManipulationOrigin;
+                        _zoomCenter = manipulationOrigin;
+                        _zoomLevel = newZoom;
+                        
+                        ApplyZoomAndPan();
+                        FileLogger.Log($"👆 Pinch zoom: {_zoomLevel:F2}x (scale: {scaleFactor:F2})");
+                    }
+                }
+                
+                // 두 손가락 드래그로 팬(이동)
+                if (e.DeltaManipulation.Translation.X != 0 || e.DeltaManipulation.Translation.Y != 0)
+                {
+                    _panOffset.X += e.DeltaManipulation.Translation.X;
+                    _panOffset.Y += e.DeltaManipulation.Translation.Y;
+                    
                     ApplyZoomAndPan();
+                    FileLogger.Log($"👆 Touch pan: offset ({_panOffset.X:F0}, {_panOffset.Y:F0})");
                 }
                 
                 e.Handled = true;
+            }
+            catch (Exception ex)
+            {
+                FileLogger.Log($"❌ ManipulationDelta error: {ex.Message}");
             }
         }
         
@@ -359,7 +444,7 @@ namespace ScreenshotDrag.Windows
             {
                 canvasContainer.RenderTransform = scaleTransform;
             }
-            StatusText.Text = $"Zoom: {_zoomLevel:F1}x (Wheel: fast zoom, Ctrl+Wheel: precise zoom)";
+            StatusText.Text = $"Zoom: {_zoomLevel:F1}x (Wheel: Zoom, Ctrl+Drag: Pan)";
         }
         
         private void ResetZoomAndPan()
@@ -421,7 +506,7 @@ namespace ScreenshotDrag.Windows
                 {
                     canvasContainer.RenderTransform = transformGroup;
                 }
-                StatusText.Text = $"Zoom: {_zoomLevel:F1}x (Wheel: fast zoom, Ctrl+Wheel: precise zoom, Drag: pan)";
+                StatusText.Text = $"Zoom: {_zoomLevel:F1}x (Wheel: Zoom, Ctrl+Drag: Pan)";
             }
             catch (Exception ex)
             {
@@ -455,29 +540,219 @@ namespace ScreenshotDrag.Windows
         
         private void EditorWindow_KeyDown(object sender, KeyEventArgs e)
         {
-            if (e.Key == Key.Escape)
+            // Ctrl + Z: Undo
+            if (e.Key == Key.Z && Keyboard.Modifiers == ModifierKeys.Control)
+            {
+                Undo_Click(sender, e);
+                e.Handled = true;
+                FileLogger.Log("⌨️ Ctrl+Z pressed - Undo");
+            }
+            // Ctrl + Y: Redo
+            else if (e.Key == Key.Y && Keyboard.Modifiers == ModifierKeys.Control)
+            {
+                Redo_Click(sender, e);
+                e.Handled = true;
+                FileLogger.Log("⌨️ Ctrl+Y pressed - Redo");
+            }
+            // Escape: 텍스트 편집 중이면 종료, 아니면 창 닫기 (편집 상태 확인)
+            else if (e.Key == Key.Escape)
             {
                 if (_activeTextBox != null)
                 {
                     FinishTextEditing();
+                    e.Handled = true;
                 }
+                else if (_hasUnsavedChanges)
+                {
+                    // 설정에서 확인 대화상자 표시 여부 확인
+                    if (SettingsWindow.ConfirmEditorClose)
+                    {
+                        // 편집된 내용이 있으면 확인 대화상자 표시 (체크박스 포함)
+                        var result = ShowConfirmDialogWithCheckbox();
+                        
+                        // 체크박스가 체크되었으면 설정 업데이트
+                        if (result.DontAskAgain)
+                        {
+                            SettingsWindow.ConfirmEditorClose = false;
+                            // 설정을 레지스트리에 저장
+                            SaveConfirmEditorCloseSetting(false);
+                        }
+                        
+                        if (result.CloseEditor)
+                        {
+                            this.Close();
+                            e.Handled = true;
+                            FileLogger.Log("⌨️ ESC pressed - Closing editor window with unsaved changes");
+                        }
+                        else
+                        {
+                            e.Handled = true;
+                            FileLogger.Log("⌨️ ESC pressed - User cancelled closing editor window");
+                        }
+            }
+            else
+            {
+                        // 설정에서 확인 대화상자를 비활성화한 경우 바로 닫기
+                        this.Close();
+                        e.Handled = true;
+                        FileLogger.Log("⌨️ ESC pressed - Closing editor window with unsaved changes (no confirmation)");
+                    }
+                }
+                else
+                {
+                    // 편집된 내용이 없으면 바로 창 닫기
+                    this.Close();
+                    e.Handled = true;
+                    FileLogger.Log("⌨️ ESC pressed - Closing editor window (no changes)");
+                }
+            }
+        }
+        
+        /// <summary>
+        /// 체크박스가 포함된 확인 대화상자를 표시합니다.
+        /// </summary>
+        private (bool CloseEditor, bool DontAskAgain) ShowConfirmDialogWithCheckbox()
+        {
+            var dialog = new Window
+            {
+                Title = "Unsaved Changes",
+                Width = 400,
+                Height = 200,
+                WindowStartupLocation = WindowStartupLocation.CenterOwner,
+                Owner = this,
+                ResizeMode = ResizeMode.NoResize,
+                Topmost = true
+            };
+
+            var grid = new Grid();
+            grid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+            grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+
+            // 메시지
+            var messageText = new TextBlock
+            {
+                Text = "You have unsaved changes. Close anyway?",
+                FontSize = 14,
+                TextWrapping = TextWrapping.Wrap,
+                Margin = new Thickness(20),
+                VerticalAlignment = VerticalAlignment.Center,
+                HorizontalAlignment = HorizontalAlignment.Center
+            };
+            Grid.SetRow(messageText, 0);
+
+            // 체크박스
+            var checkBox = new CheckBox
+            {
+                Content = "Don't ask again",
+                FontSize = 12,
+                Margin = new Thickness(20, 0, 20, 0),
+                HorizontalAlignment = HorizontalAlignment.Center,
+                IsChecked = false
+            };
+            Grid.SetRow(checkBox, 1);
+
+            // 버튼들
+            var buttonPanel = new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                Margin = new Thickness(20)
+            };
+
+            var yesButton = new Button
+            {
+                Content = "Yes",
+                Width = 80,
+                Height = 30,
+                Margin = new Thickness(0, 0, 10, 0),
+                IsDefault = true
+            };
+
+            var noButton = new Button
+            {
+                Content = "No",
+                Width = 80,
+                Height = 30,
+                IsCancel = true
+            };
+
+            buttonPanel.Children.Add(yesButton);
+            buttonPanel.Children.Add(noButton);
+            Grid.SetRow(buttonPanel, 2);
+
+            grid.Children.Add(messageText);
+            grid.Children.Add(checkBox);
+            grid.Children.Add(buttonPanel);
+
+            dialog.Content = grid;
+
+            bool closeEditor = false;
+            bool dontAskAgain = false;
+
+            yesButton.Click += (s, e) =>
+            {
+                closeEditor = true;
+                dontAskAgain = checkBox.IsChecked ?? false;
+                dialog.Close();
+            };
+
+            noButton.Click += (s, e) =>
+            {
+                closeEditor = false;
+                dontAskAgain = checkBox.IsChecked ?? false;
+                dialog.Close();
+            };
+
+            dialog.ShowDialog();
+
+            return (closeEditor, dontAskAgain);
+        }
+        
+        /// <summary>
+        /// 에디터 닫기 확인 설정을 레지스트리에 저장합니다.
+        /// </summary>
+        private void SaveConfirmEditorCloseSetting(bool value)
+        {
+            try
+            {
+                using (var key = Microsoft.Win32.Registry.CurrentUser.CreateSubKey(Utils.Constants.REGISTRY_KEY))
+                {
+                    if (key != null)
+                    {
+                        key.SetValue(Utils.Constants.REGISTRY_VALUE_CONFIRM_EDITOR_CLOSE, value);
+                        FileLogger.Log($"💾 Saved ConfirmEditorClose setting: {value}");
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                FileLogger.Log($"❌ Failed to save ConfirmEditorClose setting: {ex.Message}");
             }
         }
         
         private void PenGroup_Click(object sender, RoutedEventArgs e)
         {
-            PenGroupPopup.IsOpen = !PenGroupPopup.IsOpen;
+            // 첫 클릭: 기본 도구(Pen) 자동 선택
+            // 두 번째 클릭: 팝업 열어서 다른 도구 선택 가능
+            if (_currentTool == "Pen" || _currentTool == "Highlighter")
+            {
+                // 이미 펜 그룹 도구를 사용 중이면 팝업 토글
+                PenGroupPopup.IsOpen = !PenGroupPopup.IsOpen;
+                FileLogger.Log($"🎨 PenGroup clicked - Popup toggled (already using pen group tool)");
+            }
+            else
+            {
+                // 다른 도구를 사용 중이면 기본 도구(Pen) 선택
+                FinishTextEditing();
+                UnhighlightAllTools();
+                _currentTool = "Pen";
+                HighlightGroupButton();
+                UpdatePropertiesPanel();
+                FileLogger.Log($"🎨 PenGroup clicked - Auto-selected: Pen");
+            }
         }
         
-        private void ArrowGroup_Click(object sender, RoutedEventArgs e)
-        {
-            ArrowGroupPopup.IsOpen = !ArrowGroupPopup.IsOpen;
-        }
-        
-        private void ShapeGroup_Click(object sender, RoutedEventArgs e)
-        {
-            ShapeGroupPopup.IsOpen = !ShapeGroupPopup.IsOpen;
-        }
         
         private void SelectTool_Click(object sender, RoutedEventArgs e)
         {
@@ -486,12 +761,27 @@ namespace ScreenshotDrag.Windows
                 FinishTextEditing();
                 UnhighlightAllTools();
                 
-                _currentTool = button.Tag?.ToString() ?? "";
+                string requestedTool = button.Tag?.ToString() ?? "";
+                
+                // 텍스트 도구는 1회용: 클릭하면 즉시 선택 모드로 돌아감
+                // 단, _currentTool을 "Text"로 임시 설정하여 다음 클릭 시 텍스트 박스 생성
+                if (requestedTool == "Text")
+                {
+                    _currentTool = "Text";
+                    // 하이라이트 없이 즉시 복귀 (클릭 효과만)
+                    if (CurrentToolText != null)
+                        CurrentToolText.Text = $"Selected tool: {GetToolName(_currentTool)}";
+                    if (StatusText != null)
+                        StatusText.Text = $"Click and drag to create a text box";
+                    
+                UpdatePropertiesPanel();
+                    return;
+                }
+                
+                _currentTool = requestedTool;
                 
                 // 팝업 모두 닫기
                 if (PenGroupPopup != null) PenGroupPopup.IsOpen = false;
-                if (ArrowGroupPopup != null) ArrowGroupPopup.IsOpen = false;
-                if (ShapeGroupPopup != null) ShapeGroupPopup.IsOpen = false;
                 
                 // 그룹 버튼 아이콘 업데이트
                 UpdateGroupButtonIcons();
@@ -524,39 +814,6 @@ namespace ScreenshotDrag.Windows
                 }
             }
             
-            // 화살표 그룹 아이콘 업데이트
-            if (ArrowGroupIcon != null)
-            {
-                switch (_currentTool)
-                {
-                    case "Line":
-                        ArrowGroupIcon.Text = "─";
-                        break;
-                    case "Arrow":
-                        ArrowGroupIcon.Text = "→";
-                        break;
-                    case "DoubleArrow":
-                        ArrowGroupIcon.Text = "↔";
-                        break;
-                }
-            }
-            
-            // 도형 그룹 아이콘 업데이트
-            if (ShapeGroupIcon != null)
-            {
-                switch (_currentTool)
-                {
-                    case "Rectangle":
-                        ShapeGroupIcon.Text = "□";
-                        break;
-                    case "Ellipse":
-                        ShapeGroupIcon.Text = "○";
-                        break;
-                    case "Triangle":
-                        ShapeGroupIcon.Text = "△";
-                    break;
-                }
-            }
         }
         
         private void HighlightGroupButton()
@@ -568,18 +825,6 @@ namespace ScreenshotDrag.Windows
                 PenGroupButton.BorderBrush = new SolidColorBrush(Color.FromRgb(224, 224, 224));
                 PenGroupButton.BorderThickness = new Thickness(2);
             }
-            if (ArrowGroupButton != null)
-            {
-                ArrowGroupButton.Background = Brushes.White;
-                ArrowGroupButton.BorderBrush = new SolidColorBrush(Color.FromRgb(224, 224, 224));
-                ArrowGroupButton.BorderThickness = new Thickness(2);
-            }
-            if (ShapeGroupButton != null)
-            {
-                ShapeGroupButton.Background = Brushes.White;
-                ShapeGroupButton.BorderBrush = new SolidColorBrush(Color.FromRgb(224, 224, 224));
-                ShapeGroupButton.BorderThickness = new Thickness(2);
-            }
             
             // 현재 도구에 해당하는 그룹 버튼 하이라이트
             Button? groupButton = null;
@@ -589,16 +834,6 @@ namespace ScreenshotDrag.Windows
                 case "Pen":
                 case "Highlighter":
                     groupButton = PenGroupButton;
-                    break;
-                case "Line":
-                case "Arrow":
-                case "DoubleArrow":
-                    groupButton = ArrowGroupButton;
-                    break;
-                case "Rectangle":
-                case "Ellipse":
-                case "Triangle":
-                    groupButton = ShapeGroupButton;
                     break;
                 case "Text":
                     groupButton = TextToolButton;
@@ -629,7 +864,7 @@ namespace ScreenshotDrag.Windows
         {
             System.Diagnostics.Debug.WriteLine("🎨 UnhighlightAllTools called");
             
-            var tools = new[] { PenGroupButton, ArrowGroupButton, ShapeGroupButton, TextToolButton, 
+            var tools = new[] { PenGroupButton, TextToolButton, 
                               MosaicToolButton, BlurToolButton, CropToolButton, EraserToolButton };
             
             foreach (var tool in tools)
@@ -669,12 +904,6 @@ namespace ScreenshotDrag.Windows
             {
                 case "Pen":
                 case "Highlighter":
-                case "Line":
-                case "Arrow":
-                case "DoubleArrow":
-                case "Rectangle":
-                case "Ellipse":
-                case "Triangle":
                     // 그리기 도구: 색상 + 굵기
                     if (ColorPropertyPanel != null) ColorPropertyPanel.Visibility = Visibility.Visible;
                     if (StrokeWidthPanel != null) StrokeWidthPanel.Visibility = Visibility.Visible;
@@ -724,12 +953,29 @@ namespace ScreenshotDrag.Windows
         
         private void EditorCanvas_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
         {
-            FileLogger.Log($"🎨 MouseLeftButtonDown - Current tool: '{_currentTool}', Zoom: {_zoomLevel}");
+            FileLogger.Log($"🎨 MouseLeftButtonDown - Current tool: '{_currentTool}', Zoom: {_zoomLevel}, Ctrl: {Keyboard.Modifiers.HasFlag(ModifierKeys.Control)}");
             
-            // 팬 기능: 줌이 1.0이 아닐 때 팬 기능 활성화 (줌 인/아웃 모두)
-            if (_zoomLevel != 1.0 && string.IsNullOrEmpty(_currentTool))
+            // 텍스트 입력 중일 때 빈 곳 클릭하면 텍스트 완성 (Enter와 동일)
+            if (_activeTextBox != null)
             {
-                FileLogger.Log("🎨 Starting pan mode");
+                // 아이콘 제거
+                var iconsToRemove = EditorCanvas.Children.OfType<TextBlock>()
+                    .Where(tb => tb.Tag == _activeTextBox || (tb.Tag?.ToString() == "DeleteButton_" + _activeTextBox.GetHashCode()))
+                    .ToList();
+                foreach (var icon in iconsToRemove)
+                {
+                    EditorCanvas.Children.Remove(icon);
+                }
+                
+                FinishTextEditing();
+                e.Handled = true;
+                return;
+            }
+            
+            // Ctrl + 드래그: 팬(이동) 기능 (줌 상태 관계없이)
+            if (Keyboard.Modifiers.HasFlag(ModifierKeys.Control))
+            {
+                FileLogger.Log("🎨 Starting pan mode (Ctrl pressed)");
                 _isPanning = true;
                 _lastPanPosition = e.GetPosition(EditorCanvas);
                 EditorCanvas.CaptureMouse();
@@ -742,31 +988,32 @@ namespace ScreenshotDrag.Windows
             if (string.IsNullOrEmpty(_currentTool))
             {
                 FileLogger.Log("❌ No tool selected, ignoring mouse click");
-                FileLogger.Log("🎨 Attempting to reinitialize tool...");
-                SetDefaultToolAndColor();
-                if (string.IsNullOrEmpty(_currentTool))
-                {
-                    FileLogger.Log("❌ Tool initialization failed, still no tool selected");
                     return;
-                }
-                FileLogger.Log($"🎨 Tool reinitialized: {_currentTool}");
             }
             
             FileLogger.Log($"✅ Using tool: {_currentTool}");
             
+            // 텍스트 도구도 드래그 방식으로 변경
             if (_currentTool == "Text")
             {
                 FinishTextEditing();
-                StartTextEditing(e.GetPosition(EditorCanvas));
-                return;
             }
             
             _isDrawing = true;
-            _startPoint = e.GetPosition(EditorCanvas);
+            _startPoint = ClampToCanvas(e.GetPosition(EditorCanvas));
             _endPoint = _startPoint;
             EditorCanvas.CaptureMouse();
             FileLogger.Log($"🎨 Drawing started at ({_startPoint.X:F1}, {_startPoint.Y:F1})");
+            
+            // 블러/모자이크/자르기는 비트맵도 함께 저장
+            if (_currentTool == "Mosaic" || _currentTool == "Blur" || _currentTool == "Crop")
+            {
+                SaveStateWithBitmap();
+            }
+            else
+            {
             SaveState();
+            }
             
             // 펜 도구나 하이라이터 도구인 경우 경로 초기화
             if (_currentTool == "Pen" || _currentTool == "Highlighter")
@@ -821,12 +1068,52 @@ namespace ScreenshotDrag.Windows
                 
                 EditorCanvas.Children.Add(_currentPenPath);
             }
+            
+            // 지우개 도구인 경우 경로 초기화
+            if (_currentTool == "Eraser")
+            {
+                _eraserPoints.Clear();
+                _eraserPoints.Add(_startPoint);
+                
+                // 지우개는 Polyline으로 표시 (드래그 경로) - 반투명 흰색
+                _currentEraserPath = new Polyline
+                {
+                    Stroke = new SolidColorBrush(Color.FromArgb(100, 255, 255, 255)), // 더 투명한 흰색 (100)
+                    StrokeThickness = _strokeWidth * 1.5, // 실제 지우기 범위와 비슷하게 표시
+                    StrokeLineJoin = PenLineJoin.Round,
+                    StrokeEndLineCap = PenLineCap.Round,
+                    StrokeStartLineCap = PenLineCap.Round
+                };
+                
+                EditorCanvas.Children.Add(_currentEraserPath);
+                
+                // 시작 지점에서 즉시 지우기 시작
+                EraseAtPoint(_startPoint);
+            }
+        }
+        
+        // 포인트를 캔버스 경계 내로 제한하는 함수
+        private Point ClampToCanvas(Point point)
+        {
+            double clampedX = Math.Max(0, Math.Min(point.X, EditorCanvas.ActualWidth));
+            double clampedY = Math.Max(0, Math.Min(point.Y, EditorCanvas.ActualHeight));
+            return new Point(clampedX, clampedY);
         }
         
         private void EditorCanvas_MouseMove(object sender, MouseEventArgs e)
         {
-            // 팬 기능 (줌 인/아웃 모두)
-            if (_isPanning && _zoomLevel != 1.0)
+            // Ctrl 키를 누르고 있으면 손바닥 커서로 변경
+            if (Keyboard.Modifiers.HasFlag(ModifierKeys.Control) && !_isPanning && !_isDrawing)
+            {
+                EditorCanvas.Cursor = Cursors.Hand;
+            }
+            else if (!_isPanning && !_isDrawing)
+            {
+                EditorCanvas.Cursor = Cursors.Arrow;
+            }
+            
+            // 팬 기능 (Ctrl + 드래그)
+            if (_isPanning)
             {
                 Point currentPosition = e.GetPosition(EditorCanvas);
                 Point delta = new Point(
@@ -850,7 +1137,7 @@ namespace ScreenshotDrag.Windows
             if (!_isDrawing || string.IsNullOrEmpty(_currentTool))
                 return;
             
-            _endPoint = e.GetPosition(EditorCanvas);
+            _endPoint = ClampToCanvas(e.GetPosition(EditorCanvas));
             
             // 펜 도구나 하이라이터 도구인 경우 연속된 선 그리기
             if ((_currentTool == "Pen" || _currentTool == "Highlighter") && _currentPenPath != null)
@@ -873,6 +1160,21 @@ namespace ScreenshotDrag.Windows
                 return;
             }
             
+            // 지우개 도구인 경우 연속된 경로 그리기 + 실시간 지우기
+            if (_currentTool == "Eraser" && _currentEraserPath != null)
+            {
+                _eraserPoints.Add(_endPoint);
+                if (_currentEraserPath is Polyline eraserPolyline)
+                {
+                    eraserPolyline.Points = new PointCollection(_eraserPoints);
+                }
+                
+                // 마우스가 지나가는 경로를 따라 실시간으로 지우기
+                EraseAtPoint(_endPoint);
+                
+                return;
+            }
+            
             if (_currentShape != null)
             {
                 EditorCanvas.Children.Remove(_currentShape);
@@ -892,7 +1194,9 @@ namespace ScreenshotDrag.Windows
             {
                 _isPanning = false;
                 EditorCanvas.ReleaseMouseCapture();
-                EditorCanvas.Cursor = Cursors.Arrow;
+                // Ctrl 키가 아직 눌려있으면 손바닥 커서 유지, 아니면 화살표로
+                EditorCanvas.Cursor = Keyboard.Modifiers.HasFlag(ModifierKeys.Control) ? Cursors.Hand : Cursors.Arrow;
+                FileLogger.Log("🎨 Pan mode ended");
                 e.Handled = true;
                 return;
             }
@@ -902,7 +1206,7 @@ namespace ScreenshotDrag.Windows
                 return;
             
             _isDrawing = false;
-            _endPoint = e.GetPosition(EditorCanvas);
+            _endPoint = ClampToCanvas(e.GetPosition(EditorCanvas));
             EditorCanvas.ReleaseMouseCapture();
             
             // 펜 도구나 하이라이터 도구인 경우 경로 완성
@@ -926,7 +1230,22 @@ namespace ScreenshotDrag.Windows
                 
                 _currentPenPath = null;
                 _penPoints.Clear();
-                NotifyImageChanged();
+                // NotifyImageChanged(); // ❌ 실시간 반영 제거 - Save 버튼만 사용
+                return;
+            }
+            
+            // 지우개 도구인 경우 경로를 따라 요소들 지우기
+            if (_currentTool == "Eraser" && _currentEraserPath != null)
+            {
+                // 지우개 경로 표시 제거
+                EditorCanvas.Children.Remove(_currentEraserPath);
+                
+                _currentEraserPath = null;
+                _eraserPoints.Clear();
+                
+                if (StatusText != null)
+                    StatusText.Text = "지우개 사용 완료";
+                
                 return;
             }
             
@@ -935,18 +1254,62 @@ namespace ScreenshotDrag.Windows
                 EditorCanvas.Children.Remove(_currentShape);
             }
             
+            // Crop은 특별 처리
+            if (_currentTool == "Crop")
+            {
+                ApplyCrop();
+                _currentShape = null;
+                return;
+            }
+            
+            // 블러/모자이크는 사각형을 캔버스에 추가하지 않고 바로 이미지에 적용
+            if (_currentTool == "Mosaic" || _currentTool == "Blur")
+            {
+                ApplyEffectToImage();
+                _currentShape = null;
+                return;
+            }
+            
+            // 텍스트 도구: 드래그한 영역으로 텍스트박스 생성
+            if (_currentTool == "Text")
+            {
+                double x = Math.Min(_startPoint.X, _endPoint.X);
+                double y = Math.Min(_startPoint.Y, _endPoint.Y);
+                double width = Math.Abs(_endPoint.X - _startPoint.X);
+                double height = Math.Abs(_endPoint.Y - _startPoint.Y);
+                
+                // 최소 크기 보장
+                if (width < 50) width = 100;
+                if (height < 20) height = 30;
+                
+                StartTextEditingWithSize(new Point(x, y), width, height);
+                _currentShape = null;
+                return;
+            }
+            
             var finalShape = CreateShape();
             if (finalShape != null)
             {
+                // 도형을 이동 가능하게 만들기
+                MakeShapeMovable(finalShape);
+                
                 EditorCanvas.Children.Add(finalShape);
                 
-                if (_currentTool == "Mosaic" || _currentTool == "Blur")
+                // 도형 생성 직후 회전 아이콘 및 리사이즈 핸들 표시 (Line과 Canvas(화살표)는 렌더링 후 위치 확정을 위해 Dispatcher 사용)
+                if (finalShape is Line || finalShape is Canvas)
                 {
-                    ApplyEffectToImage();
-                    EditorCanvas.Children.Remove(finalShape);
+                    Dispatcher.InvokeAsync(() => 
+                    {
+                        ShowRotationIndicator(finalShape);
+                    }, System.Windows.Threading.DispatcherPriority.Loaded);
+                }
+                else
+                {
+                    ShowRotationIndicator(finalShape);
+                    // ShowResizeHandles(finalShape); // 도형 제거로 주석 처리
                 }
                 
-                NotifyImageChanged();
+                // NotifyImageChanged(); // ❌ 실시간 반영 제거 - Save 버튼만 사용
             }
             
             _currentShape = null;
@@ -963,23 +1326,16 @@ namespace ScreenshotDrag.Windows
             {
                 case "Pen":
                     return CreatePenLine();
-                case "Line":
-                    return CreateLine();
-                case "Arrow":
-                    return CreateArrow();
-                case "DoubleArrow":
-                    return CreateDoubleArrow();
-                case "Rectangle":
-                    return CreateRectangle(x, y, width, height);
-                case "Ellipse":
-                    return CreateEllipse(x, y, width, height);
-                case "Triangle":
-                    return CreateTriangle(x, y, width, height);
                 case "Highlighter":
                     return CreateHighlighter();
                 case "Mosaic":
+                    return CreateMosaicRect(x, y, width, height);
                 case "Blur":
-                    return CreateEffectRect(x, y, width, height);
+                    return CreateBlurRect(x, y, width, height);
+                case "Crop":
+                    return CreateCropRect(x, y, width, height);
+                case "Text":
+                    return CreateTextRect(x, y, width, height);
                 default:
                     return null;
             }
@@ -1003,199 +1359,7 @@ namespace ScreenshotDrag.Windows
             return line;
         }
         
-        private UIElement CreateLine()
-        {
-            var line = new Line
-            {
-                X1 = _startPoint.X,
-                Y1 = _startPoint.Y,
-                X2 = _endPoint.X,
-                Y2 = _endPoint.Y,
-                Stroke = _currentBrush,
-                StrokeThickness = _strokeWidth,
-                StrokeLineJoin = PenLineJoin.Round,
-                StrokeEndLineCap = PenLineCap.Round,
-                StrokeStartLineCap = PenLineCap.Round
-            };
-            
-            return line;
-        }
         
-        private UIElement CreateArrow()
-        {
-            var line = new Line
-            {
-                X1 = _startPoint.X,
-                Y1 = _startPoint.Y,
-                X2 = _endPoint.X,
-                Y2 = _endPoint.Y,
-                Stroke = _currentBrush,
-                StrokeThickness = _strokeWidth
-            };
-            
-            var canvas = new Canvas();
-            canvas.Children.Add(line);
-            
-            // 화살표 머리 그리기
-                double angle = Math.Atan2(_endPoint.Y - _startPoint.Y, _endPoint.X - _startPoint.X);
-                double arrowLength = 15;
-                double arrowAngle = Math.PI / 6; // 30도
-                
-                // 끝점 화살표
-                var arrow1 = new Line
-                {
-                    X1 = _endPoint.X,
-                    Y1 = _endPoint.Y,
-                    X2 = _endPoint.X - arrowLength * Math.Cos(angle - arrowAngle),
-                    Y2 = _endPoint.Y - arrowLength * Math.Sin(angle - arrowAngle),
-                    Stroke = _currentBrush,
-                    StrokeThickness = _strokeWidth
-                };
-                
-                var arrow2 = new Line
-                {
-                    X1 = _endPoint.X,
-                    Y1 = _endPoint.Y,
-                    X2 = _endPoint.X - arrowLength * Math.Cos(angle + arrowAngle),
-                    Y2 = _endPoint.Y - arrowLength * Math.Sin(angle + arrowAngle),
-                    Stroke = _currentBrush,
-                    StrokeThickness = _strokeWidth
-                };
-                
-                canvas.Children.Add(arrow1);
-                canvas.Children.Add(arrow2);
-                
-            return canvas;
-        }
-        
-        private UIElement CreateDoubleArrow()
-        {
-            var line = new Line
-            {
-                X1 = _startPoint.X,
-                Y1 = _startPoint.Y,
-                X2 = _endPoint.X,
-                Y2 = _endPoint.Y,
-                Stroke = _currentBrush,
-                StrokeThickness = _strokeWidth
-            };
-            
-            var canvas = new Canvas();
-            canvas.Children.Add(line);
-            
-            // 화살표 머리 그리기
-            double angle = Math.Atan2(_endPoint.Y - _startPoint.Y, _endPoint.X - _startPoint.X);
-            double arrowLength = 15;
-            double arrowAngle = Math.PI / 6; // 30도
-            
-            // 끝점 화살표
-            var arrow1 = new Line
-            {
-                X1 = _endPoint.X,
-                Y1 = _endPoint.Y,
-                X2 = _endPoint.X - arrowLength * Math.Cos(angle - arrowAngle),
-                Y2 = _endPoint.Y - arrowLength * Math.Sin(angle - arrowAngle),
-                Stroke = _currentBrush,
-                StrokeThickness = _strokeWidth
-            };
-            
-            var arrow2 = new Line
-            {
-                X1 = _endPoint.X,
-                Y1 = _endPoint.Y,
-                X2 = _endPoint.X - arrowLength * Math.Cos(angle + arrowAngle),
-                Y2 = _endPoint.Y - arrowLength * Math.Sin(angle + arrowAngle),
-                Stroke = _currentBrush,
-                StrokeThickness = _strokeWidth
-            };
-            
-            canvas.Children.Add(arrow1);
-            canvas.Children.Add(arrow2);
-            
-            // 시작점 화살표
-                    var arrow3 = new Line
-                    {
-                        X1 = _startPoint.X,
-                        Y1 = _startPoint.Y,
-                        X2 = _startPoint.X + arrowLength * Math.Cos(angle - arrowAngle),
-                        Y2 = _startPoint.Y + arrowLength * Math.Sin(angle - arrowAngle),
-                        Stroke = _currentBrush,
-                        StrokeThickness = _strokeWidth
-                    };
-                    
-                    var arrow4 = new Line
-                    {
-                        X1 = _startPoint.X,
-                        Y1 = _startPoint.Y,
-                        X2 = _startPoint.X + arrowLength * Math.Cos(angle + arrowAngle),
-                        Y2 = _startPoint.Y + arrowLength * Math.Sin(angle + arrowAngle),
-                        Stroke = _currentBrush,
-                        StrokeThickness = _strokeWidth
-                    };
-                    
-                    canvas.Children.Add(arrow3);
-                    canvas.Children.Add(arrow4);
-            
-            return canvas;
-        }
-        
-        private UIElement CreateRectangle(double x, double y, double width, double height)
-        {
-            var rect = new System.Windows.Shapes.Rectangle
-            {
-                Width = width,
-                Height = height,
-                Stroke = _currentBrush,
-                StrokeThickness = _strokeWidth,
-                Opacity = 1.0
-            };
-            
-            if (_isFilled)
-            {
-                rect.Fill = _currentBrush;
-            }
-            
-            Canvas.SetLeft(rect, x);
-            Canvas.SetTop(rect, y);
-            
-            return rect;
-        }
-        
-        private UIElement CreateEllipse(double x, double y, double width, double height)
-        {
-            var ellipse = new Ellipse
-            {
-                Width = width,
-                Height = height,
-                Stroke = _currentBrush,
-                StrokeThickness = _strokeWidth,
-                Opacity = 1.0,
-                Fill = _isFilled ? _currentBrush : null
-            };
-            
-            Canvas.SetLeft(ellipse, x);
-            Canvas.SetTop(ellipse, y);
-            
-            return ellipse;
-        }
-        
-        private UIElement CreateTriangle(double x, double y, double width, double height)
-        {
-            var polygon = new Polygon
-            {
-                Stroke = _currentBrush,
-                StrokeThickness = _strokeWidth,
-                Fill = _isFilled ? _currentBrush : null,
-                Points = new PointCollection
-                {
-                    new Point(x + width / 2, y),           // 상단 중앙
-                    new Point(x, y + height),              // 좌측 하단
-                    new Point(x + width, y + height)       // 우측 하단
-                }
-            };
-            
-            return polygon;
-        }
         
         private UIElement CreateHighlighter()
         {
@@ -1212,16 +1376,34 @@ namespace ScreenshotDrag.Windows
             return path;
         }
         
-        private UIElement CreateEffectRect(double x, double y, double width, double height)
+        private UIElement CreateMosaicRect(double x, double y, double width, double height)
         {
             var rect = new System.Windows.Shapes.Rectangle
             {
                 Width = width,
                 Height = height,
-                Stroke = new SolidColorBrush(Colors.Red),
+                Stroke = new SolidColorBrush(Colors.Orange),
                 StrokeThickness = 2,
                 StrokeDashArray = new DoubleCollection { 5, 5 },
-                Fill = new SolidColorBrush(Color.FromArgb(50, 255, 0, 0))
+                Fill = new SolidColorBrush(Color.FromArgb(50, 255, 165, 0))
+            };
+            
+            Canvas.SetLeft(rect, x);
+            Canvas.SetTop(rect, y);
+            
+            return rect;
+        }
+        
+        private UIElement CreateBlurRect(double x, double y, double width, double height)
+        {
+            var rect = new System.Windows.Shapes.Rectangle
+            {
+                Width = width,
+                Height = height,
+                Stroke = new SolidColorBrush(Colors.Blue),
+                StrokeThickness = 2,
+                StrokeDashArray = new DoubleCollection { 5, 5 },
+                Fill = new SolidColorBrush(Color.FromArgb(50, 0, 0, 255))
             };
             
             Canvas.SetLeft(rect, x);
@@ -1412,29 +1594,182 @@ namespace ScreenshotDrag.Windows
             }
         }
         
-        private void StartTextEditing(Point position)
+        // FontSize 속성 변경을 감지하여 텍스트 박스 크기 조절
+        private void AttachFontSizeChangeHandler(TextBox textBox)
         {
+            var dpd = DependencyPropertyDescriptor.FromProperty(TextBox.FontSizeProperty, typeof(TextBox));
+            if (dpd != null)
+            {
+                dpd.AddValueChanged(textBox, (s, e) =>
+                {
+                    if (textBox != null && !string.IsNullOrEmpty(textBox.Text))
+                    {
+                        Dispatcher.BeginInvoke(new Action(() =>
+                        {
+                            var formattedText = new FormattedText(
+                                textBox.Text,
+                                System.Globalization.CultureInfo.CurrentCulture,
+                                FlowDirection.LeftToRight,
+                                new Typeface(textBox.FontFamily, textBox.FontStyle, textBox.FontWeight, textBox.FontStretch),
+                                textBox.FontSize,
+                                textBox.Foreground,
+                                VisualTreeHelper.GetDpi(this).PixelsPerDip);
+                            
+                            textBox.Width = Math.Max(textBox.MinWidth, formattedText.Width + 20);
+                            textBox.Height = Math.Max(textBox.MinHeight, formattedText.Height + 20);
+                            
+                            // 아이콘 위치도 업데이트 (회전 아이콘 제거)
+                            var deleteBtn = EditorCanvas.Children.OfType<TextBlock>()
+                                .FirstOrDefault(tb => tb.Tag?.ToString() == "DeleteButton_" + textBox.GetHashCode());
+                            
+                            if (deleteBtn != null)
+                            {
+                                UpdateTextBoxIconsPosition(textBox, null, deleteBtn);
+                            }
+                        }), DispatcherPriority.Render);
+                    }
+                });
+            }
+        }
+        
+        private void StartTextEditingWithSize(Point position, double width, double height)
+        {
+            // 텍스트 박스 크기에 따라 폰트 크기 자동 조정
+            // 기본 최소 폰트: 16px, 박스 높이에 비례하여 증가
+            double calculatedFontSize = Math.Max(16, height * 0.4); // 박스 높이의 40%
+            calculatedFontSize = Math.Min(calculatedFontSize, 72); // 최대 72px로 제한
+            
             _activeTextBox = new TextBox
             {
-                MinWidth = 100,
-                MinHeight = 30,
+                Width = double.NaN, // Auto 크기로 시작
+                Height = double.NaN, // Auto 크기로 시작
+                MinWidth = Math.Max(100, width),  // 드래그한 크기를 최소값으로
+                MinHeight = Math.Max(30, height),
+                MaxWidth = EditorCanvas.ActualWidth - position.X - 20, // 캔버스를 벗어나지 않도록
                 Background = null, // 배경 완전히 제거
-                FontSize = _fontSize,
+                FontSize = calculatedFontSize, // 박스 크기에 비례한 폰트 크기
                 FontWeight = _isBold ? FontWeights.Bold : FontWeights.Normal,
                 FontStyle = _isItalic ? FontStyles.Italic : FontStyles.Normal,
                 BorderThickness = new Thickness(2),
                 BorderBrush = new SolidColorBrush(Color.FromArgb(150, 59, 130, 246)), // 반투명 파란색 테두리
                 Padding = new Thickness(5),
-                Cursor = Cursors.Hand // 손 모양 커서
+                Cursor = Cursors.IBeam, // 텍스트 입력 커서
+                TextWrapping = TextWrapping.Wrap, // 자동 줄바꿈
+                AcceptsReturn = false, // Enter는 확정, Shift+Enter만 줄바꿈
+                VerticalScrollBarVisibility = ScrollBarVisibility.Hidden,
+                HorizontalScrollBarVisibility = ScrollBarVisibility.Hidden,
+                Foreground = Brushes.Black // 기본 텍스트 색상을 검정색으로 설정
             };
             
-            if (_currentBrush is SolidColorBrush solidBrush)
-            {
-                _activeTextBox.Foreground = solidBrush;
-            }
+            FileLogger.Log($"📝 TextBox created with calculated FontSize: {calculatedFontSize}px (from box height: {height}px)");
+            
+            // 색상 도구를 사용하지 않았다면 검정색 유지
+            // _currentBrush가 설정되어 있고 검정색이 아닌 경우에만 적용
+            // 그렇지 않으면 기본 검정색 유지
+            
+            // FontSize 변경 감지 핸들러 연결
+            AttachFontSizeChangeHandler(_activeTextBox);
             
             Canvas.SetLeft(_activeTextBox, position.X);
             Canvas.SetTop(_activeTextBox, position.Y);
+            
+            // 키보드 이벤트: Enter로 확정, Shift+Enter로 줄바꿈, ESC로 취소
+            _activeTextBox.PreviewKeyDown += (s, e) =>
+            {
+                if (e.Key == Key.Enter)
+                {
+                    if (Keyboard.Modifiers.HasFlag(ModifierKeys.Shift))
+                    {
+                        // Shift+Enter: 줄바꿈
+                        var textBox = s as TextBox;
+                        if (textBox != null)
+                        {
+                            int caretIndex = textBox.CaretIndex;
+                            textBox.Text = textBox.Text.Insert(caretIndex, "\n");
+                            textBox.CaretIndex = caretIndex + 1;
+                            
+                            // 줄바꿈 후 즉시 박스 크기 업데이트 (Dispatcher를 통해 UI 업데이트 보장)
+                            Dispatcher.Invoke(() =>
+                            {
+                                if (!string.IsNullOrEmpty(textBox.Text))
+                                {
+                                    var typeface = new Typeface(textBox.FontFamily, textBox.FontStyle, textBox.FontWeight, textBox.FontStretch);
+                                    var formattedText = new FormattedText(
+                                        textBox.Text,
+                                        System.Globalization.CultureInfo.CurrentCulture,
+                                        System.Windows.FlowDirection.LeftToRight,
+                                        typeface,
+                                        textBox.FontSize,
+                                        textBox.Foreground,
+                                        VisualTreeHelper.GetDpi(textBox).PixelsPerDip);
+                                    
+                                    double newWidth = Math.Max(textBox.MinWidth, formattedText.Width + 20);
+                                    double newHeight = Math.Max(textBox.MinHeight, formattedText.Height + 20);
+                                    
+                                    if (!double.IsNaN(textBox.MaxWidth))
+                                    {
+                                        newWidth = Math.Min(newWidth, textBox.MaxWidth);
+                                    }
+                                    
+                                    textBox.Width = newWidth;
+                                    textBox.Height = newHeight;
+                                    
+                                    // 아이콘 위치도 즉시 업데이트
+                                    // 아이콘 위치도 업데이트 (회전 아이콘 제거)
+                                    var deleteBtn = EditorCanvas.Children.OfType<TextBlock>()
+                                        .FirstOrDefault(tb => tb.Tag?.ToString() == "DeleteButton_" + textBox.GetHashCode());
+                                    
+                                    if (deleteBtn != null)
+                                    {
+                                        UpdateTextBoxIconsPosition(textBox, null, deleteBtn);
+                                    }
+                                }
+                            }, System.Windows.Threading.DispatcherPriority.Render);
+                            
+                            e.Handled = true;
+                        }
+                    }
+                    else
+                    {
+                        // Enter: 텍스트 확정 전에 아이콘 제거
+                        if (_activeTextBox != null)
+                        {
+                            var iconsToRemove = EditorCanvas.Children.OfType<TextBlock>()
+                                .Where(tb => tb.Tag == _activeTextBox || (tb.Tag?.ToString() == "DeleteButton_" + _activeTextBox.GetHashCode()))
+                                .ToList();
+                            foreach (var icon in iconsToRemove)
+                            {
+                                EditorCanvas.Children.Remove(icon);
+                            }
+                        }
+                        FinishTextEditing();
+                        e.Handled = true;
+                    }
+                }
+                else if (e.Key == Key.Escape)
+                {
+                    // ESC: 텍스트 박스 및 아이콘 취소
+                    if (_activeTextBox != null)
+                    {
+                        var iconsToRemove = EditorCanvas.Children.OfType<TextBlock>()
+                            .Where(tb => tb.Tag == _activeTextBox || (tb.Tag?.ToString() == "DeleteButton_" + _activeTextBox.GetHashCode()))
+                            .ToList();
+                        foreach (var icon in iconsToRemove)
+                        {
+                            EditorCanvas.Children.Remove(icon);
+                        }
+                        
+                        EditorCanvas.Children.Remove(_activeTextBox);
+                        _activeTextBox = null;
+                        
+                        // 텍스트 편집 취소
+                        
+                        // 텍스트 도구를 1회용으로: 취소 후에도 자동으로 선택 모드로 전환
+                        SwitchToSelectionMode();
+                    }
+                    e.Handled = true;
+                }
+            };
             
             // 텍스트박스 이동 가능하게 만들기
             Point dragStart = new Point();
@@ -1461,7 +1796,22 @@ namespace ScreenshotDrag.Windows
             
             _activeTextBox.PreviewMouseMove += (s, e) =>
             {
-                if (isDragging && s is TextBox textBox)
+                var textBox = s as TextBox;
+                if (textBox != null)
+                {
+                    var pos = e.GetPosition(textBox);
+                    // 테두리 영역에 마우스가 있으면 십자가 커서로 변경
+                    if (pos.X < 5 || pos.X > textBox.ActualWidth - 5 || 
+                        pos.Y < 5 || pos.Y > textBox.ActualHeight - 5)
+                    {
+                        textBox.Cursor = Cursors.SizeAll; // 십자가 이동 커서
+                    }
+                    else
+                    {
+                        textBox.Cursor = Cursors.IBeam; // 텍스트 입력 커서
+                    }
+                    
+                    if (isDragging)
                 {
                     Point currentPos = e.GetPosition(EditorCanvas);
                     double deltaX = currentPos.X - dragStart.X;
@@ -1475,6 +1825,7 @@ namespace ScreenshotDrag.Windows
                     
                     dragStart = currentPos;
                     e.Handled = true;
+                    }
                 }
             };
             
@@ -1488,16 +1839,801 @@ namespace ScreenshotDrag.Windows
                 }
             };
             
-            EditorCanvas.Children.Add(_activeTextBox);
-            _activeTextBox.Focus();
-            
-            _activeTextBox.KeyDown += (s, e) =>
+            // 텍스트 변경 시 크기 자동 조정
+            _activeTextBox.TextChanged += (s, e) =>
             {
-                if (e.Key == Key.Enter && Keyboard.Modifiers == ModifierKeys.Control)
+                var textBox = s as TextBox;
+                if (textBox != null && !string.IsNullOrEmpty(textBox.Text))
                 {
-                    FinishTextEditing();
+                    // FormattedText를 사용하여 정확한 텍스트 크기 측정
+                    var typeface = new Typeface(textBox.FontFamily, textBox.FontStyle, textBox.FontWeight, textBox.FontStretch);
+                    var formattedText = new FormattedText(
+                        textBox.Text,
+                        System.Globalization.CultureInfo.CurrentCulture,
+                        System.Windows.FlowDirection.LeftToRight,
+                        typeface,
+                        textBox.FontSize,
+                        textBox.Foreground,
+                        VisualTreeHelper.GetDpi(textBox).PixelsPerDip);
+                    
+                    // 여유 공간 추가 (패딩 + 약간의 여백)
+                    double newWidth = Math.Max(textBox.MinWidth, formattedText.Width + 20);
+                    double newHeight = Math.Max(textBox.MinHeight, formattedText.Height + 20);
+                    
+                    // 최대 크기 제한
+                    if (!double.IsNaN(textBox.MaxWidth))
+                    {
+                        newWidth = Math.Min(newWidth, textBox.MaxWidth);
+                    }
+                    
+                    textBox.Width = newWidth;
+                    textBox.Height = newHeight;
                 }
             };
+            
+            EditorCanvas.Children.Add(_activeTextBox);
+            
+            // 텍스트 박스에 자동으로 포커스하여 바로 입력 가능하게
+            _activeTextBox.Focus();
+            Keyboard.Focus(_activeTextBox);
+            
+            // 텍스트 더블클릭 시 전체 선택
+            _activeTextBox.MouseDoubleClick += (s, e) =>
+            {
+                if (_activeTextBox != null)
+                {
+                    _activeTextBox.SelectAll();
+                    e.Handled = true;
+                }
+            };
+            
+            // X 표시와 회전 아이콘을 처음부터 표시
+            ShowTextBoxIcons(_activeTextBox);
+        }
+        
+        /// <summary>
+        /// 텍스트 박스에 X 표시와 회전 아이콘 표시
+        /// </summary>
+        private void ShowTextBoxIcons(TextBox textBox)
+        {
+            if (textBox == null) return;
+            
+            // 기존 아이콘 제거 (중복 방지)
+            var existingIcons = EditorCanvas.Children.OfType<TextBlock>()
+                .Where(tb => tb.Tag?.ToString() == "DeleteButton_" + textBox.GetHashCode())
+                .ToList();
+            foreach (var icon in existingIcons)
+            {
+                EditorCanvas.Children.Remove(icon);
+            }
+            
+            // 삭제 버튼 생성
+            var deleteButton = new TextBlock
+            {
+                Text = "✕",
+                FontSize = 24,
+                FontWeight = FontWeights.Bold,
+                Foreground = Brushes.Red,
+                Background = Brushes.Transparent,
+                Cursor = Cursors.Hand,
+                Tag = "DeleteButton_" + textBox.GetHashCode()
+            };
+            
+            // 아이콘 위치 업데이트 (회전 아이콘 없이)
+            UpdateTextBoxIconsPosition(textBox, null, deleteButton);
+            
+            // 텍스트 박스 크기/위치 변경 시 아이콘도 업데이트
+            textBox.SizeChanged += (s, e) => UpdateTextBoxIconsPosition(textBox, null, deleteButton);
+            textBox.LayoutUpdated += (s, e) => UpdateTextBoxIconsPosition(textBox, null, deleteButton);
+            
+            // 삭제 버튼 클릭 이벤트
+            deleteButton.MouseLeftButtonDown += (s, e) =>
+            {
+                EditorCanvas.Children.Remove(textBox);
+                EditorCanvas.Children.Remove(deleteButton);
+                if (_activeTextBox == textBox)
+                {
+                    // 텍스트 박스 삭제 후 선택 모드로 전환
+                    _activeTextBox = null;
+                    
+                    // 텍스트 삭제
+                    
+                    SwitchToSelectionMode();
+                }
+                e.Handled = true;
+            };
+            
+            // Canvas에 삭제 버튼만 추가
+            EditorCanvas.Children.Add(deleteButton);
+            Canvas.SetZIndex(deleteButton, 9999);
+        }
+        
+        /// <summary>
+        /// 텍스트 박스 아이콘 위치 업데이트
+        /// </summary>
+        private void UpdateTextBoxIconsPosition(TextBox textBox, TextBlock rotationIcon, TextBlock deleteButton)
+        {
+            if (textBox == null || deleteButton == null) return;
+            
+            // Layout이 완료된 후 위치 계산
+            Dispatcher.InvokeAsync(() =>
+            {
+                double left = Canvas.GetLeft(textBox);
+                double top = Canvas.GetTop(textBox);
+                if (double.IsNaN(left)) left = 0;
+                if (double.IsNaN(top)) top = 0;
+                
+                // 회전 아이콘이 있는 경우에만 위치 설정
+                if (rotationIcon != null)
+                {
+                    // 회전 아이콘: 상단 중앙 위
+                    double rotationX = left + textBox.ActualWidth / 2 - 12;
+                    double rotationY = top - 30;
+                    
+                    Canvas.SetLeft(rotationIcon, rotationX);
+                    Canvas.SetTop(rotationIcon, rotationY);
+                }
+                
+                // 삭제 버튼: 우측 상단
+                double deleteX = left + textBox.ActualWidth - 5;
+                double deleteY = top - 25;
+                
+                Canvas.SetLeft(deleteButton, deleteX);
+                Canvas.SetTop(deleteButton, deleteY);
+            });
+        }
+        
+        /// <summary>
+        /// 도형에 회전 아이콘을 표시
+        /// </summary>
+        private void ShowRotationIndicator(UIElement shape)
+        {
+            if (shape is FrameworkElement element)
+            {
+                // 회전 아이콘 생성 및 표시 (크고 잘 보이게)
+                TextBlock rotationIndicator = new TextBlock
+                {
+                    Text = "⟲",  // 회전 심볼
+                    FontSize = 24,  // 더 크게
+                    FontWeight = FontWeights.Bold,  // 굵게
+                    Foreground = new SolidColorBrush(Color.FromArgb(255, 59, 130, 246)), // 파란색
+                    Background = Brushes.Transparent,
+                    Cursor = Cursors.Hand,
+                    Tag = shape // 어떤 도형에 연결되어 있는지 저장
+                };
+                
+                // 도형의 상단 중앙에 위치 설정
+                double iconX = 0, iconY = 0;
+                
+                if (element is Line line)
+                {
+                    // 선의 상단 중앙점
+                    iconX = (line.X1 + line.X2) / 2 - 8;
+                    iconY = Math.Min(line.Y1, line.Y2) - 25;
+                }
+                else if (element is Canvas canvas && canvas.Children.Count > 0 && canvas.Children[0] is Line arrowLine)
+                {
+                    // 화살표 (Canvas 안에 Line이 있는 경우)
+                    iconX = (arrowLine.X1 + arrowLine.X2) / 2 - 8;
+                    iconY = Math.Min(arrowLine.Y1, arrowLine.Y2) - 25;
+                }
+                else
+                {
+                    double left = Canvas.GetLeft(element);
+                    double top = Canvas.GetTop(element);
+                    if (double.IsNaN(left)) left = 0;
+                    if (double.IsNaN(top)) top = 0;
+                    
+                    double width = element.ActualWidth > 0 ? element.ActualWidth : element.Width;
+                    
+                    // 도형의 상단 중앙 (위쪽으로 25px 떨어진 위치)
+                    iconX = left + width / 2 - 8;
+                    iconY = top - 25;
+                }
+                
+                Canvas.SetLeft(rotationIndicator, iconX);
+                Canvas.SetTop(rotationIndicator, iconY);
+                Canvas.SetZIndex(rotationIndicator, 9999);
+                
+                // 회전 기능 구현
+                Point rotationStartPoint = new Point();
+                bool isRotating = false;
+                Point shapeCenter = new Point();
+                double currentRotation = 0;
+                
+                rotationIndicator.MouseLeftButtonDown += (rs, re) =>
+                {
+                    isRotating = true;
+                    rotationStartPoint = re.GetPosition(EditorCanvas);
+                    
+                    // 도형 중심점 계산
+                    if (element is Line l)
+                    {
+                        shapeCenter.X = (l.X1 + l.X2) / 2;
+                        shapeCenter.Y = (l.Y1 + l.Y2) / 2;
+                    }
+                    else if (element is Canvas canvas && canvas.Children.Count > 0 && canvas.Children[0] is Line arrowLine)
+                    {
+                        // 화살표 (Canvas 안에 Line이 있는 경우)
+                        shapeCenter.X = (arrowLine.X1 + arrowLine.X2) / 2;
+                        shapeCenter.Y = (arrowLine.Y1 + arrowLine.Y2) / 2;
+                    }
+                    else
+                    {
+                        double left = Canvas.GetLeft(element);
+                        double top = Canvas.GetTop(element);
+                        if (double.IsNaN(left)) left = 0;
+                        if (double.IsNaN(top)) top = 0;
+                        shapeCenter.X = left + element.ActualWidth / 2;
+                        shapeCenter.Y = top + element.ActualHeight / 2;
+                    }
+                    
+                    rotationIndicator.CaptureMouse();
+                    re.Handled = true;
+                };
+                
+                rotationIndicator.MouseMove += (rs, re) =>
+                {
+                    if (isRotating)
+                    {
+                        Point currentPoint = re.GetPosition(EditorCanvas);
+                        
+                        // 각도 계산
+                        double startAngle = Math.Atan2(rotationStartPoint.Y - shapeCenter.Y, rotationStartPoint.X - shapeCenter.X) * 180 / Math.PI;
+                        double currentAngle = Math.Atan2(currentPoint.Y - shapeCenter.Y, currentPoint.X - shapeCenter.X) * 180 / Math.PI;
+                        double deltaAngle = currentAngle - startAngle;
+                        
+                        currentRotation += deltaAngle;
+                        rotationStartPoint = currentPoint;
+                        
+                        // 회전 적용
+                        double centerX = 0, centerY = 0;
+                        if (element is Line ln)
+                        {
+                            centerX = (ln.X1 + ln.X2) / 2;
+                            centerY = (ln.Y1 + ln.Y2) / 2;
+                        }
+                        else if (element is Canvas canvas && canvas.Children.Count > 0 && canvas.Children[0] is Line arrowLine)
+                        {
+                            // 화살표 (Canvas 안에 Line이 있는 경우) - Line의 중심점을 회전 중심으로 사용
+                            centerX = (arrowLine.X1 + arrowLine.X2) / 2;
+                            centerY = (arrowLine.Y1 + arrowLine.Y2) / 2;
+                        }
+                        else
+                        {
+                            centerX = element.ActualWidth / 2;
+                            centerY = element.ActualHeight / 2;
+                        }
+                        
+                        if (element.RenderTransform == null || element.RenderTransform is MatrixTransform)
+                        {
+                            element.RenderTransform = new RotateTransform(currentRotation, centerX, centerY);
+                        }
+                        else if (element.RenderTransform is RotateTransform rt)
+                        {
+                            rt.Angle = currentRotation;
+                            rt.CenterX = centerX;
+                            rt.CenterY = centerY;
+                        }
+                        
+                        // 각도 표시 제거 - 아이콘만 유지
+                        re.Handled = true;
+                    }
+                };
+                
+                rotationIndicator.MouseLeftButtonUp += (rs, re) =>
+                {
+                    if (isRotating)
+                    {
+                        isRotating = false;
+                        rotationIndicator.ReleaseMouseCapture();
+                        re.Handled = true;
+                    }
+                };
+                
+                EditorCanvas.Children.Add(rotationIndicator);
+            }
+        }
+        
+        /// <summary>
+        /// 도형 크기 조절 핸들 표시
+        /// </summary>
+        private void ShowResizeHandles(UIElement shape)
+        {
+            if (shape is FrameworkElement element && !(element is Line) && !(element is Canvas))
+            {
+                // 도형의 위치와 크기 가져오기
+                double left = Canvas.GetLeft(element);
+                double top = Canvas.GetTop(element);
+                if (double.IsNaN(left)) left = 0;
+                if (double.IsNaN(top)) top = 0;
+                
+                double width = element.ActualWidth > 0 ? element.ActualWidth : element.Width;
+                double height = element.ActualHeight > 0 ? element.ActualHeight : element.Height;
+                
+                // 8개의 리사이즈 핸들 위치 (좌상, 상, 우상, 좌, 우, 좌하, 하, 우하)
+                var handlePositions = new[]
+                {
+                    new { X = left, Y = top, Cursor = Cursors.SizeNWSE, Tag = "TopLeft" },
+                    new { X = left + width / 2, Y = top, Cursor = Cursors.SizeNS, Tag = "Top" },
+                    new { X = left + width, Y = top, Cursor = Cursors.SizeNESW, Tag = "TopRight" },
+                    new { X = left, Y = top + height / 2, Cursor = Cursors.SizeWE, Tag = "Left" },
+                    new { X = left + width, Y = top + height / 2, Cursor = Cursors.SizeWE, Tag = "Right" },
+                    new { X = left, Y = top + height, Cursor = Cursors.SizeNESW, Tag = "BottomLeft" },
+                    new { X = left + width / 2, Y = top + height, Cursor = Cursors.SizeNS, Tag = "Bottom" },
+                    new { X = left + width, Y = top + height, Cursor = Cursors.SizeNWSE, Tag = "BottomRight" }
+                };
+                
+                foreach (var pos in handlePositions)
+                {
+                    // 작은 원형 핸들 생성
+                    Ellipse handle = new Ellipse
+                    {
+                        Width = 8,
+                        Height = 8,
+                        Fill = Brushes.White,
+                        Stroke = new SolidColorBrush(Color.FromArgb(255, 59, 130, 246)),
+                        StrokeThickness = 2,
+                        Cursor = pos.Cursor,
+                        Tag = new { Shape = shape, Position = pos.Tag }
+                    };
+                    
+                    Canvas.SetLeft(handle, pos.X - 4);
+                    Canvas.SetTop(handle, pos.Y - 4);
+                    Canvas.SetZIndex(handle, 10000);
+                    
+                    // 리사이즈 기능 구현
+                    Point resizeStart = new Point();
+                    bool isResizing = false;
+                    double originalLeft = 0, originalTop = 0, originalWidth = 0, originalHeight = 0;
+                    
+                    handle.MouseLeftButtonDown += (hs, he) =>
+                    {
+                        isResizing = true;
+                        resizeStart = he.GetPosition(EditorCanvas);
+                        originalLeft = Canvas.GetLeft(element);
+                        originalTop = Canvas.GetTop(element);
+                        if (double.IsNaN(originalLeft)) originalLeft = 0;
+                        if (double.IsNaN(originalTop)) originalTop = 0;
+                        originalWidth = element.ActualWidth > 0 ? element.ActualWidth : element.Width;
+                        originalHeight = element.ActualHeight > 0 ? element.ActualHeight : element.Height;
+                        
+                        handle.CaptureMouse();
+                        he.Handled = true;
+                    };
+                    
+                    handle.MouseMove += (hs, he) =>
+                    {
+                        if (isResizing)
+                        {
+                            Point currentPoint = he.GetPosition(EditorCanvas);
+                            double deltaX = currentPoint.X - resizeStart.X;
+                            double deltaY = currentPoint.Y - resizeStart.Y;
+                            
+                            string position = pos.Tag;
+                            double newLeft = originalLeft;
+                            double newTop = originalTop;
+                            double newWidth = originalWidth;
+                            double newHeight = originalHeight;
+                            
+                            // 핸들 위치에 따라 크기 조절
+                            switch (position)
+                            {
+                                case "TopLeft":
+                                    newLeft = originalLeft + deltaX;
+                                    newTop = originalTop + deltaY;
+                                    newWidth = originalWidth - deltaX;
+                                    newHeight = originalHeight - deltaY;
+                                    break;
+                                case "Top":
+                                    newTop = originalTop + deltaY;
+                                    newHeight = originalHeight - deltaY;
+                                    break;
+                                case "TopRight":
+                                    newTop = originalTop + deltaY;
+                                    newWidth = originalWidth + deltaX;
+                                    newHeight = originalHeight - deltaY;
+                                    break;
+                                case "Left":
+                                    newLeft = originalLeft + deltaX;
+                                    newWidth = originalWidth - deltaX;
+                                    break;
+                                case "Right":
+                                    newWidth = originalWidth + deltaX;
+                                    break;
+                                case "BottomLeft":
+                                    newLeft = originalLeft + deltaX;
+                                    newWidth = originalWidth - deltaX;
+                                    newHeight = originalHeight + deltaY;
+                                    break;
+                                case "Bottom":
+                                    newHeight = originalHeight + deltaY;
+                                    break;
+                                case "BottomRight":
+                                    newWidth = originalWidth + deltaX;
+                                    newHeight = originalHeight + deltaY;
+                                    break;
+                            }
+                            
+                            // 최소 크기 제한
+                            if (newWidth < 10) newWidth = 10;
+                            if (newHeight < 10) newHeight = 10;
+                            
+                            // 도형 크기 및 위치 업데이트
+                            Canvas.SetLeft(element, newLeft);
+                            Canvas.SetTop(element, newTop);
+                            
+                            if (element is System.Windows.Shapes.Rectangle rect)
+                            {
+                                rect.Width = newWidth;
+                                rect.Height = newHeight;
+                            }
+                            else if (element is Ellipse ellipse)
+                            {
+                                ellipse.Width = newWidth;
+                                ellipse.Height = newHeight;
+                            }
+                            else if (element is Polygon polygon)
+                            {
+                                // 삼각형 크기 조절
+                                polygon.Points.Clear();
+                                polygon.Points.Add(new Point(newWidth / 2, 0));
+                                polygon.Points.Add(new Point(newWidth, newHeight));
+                                polygon.Points.Add(new Point(0, newHeight));
+                            }
+                            
+                            // 핸들과 회전 아이콘 위치 업데이트
+                            UpdateResizeHandles(shape);
+                            if (element is FrameworkElement fe)
+                            {
+                                UpdateRotationIndicatorPosition(fe);
+                            }
+                            
+                            he.Handled = true;
+                        }
+                    };
+                    
+                    handle.MouseLeftButtonUp += (hs, he) =>
+                    {
+                        if (isResizing)
+                        {
+                            isResizing = false;
+                            handle.ReleaseMouseCapture();
+                            he.Handled = true;
+                        }
+                    };
+                    
+                    EditorCanvas.Children.Add(handle);
+                }
+            }
+        }
+        
+        /// <summary>
+        /// 리사이즈 핸들 위치 업데이트
+        /// </summary>
+        private void UpdateResizeHandles(UIElement shape)
+        {
+            if (shape is FrameworkElement element)
+            {
+                // 기존 핸들 찾아서 제거
+                var existingHandles = EditorCanvas.Children.OfType<Ellipse>()
+                    .Where(e => {
+                        if (e.Tag == null) return false;
+                        var tagType = e.Tag.GetType();
+                        var shapeProperty = tagType.GetProperty("Shape");
+                        return shapeProperty != null && shapeProperty.GetValue(e.Tag) == shape;
+                    })
+                    .ToList();
+                
+                foreach (var handle in existingHandles)
+                {
+                    EditorCanvas.Children.Remove(handle);
+                }
+                
+                // 새 핸들 표시
+                ShowResizeHandles(shape);
+            }
+        }
+        
+        /// <summary>
+        /// 도형을 드래그로 이동할 수 있도록 만듦
+        /// </summary>
+        private void MakeShapeMovable(UIElement shape)
+        {
+            Point dragStart = new Point();
+            bool isDragging = false;
+            
+            // 마우스 오버 시 이동 커서로 변경
+            shape.MouseEnter += (s, e) =>
+            {
+                if (s is FrameworkElement element)
+                {
+                    element.Cursor = Cursors.SizeAll; // 이동 커서
+                }
+            };
+            
+            shape.MouseLeave += (s, e) =>
+            {
+                if (!isDragging && s is FrameworkElement element)
+                {
+                    element.Cursor = Cursors.Arrow;
+                }
+            };
+            
+            shape.MouseLeftButtonDown += (s, e) =>
+            {
+                isDragging = true;
+                dragStart = e.GetPosition(EditorCanvas);
+                
+                if (s is UIElement element)
+                {
+                    element.CaptureMouse();
+                    e.Handled = true;
+                }
+            };
+            
+            shape.MouseMove += (s, e) =>
+            {
+                if (isDragging && s is UIElement element)
+                {
+                    Point currentPos = e.GetPosition(EditorCanvas);
+                    double deltaX = currentPos.X - dragStart.X;
+                    double deltaY = currentPos.Y - dragStart.Y;
+                    
+                    // Line 도형은 X1, Y1, X2, Y2로 이동
+                    if (element is Line line)
+                    {
+                        // 경계 체크: Line의 모든 점이 캔버스 내부에 있어야 함
+                        double newX1 = line.X1 + deltaX;
+                        double newY1 = line.Y1 + deltaY;
+                        double newX2 = line.X2 + deltaX;
+                        double newY2 = line.Y2 + deltaY;
+                        
+                        // 경계 제한
+                        if (newX1 >= 0 && newX1 <= EditorCanvas.ActualWidth &&
+                            newY1 >= 0 && newY1 <= EditorCanvas.ActualHeight &&
+                            newX2 >= 0 && newX2 <= EditorCanvas.ActualWidth &&
+                            newY2 >= 0 && newY2 <= EditorCanvas.ActualHeight)
+                        {
+                            line.X1 = newX1;
+                            line.Y1 = newY1;
+                            line.X2 = newX2;
+                            line.Y2 = newY2;
+                        }
+                    }
+                    // Canvas(화살표)는 내부 Line들의 좌표도 함께 업데이트
+                    else if (element is Canvas canvas)
+                    {
+                        // Canvas 내부의 모든 Line들의 좌표 업데이트 (경계 체크 포함)
+                        bool allWithinBounds = true;
+                        foreach (var child in canvas.Children)
+                        {
+                            if (child is Line arrowLine)
+                            {
+                                double newX1 = arrowLine.X1 + deltaX;
+                                double newY1 = arrowLine.Y1 + deltaY;
+                                double newX2 = arrowLine.X2 + deltaX;
+                                double newY2 = arrowLine.Y2 + deltaY;
+                                
+                                if (newX1 < 0 || newX1 > EditorCanvas.ActualWidth ||
+                                    newY1 < 0 || newY1 > EditorCanvas.ActualHeight ||
+                                    newX2 < 0 || newX2 > EditorCanvas.ActualWidth ||
+                                    newY2 < 0 || newY2 > EditorCanvas.ActualHeight)
+                                {
+                                    allWithinBounds = false;
+                                    break;
+                                }
+                            }
+                        }
+                        
+                        if (allWithinBounds)
+                        {
+                            foreach (var child in canvas.Children)
+                            {
+                                if (child is Line arrowLine)
+                                {
+                                    arrowLine.X1 += deltaX;
+                                    arrowLine.Y1 += deltaY;
+                                    arrowLine.X2 += deltaX;
+                                    arrowLine.Y2 += deltaY;
+                                }
+                            }
+                        }
+                    }
+                    // 다른 도형은 Canvas.Left, Canvas.Top으로 이동
+                    else
+                    {
+                        double currentLeft = Canvas.GetLeft(element);
+                        double currentTop = Canvas.GetTop(element);
+                        
+                        // NaN 체크 (Canvas.Left/Top이 설정되지 않은 경우)
+                        if (double.IsNaN(currentLeft)) currentLeft = 0;
+                        if (double.IsNaN(currentTop)) currentTop = 0;
+                        
+                        double newLeft = currentLeft + deltaX;
+                        double newTop = currentTop + deltaY;
+                        
+                        // 경계 제한: 요소가 캔버스 내부에 있어야 함
+                        double elementWidth = 0;
+                        double elementHeight = 0;
+                        
+                        if (element is FrameworkElement fwElement)
+                        {
+                            elementWidth = fwElement.ActualWidth;
+                            elementHeight = fwElement.ActualHeight;
+                        }
+                        
+                        // 경계 체크
+                        if (newLeft >= 0 && newLeft + elementWidth <= EditorCanvas.ActualWidth &&
+                            newTop >= 0 && newTop + elementHeight <= EditorCanvas.ActualHeight)
+                        {
+                            Canvas.SetLeft(element, newLeft);
+                            Canvas.SetTop(element, newTop);
+                        }
+                    }
+                    
+                    // 회전 아이콘도 함께 이동
+                    if (element is FrameworkElement frameworkElement)
+                    {
+                        UpdateRotationIndicatorPosition(frameworkElement);
+                        // UpdateResizeHandles(element); // 도형 제거로 주석 처리
+                    }
+                    
+                    dragStart = currentPos;
+                    e.Handled = true;
+                }
+            };
+            
+            shape.MouseLeftButtonUp += (s, e) =>
+            {
+                if (isDragging && s is UIElement element)
+                {
+                    isDragging = false;
+                    element.ReleaseMouseCapture();
+                    
+                    if (s is FrameworkElement fe)
+                    {
+                        fe.Cursor = Cursors.SizeAll; // 마우스가 여전히 도형 위에 있으면 이동 커서 유지
+                    }
+                    
+                    e.Handled = true;
+                }
+            };
+        }
+        
+        /// <summary>
+        /// 텍스트 박스에 삭제 버튼 표시
+        /// </summary>
+        private void ShowDeleteButton(UIElement shape, TextBlock deleteButton)
+        {
+            if (shape is FrameworkElement element)
+            {
+                // Dispatcher를 사용하여 레이아웃이 완료된 후 위치 설정
+                Dispatcher.InvokeAsync(() =>
+                {
+                    double left = Canvas.GetLeft(element);
+                    double top = Canvas.GetTop(element);
+                    if (double.IsNaN(left)) left = 0;
+                    if (double.IsNaN(top)) top = 0;
+                    
+                    // 우측 상단 꼭짓점에 배치 (약간 밖으로)
+                    double iconX = left + element.ActualWidth - 5;
+                    double iconY = top - 25;
+                    
+                    Canvas.SetLeft(deleteButton, iconX);
+                    Canvas.SetTop(deleteButton, iconY);
+                }, System.Windows.Threading.DispatcherPriority.Loaded);
+                
+                EditorCanvas.Children.Add(deleteButton);
+            }
+        }
+        
+        /// <summary>
+        /// 회전 아이콘의 위치를 도형에 맞춰 업데이트
+        /// </summary>
+        private void UpdateRotationIndicatorPosition(FrameworkElement shape)
+        {
+            // 이 도형에 연결된 회전 아이콘 찾기
+            var rotationIndicator = EditorCanvas.Children.OfType<TextBlock>()
+                .FirstOrDefault(tb => tb.Tag == shape && tb.Text.Contains("⟲"));
+            
+            if (rotationIndicator != null)
+            {
+                double iconX = 0, iconY = 0;
+                
+                if (shape is Line line)
+                {
+                    // 선의 중앙점 (회전 고려)
+                    double centerX = (line.X1 + line.X2) / 2;
+                    double centerY = (line.Y1 + line.Y2) / 2;
+                    
+                    // 회전 변환을 고려하여 상단 위치 계산
+                    var transform = line.RenderTransform as RotateTransform;
+                    if (transform != null)
+                    {
+                        double angle = transform.Angle * Math.PI / 180.0;
+                        // 중앙에서 위쪽으로 25px 떨어진 위치 (회전 적용)
+                        iconX = centerX - 25 * Math.Sin(angle) - 8;
+                        iconY = centerY - 25 * Math.Cos(angle) - 8;
+                    }
+                    else
+                    {
+                        iconX = centerX - 8;
+                        iconY = Math.Min(line.Y1, line.Y2) - 25;
+                    }
+                }
+                else if (shape is Canvas canvas && canvas.Children.Count > 0 && canvas.Children[0] is Line arrowLine)
+                {
+                    // 화살표 (Canvas 안에 Line이 있는 경우)
+                    double centerX = (arrowLine.X1 + arrowLine.X2) / 2;
+                    double centerY = (arrowLine.Y1 + arrowLine.Y2) / 2;
+                    
+                    // 회전 변환을 고려하여 상단 위치 계산
+                    var transform = canvas.RenderTransform as RotateTransform;
+                    if (transform != null)
+                    {
+                        double angle = transform.Angle * Math.PI / 180.0;
+                        // 중앙에서 위쪽으로 25px 떨어진 위치 (회전 적용)
+                        iconX = centerX - 25 * Math.Sin(angle) - 8;
+                        iconY = centerY - 25 * Math.Cos(angle) - 8;
+                    }
+                    else
+                    {
+                        iconX = centerX - 8;
+                        iconY = Math.Min(arrowLine.Y1, arrowLine.Y2) - 25;
+                    }
+                }
+                else
+                {
+                    double left = Canvas.GetLeft(shape);
+                    double top = Canvas.GetTop(shape);
+                    if (double.IsNaN(left)) left = 0;
+                    if (double.IsNaN(top)) top = 0;
+                    
+                    double width = shape.ActualWidth > 0 ? shape.ActualWidth : shape.Width;
+                    double height = shape.ActualHeight > 0 ? shape.ActualHeight : shape.Height;
+                    
+                    // 도형의 중앙점
+                    double centerX = left + width / 2;
+                    double centerY = top + height / 2;
+                    
+                    // 회전 변환을 고려하여 상단 위치 계산
+                    var transform = shape.RenderTransform as RotateTransform;
+                    if (transform != null)
+                    {
+                        double angle = transform.Angle * Math.PI / 180.0;
+                        // 중앙에서 위쪽으로 25px 떨어진 위치 (회전 적용)
+                        iconX = centerX - 25 * Math.Sin(angle) - 8;
+                        iconY = centerY - 25 * Math.Cos(angle) - 8;
+                    }
+                    else
+                    {
+                        iconX = centerX - 8;
+                        iconY = top - 25;
+                    }
+                }
+                
+                Canvas.SetLeft(rotationIndicator, iconX);
+                Canvas.SetTop(rotationIndicator, iconY);
+                
+                // 삭제 버튼 위치도 업데이트 (우측 상단 꼭짓점)
+                var deleteButton = EditorCanvas.Children.OfType<TextBlock>()
+                    .FirstOrDefault(tb => tb.Tag?.ToString() == "DeleteButton" && 
+                                         EditorCanvas.Children.OfType<TextBlock>()
+                                         .Any(r => r.Tag == shape && r.Text.Contains("⟲")));
+                
+                if (deleteButton != null)
+                {
+                    double left = Canvas.GetLeft(shape);
+                    double top = Canvas.GetTop(shape);
+                    if (double.IsNaN(left)) left = 0;
+                    if (double.IsNaN(top)) top = 0;
+                    
+                    // 우측 상단 꼭짓점에 배치
+                    Canvas.SetLeft(deleteButton, left + shape.ActualWidth - 5);
+                    Canvas.SetTop(deleteButton, top - 25);
+                }
+            }
         }
         
         private void FinishTextEditing()
@@ -1514,49 +2650,285 @@ namespace ScreenshotDrag.Windows
                     FontSize = _activeTextBox.FontSize,
                     FontWeight = _activeTextBox.FontWeight,
                     FontStyle = _activeTextBox.FontStyle,
-                    Foreground = _activeTextBox.Foreground,
-                    Background = null, // 배경 완전히 제거
-                    Padding = new Thickness(0) // 패딩 제거
+                    Foreground = _activeTextBox.Foreground,  // 텍스트 박스의 색상 유지 (기본값은 검정색)
+                    Background = null,
+                    Padding = new Thickness(5),
+                    TextWrapping = TextWrapping.Wrap
                 };
                 
-                var border = new Border
+                // 텍스트 크기 측정
+                textBlock.Measure(new System.Windows.Size(double.PositiveInfinity, double.PositiveInfinity));
+                double textWidth = textBlock.DesiredSize.Width;
+                double textHeight = textBlock.DesiredSize.Height;
+                
+                // Grid로 텍스트를 배치
+                var grid = new Grid
                 {
-                    Child = textBlock,
-                    Background = null, // 배경 완전히 제거
-                    BorderBrush = Brushes.Transparent,
+                    Width = textWidth,
+                    Height = textHeight,
+                    Background = Brushes.Transparent
+                };
+                
+                // TextBlock을 Grid에 직접 추가
+                grid.Children.Add(textBlock);
+                
+                // 삭제 버튼 (회전 아이콘 옆, 상단 가로 배치)
+                var deleteButton = new TextBlock
+                {
+                    Text = "✕",
+                    FontSize = 24,  // 회전 아이콘과 같은 크기
+                    FontWeight = FontWeights.Bold,
+                    Foreground = Brushes.Red,
+                    Background = Brushes.Transparent,
+                    Cursor = Cursors.Hand,
+                    Tag = "DeleteButton"  // 구분용 태그
+                };
+                
+                // 삭제 버튼 클릭 이벤트
+                deleteButton.MouseLeftButtonDown += (s, e) =>
+                {
+                    EditorCanvas.Children.Remove(grid);
+                    // 회전 아이콘도 제거
+                    var rotationIcon = EditorCanvas.Children.OfType<TextBlock>()
+                        .FirstOrDefault(tb => tb.Tag == grid && tb.Text.Contains("⟲"));
+                    if (rotationIcon != null)
+                    {
+                        EditorCanvas.Children.Remove(rotationIcon);
+                    }
+                    SaveState();
+                    e.Handled = true;
+                };
+                
+                // deleteButton은 Canvas에 직접 추가됨 (ShowDeleteButton에서 처리)
+                
+                // Grid 호버 시 이동 커서
+                grid.MouseEnter += (s, e) =>
+                {
+                    grid.Cursor = Cursors.SizeAll;
+                };
+                
+                grid.MouseLeave += (s, e) =>
+                {
+                    grid.Cursor = Cursors.Arrow;
+                };
+                
+                // 텍스트 더블클릭 시 수정 모드
+                textBlock.MouseLeftButtonDown += (s, e) =>
+                {
+                    if (e.ClickCount == 2)
+                    {
+                        // 텍스트 수정 모드 진입 - 오른쪽 패널 표시
+                        _currentTool = "Text";
+                        UpdatePropertiesPanel();
+                        
+                        // 수정 모드로 전환
+                        var editBox = new TextBox
+                        {
+                            Text = textBlock.Text,
+                            Width = double.NaN,  // Auto 크기
+                            Height = double.NaN,  // Auto 크기
+                            MinWidth = Math.Max(100, grid.ActualWidth),  // Grid 크기를 최소값으로
+                            MinHeight = Math.Max(30, grid.ActualHeight),
+                            FontSize = textBlock.FontSize,
+                            FontWeight = textBlock.FontWeight,
+                            FontStyle = textBlock.FontStyle,
+                            Foreground = textBlock.Foreground,
+                            Background = null,
                     BorderThickness = new Thickness(2),
-                    Padding = new Thickness(5), // Border에만 패딩 (클릭 영역 확보)
-                    Cursor = Cursors.Hand // 손 모양 커서
-                };
-                
-                // 마우스 이벤트 추가 (텍스트 이동)
-                border.MouseLeftButtonDown += TextBorder_MouseLeftButtonDown;
-                border.MouseMove += TextBorder_MouseMove;
-                border.MouseLeftButtonUp += TextBorder_MouseLeftButtonUp;
-                border.MouseEnter += (s, e) =>
-                {
-                    if (_currentTool == "Text" || string.IsNullOrEmpty(_currentTool))
-                    {
-                        border.BorderBrush = new SolidColorBrush(Color.FromArgb(100, 59, 130, 246));
+                            BorderBrush = new SolidColorBrush(Color.FromArgb(150, 59, 130, 246)),
+                            Padding = new Thickness(5),
+                            TextWrapping = TextWrapping.Wrap,
+                            AcceptsReturn = false, // Enter로 확정
+                            VerticalScrollBarVisibility = ScrollBarVisibility.Hidden,
+                            HorizontalScrollBarVisibility = ScrollBarVisibility.Hidden,
+                            Cursor = Cursors.IBeam
+                        };
+                        
+                        double left = Canvas.GetLeft(grid);
+                        double top = Canvas.GetTop(grid);
+                        if (double.IsNaN(left)) left = 0;
+                        if (double.IsNaN(top)) top = 0;
+                        
+                        Canvas.SetLeft(editBox, left);
+                        Canvas.SetTop(editBox, top);
+                        
+                        // 키보드 이벤트 추가
+                        editBox.PreviewKeyDown += (sender, keyArgs) =>
+                        {
+                            if (keyArgs.Key == Key.Enter)
+                            {
+                                if (Keyboard.Modifiers.HasFlag(ModifierKeys.Shift))
+                                {
+                                    // Shift+Enter: 줄바꿈
+                                    int caretIndex = editBox.CaretIndex;
+                                    editBox.Text = editBox.Text.Insert(caretIndex, Environment.NewLine);
+                                    editBox.CaretIndex = caretIndex + Environment.NewLine.Length;
+                                    
+                                    // 줄바꿈 후 즉시 박스 크기 업데이트 (Dispatcher를 통해 UI 업데이트 보장)
+                                    Dispatcher.Invoke(() =>
+                                    {
+                                        if (!string.IsNullOrEmpty(editBox.Text))
+                                        {
+                                            var formattedText = new FormattedText(
+                                                editBox.Text,
+                                                System.Globalization.CultureInfo.CurrentCulture,
+                                                FlowDirection.LeftToRight,
+                                                new Typeface(editBox.FontFamily, editBox.FontStyle, editBox.FontWeight, editBox.FontStretch),
+                                                editBox.FontSize,
+                                                editBox.Foreground,
+                                                VisualTreeHelper.GetDpi(this).PixelsPerDip);
+                                            
+                                            editBox.Width = Math.Max(editBox.MinWidth, formattedText.Width + 20);
+                                            editBox.Height = Math.Max(editBox.MinHeight, formattedText.Height + 20);
+                                            
+                                            // 아이콘 위치도 즉시 업데이트
+                                            // 아이콘 위치도 업데이트 (회전 아이콘 제거)
+                                            var deleteBtn = EditorCanvas.Children.OfType<TextBlock>()
+                                                .FirstOrDefault(tb => tb.Tag?.ToString() == "DeleteButton_" + editBox.GetHashCode());
+                                            
+                                            if (deleteBtn != null)
+                                            {
+                                                UpdateTextBoxIconsPosition(editBox, null, deleteBtn);
+                                            }
+                                        }
+                                    }, System.Windows.Threading.DispatcherPriority.Render);
+                                    
+                                    keyArgs.Handled = true;
+                                }
+                                else
+                                {
+                                    // Enter: 확정 전에 아이콘 제거
+                                    var iconsToRemove = EditorCanvas.Children.OfType<TextBlock>()
+                                        .Where(tb => tb.Tag == editBox || (tb.Tag?.ToString() == "DeleteButton_" + editBox.GetHashCode()))
+                                        .ToList();
+                                    foreach (var icon in iconsToRemove)
+                                    {
+                                        EditorCanvas.Children.Remove(icon);
+                                    }
+                                    FinishTextEditing();
+                                    // 텍스트 수정 완료 후 도구 초기화
+                                    _currentTool = "";
+                                    UpdatePropertiesPanel();
+                                    keyArgs.Handled = true;
+                                }
+                            }
+                            else if (keyArgs.Key == Key.Escape)
+                            {
+                                // ESC: 원래 텍스트로 복구하고 아이콘 제거
+                                var iconsToRemove = EditorCanvas.Children.OfType<TextBlock>()
+                                    .Where(tb => tb.Tag == editBox || (tb.Tag?.ToString() == "DeleteButton_" + editBox.GetHashCode()))
+                                    .ToList();
+                                foreach (var icon in iconsToRemove)
+                                {
+                                    EditorCanvas.Children.Remove(icon);
+                                }
+                                editBox.Text = textBlock.Text;
+                                FinishTextEditing();
+                                // 텍스트 수정 취소 후 도구 초기화
+                                _currentTool = "";
+                                UpdatePropertiesPanel();
+                                keyArgs.Handled = true;
+                            }
+                        };
+                        
+                        // 텍스트 변경 시 크기 자동 조정
+                        editBox.TextChanged += (sender, args) =>
+                        {
+                            var tb = sender as TextBox;
+                            if (tb != null && !string.IsNullOrEmpty(tb.Text))
+                            {
+                                var formattedText = new FormattedText(
+                                    tb.Text,
+                                    System.Globalization.CultureInfo.CurrentCulture,
+                                    FlowDirection.LeftToRight,
+                                    new Typeface(tb.FontFamily, tb.FontStyle, tb.FontWeight, tb.FontStretch),
+                                    tb.FontSize,
+                                    tb.Foreground,
+                                    VisualTreeHelper.GetDpi(this).PixelsPerDip);
+                                
+                                tb.Width = Math.Max(tb.MinWidth, formattedText.Width + 20);
+                                tb.Height = Math.Max(tb.MinHeight, formattedText.Height + 20);
+                            }
+                        };
+                        
+                        EditorCanvas.Children.Remove(grid);
+                        EditorCanvas.Children.Add(editBox);
+                        _activeTextBox = editBox;
+                        
+                        // FontSize 변경 감지 핸들러 연결
+                        AttachFontSizeChangeHandler(editBox);
+                        
+                        editBox.Focus();
+                        editBox.SelectAll();
+                        
+                        // 텍스트 더블클릭 시 전체 선택
+                        editBox.MouseDoubleClick += (sender, args) =>
+                        {
+                            if (editBox != null)
+                            {
+                                editBox.SelectAll();
+                                args.Handled = true;
+                            }
+                        };
+                        
+                        // X 표시와 회전 아이콘 표시
+                        ShowTextBoxIcons(editBox);
+                        
+                        // 다른 곳 클릭 시 확정
+                        editBox.LostFocus += (sender, args) =>
+                        {
+                            // 아이콘 제거
+                            var iconsToRemove = EditorCanvas.Children.OfType<TextBlock>()
+                                .Where(tb => tb.Tag == editBox || (tb.Tag?.ToString() == "DeleteButton_" + editBox.GetHashCode()))
+                                .ToList();
+                            foreach (var icon in iconsToRemove)
+                            {
+                                EditorCanvas.Children.Remove(icon);
+                            }
+                            
+                            FinishTextEditing();
+                        };
+                        
+                        e.Handled = true;
                     }
                 };
-                border.MouseLeave += (s, e) =>
-                {
-                    if (_selectedTextBorder != border)
-                    {
-                        border.BorderBrush = Brushes.Transparent;
-                    }
-                };
                 
-                Canvas.SetLeft(border, Canvas.GetLeft(_activeTextBox));
-                Canvas.SetTop(border, Canvas.GetTop(_activeTextBox));
+                // Grid에 이동 가능하도록 설정
+                MakeShapeMovable(grid);
+                
+                Canvas.SetLeft(grid, Canvas.GetLeft(_activeTextBox));
+                Canvas.SetTop(grid, Canvas.GetTop(_activeTextBox));
                 
                 SaveState();
-                EditorCanvas.Children.Add(border);
+                EditorCanvas.Children.Add(grid);
+                
+                // 완성된 텍스트는 회전 아이콘과 X 표시를 표시하지 않음
+                // 더블클릭으로 수정 모드에 진입할 때만 표시
             }
             
             EditorCanvas.Children.Remove(_activeTextBox);
             _activeTextBox = null;
+            
+            // 텍스트 편집 완료
+            
+            // 텍스트 도구를 1회용으로: 텍스트 완성 후 자동으로 선택 모드로 전환
+            SwitchToSelectionMode();
+        }
+        
+        /// <summary>
+        /// 선택 모드로 전환 (아무 도구도 선택하지 않은 상태)
+        /// </summary>
+        private void SwitchToSelectionMode()
+        {
+            UnhighlightAllTools();
+            _currentTool = "";
+            
+            if (CurrentToolText != null)
+                CurrentToolText.Text = "Selected tool: None";
+            if (StatusText != null)
+                StatusText.Text = "Select a tool to start editing";
+            
+            UpdatePropertiesPanel();
         }
         
         private void TextBorder_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
@@ -1668,12 +3040,7 @@ namespace ScreenshotDrag.Windows
                     colorButton.BorderThickness = new Thickness(1);
                 }
                 
-                // 일반 색상 패널의 모든 버튼 하이라이트 해제
-                foreach (Button colorButton in ColorPanel.Children.OfType<Button>())
-                {
-                    colorButton.BorderBrush = new SolidColorBrush(Color.FromRgb(224, 224, 224));
-                    colorButton.BorderThickness = new Thickness(1);
-                }
+                // 일반 색상 패널 제거됨 - 오른쪽 패널만 사용
                 
                 // 선택된 버튼 하이라이트
                 button.BorderBrush = new SolidColorBrush(Color.FromRgb(59, 130, 246));
@@ -1799,6 +3166,51 @@ namespace ScreenshotDrag.Windows
             }
             
             _redoStack.Clear();
+            
+            // 편집 상태 표시
+            _hasUnsavedChanges = true;
+        }
+
+        /// <summary>
+        /// 이미지 변경 작업(블러/모자이크/자르기)을 위한 상태 저장
+        /// 비트맵과 캔버스 상태를 모두 저장
+        /// </summary>
+        private void SaveStateWithBitmap()
+        {
+            // 캔버스 상태 저장
+            var currentState = new List<UIElement>();
+            foreach (UIElement element in EditorCanvas.Children)
+            {
+                currentState.Add(element);
+            }
+            _undoStack.Push(currentState);
+            
+            // 비트맵 상태 저장 (working과 original 모두 복사본 생성)
+            if (_workingBitmap != null && _originalBitmap != null)
+            {
+                _undoBitmapStack.Push(((System.Drawing.Bitmap)_workingBitmap.Clone(), (System.Drawing.Bitmap)_originalBitmap.Clone()));
+            }
+            
+            // 스택 크기 제한
+            while (_undoStack.Count > MAX_UNDO_STACK_SIZE)
+            {
+                _undoStack.Pop();
+            }
+            while (_undoBitmapStack.Count > MAX_UNDO_STACK_SIZE)
+            {
+                var oldBitmaps = _undoBitmapStack.Pop();
+                oldBitmaps.working?.Dispose();
+                oldBitmaps.original?.Dispose();
+            }
+            
+            // Redo 스택 초기화
+            _redoStack.Clear();
+            while (_redoBitmapStack.Count > 0)
+            {
+                var oldBitmaps = _redoBitmapStack.Pop();
+                oldBitmaps.working?.Dispose();
+                oldBitmaps.original?.Dispose();
+            }
         }
         
         /// <summary>
@@ -1809,11 +3221,23 @@ namespace ScreenshotDrag.Windows
         {
             try
             {
+                FileLogger.Log("🔔 NotifyImageChanged called - getting current bitmap...");
                 var updatedBitmap = GetCurrentBitmap();
-                ImageChanged?.Invoke(updatedBitmap);
+                
+                if (ImageChanged != null)
+                {
+                    FileLogger.Log($"🔔 Invoking ImageChanged event with bitmap {updatedBitmap.Width}x{updatedBitmap.Height}");
+                    ImageChanged.Invoke(updatedBitmap);
+                    FileLogger.Log("✅ ImageChanged event invoked successfully");
+                }
+                else
+                {
+                    FileLogger.Log("⚠️ ImageChanged event has no subscribers");
+                }
             }
             catch (Exception ex)
             {
+                FileLogger.Log($"❌ Error in NotifyImageChanged: {ex.Message}\n{ex.StackTrace}");
                 System.Diagnostics.Debug.WriteLine($"⚠️ Error in NotifyImageChanged: {ex.Message}");
             }
         }
@@ -1825,40 +3249,122 @@ namespace ScreenshotDrag.Windows
         /// <returns>A new bitmap containing the original image with all overlays</returns>
         private System.Drawing.Bitmap GetCurrentBitmap()
         {
-            var result = (System.Drawing.Bitmap)_originalBitmap.Clone();
+            List<TextBlock> iconsToHide = new List<TextBlock>();
             
-            if (EditorCanvas.Children.Count == 0)
+            try
             {
-                return result;
-            }
-            
-            // RenderTargetBitmap을 사용하여 캔버스 렌더링
-            var renderBitmap = new RenderTargetBitmap(
-                (int)EditorCanvas.Width,
-                (int)EditorCanvas.Height,
-                96, 96,
-                PixelFormats.Pbgra32);
-            
-            renderBitmap.Render(EditorCanvas);
-            
-            var encoder = new PngBitmapEncoder();
-            encoder.Frames.Add(BitmapFrame.Create(renderBitmap));
-            
-            using (var memoryStream = new MemoryStream())
-            {
-                encoder.Save(memoryStream);
-                memoryStream.Position = 0;
+                // 원본 이미지의 실제 크기를 사용
+                int width = _originalBitmap.Width;
+                int height = _originalBitmap.Height;
                 
-                using (var overlayBitmap = new System.Drawing.Bitmap(memoryStream))
+                FileLogger.Log($"🎨 GetCurrentBitmap starting: Original = {width}x{height}, Canvas = {EditorCanvas.Width}x{EditorCanvas.Height}, Working = {_workingBitmap.Width}x{_workingBitmap.Height}");
+                
+                // 편집 요소가 있는지 확인
+                int editElementsCount = EditorCanvas.Children.Count - 1; // ImageDisplay 제외
+                
+                if (editElementsCount == 0)
                 {
+                    // 편집 요소가 없으면 _originalBitmap을 그대로 반환
+                    FileLogger.Log($"🎨 No edit elements, returning original bitmap");
+                    return (System.Drawing.Bitmap)_originalBitmap.Clone();
+                }
+                
+                // 저장 전에 회전 아이콘과 X 표시 숨기기
+                iconsToHide = EditorCanvas.Children.OfType<TextBlock>()
+                    .Where(tb => (tb.Text == "⟲" || tb.Text == "✕") && tb.Tag != null)
+                    .ToList();
+                
+                foreach (var icon in iconsToHide)
+                {
+                    icon.Visibility = Visibility.Collapsed;
+                }
+                
+                FileLogger.Log($"🎨 Hidden {iconsToHide.Count} icons before rendering");
+                
+                // UI 업데이트 강제 적용 (모든 변경사항이 렌더링되도록)
+                EditorCanvas.UpdateLayout();
+                
+                // 캔버스 크기와 원본 이미지 크기의 비율 계산
+                double scaleX = width / EditorCanvas.Width;
+                double scaleY = height / EditorCanvas.Height;
+                
+                FileLogger.Log($"🎨 Scale factors: X={scaleX:F3}, Y={scaleY:F3}");
+                
+                // RenderTargetBitmap을 사용하여 캔버스 렌더링 (캔버스 크기로)
+                var renderBitmap = new RenderTargetBitmap(
+                    (int)EditorCanvas.Width,
+                    (int)EditorCanvas.Height,
+                    96, 96,
+                    PixelFormats.Pbgra32);
+                
+                // 캔버스 전체를 렌더링 (ImageDisplay와 모든 편집 요소 포함)
+                renderBitmap.Render(EditorCanvas);
+                
+                FileLogger.Log($"🎨 Canvas rendered, children count: {EditorCanvas.Children.Count}");
+                
+                // PNG 인코더로 변환
+                var encoder = new PngBitmapEncoder();
+                encoder.Frames.Add(BitmapFrame.Create(renderBitmap));
+                
+                System.Drawing.Bitmap canvasBitmap;
+                using (var memoryStream = new MemoryStream())
+                {
+                    encoder.Save(memoryStream);
+                    memoryStream.Position = 0;
+                    canvasBitmap = new System.Drawing.Bitmap(memoryStream);
+                }
+                
+                // 원본 크기로 스케일링 (필요한 경우)
+                System.Drawing.Bitmap result;
+                if (Math.Abs(scaleX - 1.0) > 0.01 || Math.Abs(scaleY - 1.0) > 0.01)
+                {
+                    FileLogger.Log($"🎨 Scaling rendered canvas from {canvasBitmap.Width}x{canvasBitmap.Height} to {width}x{height}");
+                    result = new System.Drawing.Bitmap(width, height);
                     using (var graphics = Graphics.FromImage(result))
                     {
-                        graphics.DrawImage(overlayBitmap, 0, 0);
+                        BitmapHelper.SetHighQualityGraphics(graphics);
+                        graphics.DrawImage(canvasBitmap, 0, 0, width, height);
+                    }
+                    canvasBitmap.Dispose();
+                }
+                else
+                {
+                    result = canvasBitmap;
+                }
+                
+                FileLogger.Log($"✅ GetCurrentBitmap complete: Result = {result.Width}x{result.Height}");
+                
+                // 렌더링 완료 후 아이콘들 다시 표시
+                foreach (var icon in iconsToHide)
+                {
+                    icon.Visibility = Visibility.Visible;
+                }
+                
+                FileLogger.Log($"🎨 Restored {iconsToHide.Count} icons after rendering");
+                
+                return result;
+            }
+            catch (Exception ex)
+            {
+                FileLogger.Log($"❌ GetCurrentBitmap error: {ex.Message}\n{ex.StackTrace}");
+                
+                // 오류 발생 시에도 아이콘 복원 시도
+                try
+                {
+                    var iconsToRestore = EditorCanvas.Children.OfType<TextBlock>()
+                        .Where(tb => (tb.Text == "⟲" || tb.Text == "✕") && tb.Tag != null && tb.Visibility == Visibility.Collapsed)
+                        .ToList();
+                    
+                    foreach (var icon in iconsToRestore)
+                    {
+                        icon.Visibility = Visibility.Visible;
                     }
                 }
+                catch { }
+                
+                // 오류 발생 시 원본 반환
+                return (System.Drawing.Bitmap)_originalBitmap.Clone();
             }
-            
-            return result;
         }
         
         public void SetDefaultToolAndColor()
@@ -1867,7 +3373,7 @@ namespace ScreenshotDrag.Windows
             {
                 FileLogger.Log("🎨 SetDefaultToolAndColor called");
                 
-                // 펜 도구를 기본값으로 설정 (UI 업데이트 전에 먼저 설정)
+                // 기본 도구를 "Pen"으로 설정 (에디터 창 시작 시)
                 _currentTool = "Pen";
                 _currentColor = Color.FromRgb(255, 0, 0);
                 _currentBrush = new SolidColorBrush(_currentColor);
@@ -1882,24 +3388,10 @@ namespace ScreenshotDrag.Windows
                     {
                         FileLogger.Log("🎨 UI update started in Dispatcher");
                         
-                        // 펜 도구 버튼 하이라이트
-                        if (PenGroupButton != null)
-                        {
-                            PenGroupButton.Background = new SolidColorBrush(Color.FromRgb(227, 242, 253));
-                            PenGroupButton.BorderBrush = new SolidColorBrush(Color.FromRgb(59, 130, 246));
-                            PenGroupButton.BorderThickness = new Thickness(3);
-                            FileLogger.Log("✅ PenGroupButton highlighted");
-                        }
-                        else
-                        {
-                            FileLogger.Log("❌ PenGroupButton is null");
-                        }
+                        // 모든 도구 버튼들 하이라이트 해제
+                        var allTools = new[] { PenGroupButton, TextToolButton, MosaicToolButton, BlurToolButton, CropToolButton, EraserToolButton };
                         
-                        // 다른 도구 버튼들 하이라이트 해제
-                        var otherTools = new[] { ArrowGroupButton, ShapeGroupButton, 
-                                               TextToolButton, MosaicToolButton, BlurToolButton, CropToolButton, EraserToolButton };
-            
-            foreach (var tool in otherTools)
+                        foreach (var tool in allTools)
             {
                             if (tool != null)
                             {
@@ -1909,7 +3401,23 @@ namespace ScreenshotDrag.Windows
                             }
                         }
                         
-                        // 슬라이더 값 설정
+                        // Pen 버튼 하이라이트 (에디터 창 시작 시 기본)
+                        if (PenGroupButton != null)
+                        {
+                            var gradient = new System.Windows.Media.LinearGradientBrush();
+                            gradient.StartPoint = new Point(0, 0);
+                            gradient.EndPoint = new Point(1, 1);
+                            gradient.GradientStops.Add(new GradientStop(Color.FromRgb(238, 242, 255), 0));
+                            gradient.GradientStops.Add(new GradientStop(Color.FromRgb(224, 231, 255), 1));
+                            PenGroupButton.Background = gradient;
+                            PenGroupButton.BorderBrush = new SolidColorBrush(Color.FromRgb(99, 102, 241));
+                            PenGroupButton.BorderThickness = new Thickness(3);
+                            FileLogger.Log("✅ PenGroupButton highlighted");
+                        }
+                        
+                        FileLogger.Log("✅ All tool buttons unhighlighted");
+                        
+                        // 슬라이더 값 설정 (기본값으로)
                         if (PenStrokeWidthSlider != null)
                         {
             PenStrokeWidthSlider.Value = _strokeWidth;
@@ -1923,14 +3431,36 @@ namespace ScreenshotDrag.Windows
             
             // 펜 두께 미리보기 업데이트
             UpdatePenStrokePreview();
+                        
+                        // 빨간색 버튼 하이라이트 (에디터 창 시작 시 기본)
+                        if (PenColorPanel != null)
+                        {
+                            foreach (var child in PenColorPanel.Children)
+                            {
+                                if (child is Button colorButton)
+                                {
+                                    if (colorButton.Tag is string tag && tag == "#FF0000")
+                                    {
+                                        colorButton.BorderBrush = new SolidColorBrush(Color.FromRgb(99, 102, 241));
+                                        colorButton.BorderThickness = new Thickness(3);
+                                        FileLogger.Log("✅ Red color button highlighted");
+                                    }
+                                    else
+                                    {
+                                        colorButton.BorderBrush = new SolidColorBrush(Color.FromRgb(229, 231, 235));
+                                        colorButton.BorderThickness = new Thickness(2);
+                                    }
+                                }
+                            }
+                        }
             
                         // 상태 텍스트 업데이트
             if (CurrentToolText != null)
                 CurrentToolText.Text = "Selected tool: Pen";
             if (StatusText != null)
-                StatusText.Text = "Use Pen tool to draw";
+                            StatusText.Text = "Red Pen (5px) - Ready to draw";
             
-            // 오른쪽 속성 패널 자동으로 열기
+                        // 오른쪽 속성 패널 표시 (펜 도구 선택됨)
             UpdatePropertiesPanel();
                 
                         FileLogger.Log("✅ SetDefaultToolAndColor UI update completed");
@@ -1961,12 +3491,29 @@ namespace ScreenshotDrag.Windows
                 }
                 _redoStack.Push(currentState);
                 
+                // 현재 비트맵을 redo 스택에 저장
+                if (_workingBitmap != null && _originalBitmap != null)
+                {
+                    _redoBitmapStack.Push(((System.Drawing.Bitmap)_workingBitmap.Clone(), (System.Drawing.Bitmap)_originalBitmap.Clone()));
+                }
+                
                 // undo 스택에서 이전 상태 복원
                 var previousState = _undoStack.Pop();
                 EditorCanvas.Children.Clear();
                 foreach (var element in previousState)
                 {
                     EditorCanvas.Children.Add(element);
+                }
+                
+                // 비트맵 상태도 복원 (있는 경우)
+                if (_undoBitmapStack.Count > 0)
+                {
+                    var previousBitmaps = _undoBitmapStack.Pop();
+                    _workingBitmap?.Dispose();
+                    _originalBitmap?.Dispose();
+                    _workingBitmap = previousBitmaps.working;
+                    _originalBitmap = previousBitmaps.original;
+                    LoadImage();
                 }
                 
                 StatusText.Text = "실행 취소되었습니다.";
@@ -1989,12 +3536,29 @@ namespace ScreenshotDrag.Windows
                 }
                 _undoStack.Push(currentState);
                 
+                // 현재 비트맵을 undo 스택에 저장
+                if (_workingBitmap != null && _originalBitmap != null)
+                {
+                    _undoBitmapStack.Push(((System.Drawing.Bitmap)_workingBitmap.Clone(), (System.Drawing.Bitmap)_originalBitmap.Clone()));
+                }
+                
                 // redo 스택에서 다음 상태 복원
                 var nextState = _redoStack.Pop();
                 EditorCanvas.Children.Clear();
                 foreach (var element in nextState)
                 {
                     EditorCanvas.Children.Add(element);
+                }
+                
+                // 비트맵 상태도 복원 (있는 경우)
+                if (_redoBitmapStack.Count > 0)
+                {
+                    var nextBitmaps = _redoBitmapStack.Pop();
+                    _workingBitmap?.Dispose();
+                    _originalBitmap?.Dispose();
+                    _workingBitmap = nextBitmaps.working;
+                    _originalBitmap = nextBitmaps.original;
+                    LoadImage();
                 }
                 
                 StatusText.Text = "다시 실행되었습니다.";
@@ -2007,26 +3571,49 @@ namespace ScreenshotDrag.Windows
         
         private void Clear_Click(object sender, RoutedEventArgs e)
         {
-            var result = MessageBox.Show("모든 편집 내용을 삭제하시겠습니까?", "초기화 확인", 
-                                       MessageBoxButton.YesNo, MessageBoxImage.Question);
-            if (result == MessageBoxResult.Yes)
+            // 확인 팝업 없이 바로 초기화
+            // 이미지를 제외한 모든 편집 요소 삭제
+            var elementsToRemove = EditorCanvas.Children.Cast<UIElement>()
+                .Where(e => e != ImageDisplay)
+                .ToList();
+            
+            foreach (var element in elementsToRemove)
             {
-                // 이미지를 제외한 모든 편집 요소 삭제
-                var elementsToRemove = EditorCanvas.Children.Cast<UIElement>()
-                    .Where(e => e != ImageDisplay)
-                    .ToList();
-                
-                foreach (var element in elementsToRemove)
-                {
-                    EditorCanvas.Children.Remove(element);
-                }
-                
-                _undoStack.Clear();
-                _redoStack.Clear();
-                _selectedTextBorder = null;
-                
-                StatusText.Text = "모든 편집 내용이 삭제되었습니다.";
+                EditorCanvas.Children.Remove(element);
             }
+            
+            // Undo/Redo 스택 초기화
+            _undoStack.Clear();
+            _redoStack.Clear();
+            
+            // 비트맵 스택도 초기화하고 메모리 해제
+            while (_undoBitmapStack.Count > 0)
+            {
+                var bitmaps = _undoBitmapStack.Pop();
+                bitmaps.working?.Dispose();
+                bitmaps.original?.Dispose();
+            }
+            while (_redoBitmapStack.Count > 0)
+            {
+                var bitmaps = _redoBitmapStack.Pop();
+                bitmaps.working?.Dispose();
+                bitmaps.original?.Dispose();
+            }
+            
+            _selectedTextBorder = null;
+            
+            // 에디터창을 처음 열었을 때의 상태로 복원 (_initialBitmap 사용)
+            if (_initialBitmap != null)
+            {
+                _originalBitmap?.Dispose();
+                _workingBitmap?.Dispose();
+                _originalBitmap = (System.Drawing.Bitmap)_initialBitmap.Clone();
+                _workingBitmap = (System.Drawing.Bitmap)_initialBitmap.Clone();
+                LoadImage(); // 이미지 다시 로드
+            }
+            
+            StatusText.Text = "모든 편집 내용이 삭제되었습니다.";
+            FileLogger.Log("🧹 Clear all edits (including mosaic/blur/crop) - no confirmation popup");
         }
         
         // Save 버튼 클릭 이벤트 핸들러
@@ -2034,11 +3621,19 @@ namespace ScreenshotDrag.Windows
         {
             try
             {
+                FileLogger.Log("💾 Save button clicked");
+                
+                // 텍스트 편집 중이면 완료 처리
+                FinishTextEditing();
+                
                 // 현재 비트맵을 가져와서 저장
+                FileLogger.Log("💾 Getting current bitmap for save...");
                 var savedBitmap = GetCurrentBitmap();
                 
                 if (savedBitmap != null)
                 {
+                    FileLogger.Log($"💾 Got bitmap: {savedBitmap.Width}x{savedBitmap.Height}");
+                    
                     // 원본 비트맵 업데이트
                     _originalBitmap?.Dispose();
                     _originalBitmap = (System.Drawing.Bitmap)savedBitmap.Clone();
@@ -2047,30 +3642,374 @@ namespace ScreenshotDrag.Windows
                     _workingBitmap?.Dispose();
                     _workingBitmap = (System.Drawing.Bitmap)savedBitmap.Clone();
                     
-                    // 이미지 변경 이벤트 발생 (썸네일 업데이트를 위해)
-                    ImageChanged?.Invoke(savedBitmap);
+                    // 이미지 변경 이벤트 발생 (썸네일 및 파일 업데이트를 위해)
+                    if (ImageChanged != null)
+                    {
+                        FileLogger.Log("💾 Invoking ImageChanged event from Save_Click");
+                        ImageChanged.Invoke(savedBitmap);
+                        FileLogger.Log("✅ ImageChanged event invoked from Save_Click");
+                    }
+                    else
+                    {
+                        FileLogger.Log("⚠️ ImageChanged has no subscribers in Save_Click");
+                    }
                     
                     // 상태 메시지 업데이트
                     if (StatusText != null)
                         StatusText.Text = "변경사항이 저장되었습니다.";
                     
+                    // 편집 상태 초기화 (저장 완료)
+                    _hasUnsavedChanges = false;
+                    
                     FileLogger.Log("✅ 이미지 저장 완료");
+                    
+                    // 저장 성공 시 에디터 창 자동으로 닫기
+                    Dispatcher.BeginInvoke(new Action(() =>
+                    {
+                        FileLogger.Log("💾 Closing editor window after save");
+                        this.Close();
+                    }), System.Windows.Threading.DispatcherPriority.Normal);
                 }
                 else
                 {
                     if (StatusText != null)
                         StatusText.Text = "저장에 실패했습니다.";
                     
-                    FileLogger.Log("❌ 이미지 저장 실패");
+                    FileLogger.Log("❌ 이미지 저장 실패 - savedBitmap is null");
                 }
             }
             catch (Exception ex)
             {
-                FileLogger.Log($"❌ Save_Click 오류: {ex.Message}");
+                FileLogger.Log($"❌ Save_Click 오류: {ex.Message}\n{ex.StackTrace}");
                 if (StatusText != null)
                     StatusText.Text = "저장 중 오류가 발생했습니다.";
             }
         }
+        
+        #region Crop and Eraser Tools
+        
+        private UIElement CreateCropRect(double x, double y, double width, double height)
+        {
+            var rect = new System.Windows.Shapes.Rectangle
+            {
+                Width = width,
+                Height = height,
+                Stroke = new SolidColorBrush(Colors.Blue),
+                StrokeThickness = 2,
+                StrokeDashArray = new DoubleCollection { 5, 5 },
+                Fill = new SolidColorBrush(Color.FromArgb(30, 0, 0, 255))
+            };
+            
+            Canvas.SetLeft(rect, x);
+            Canvas.SetTop(rect, y);
+            
+            return rect;
+        }
+        
+        private UIElement CreateTextRect(double x, double y, double width, double height)
+        {
+            var rect = new System.Windows.Shapes.Rectangle
+            {
+                Width = width,
+                Height = height,
+                Stroke = new SolidColorBrush(Color.FromArgb(150, 59, 130, 246)), // 반투명 파란색
+                StrokeThickness = 2,
+                StrokeDashArray = new DoubleCollection { 5, 5 },
+                Fill = new SolidColorBrush(Color.FromArgb(20, 59, 130, 246)) // 매우 연한 파란색
+            };
+            
+            Canvas.SetLeft(rect, x);
+            Canvas.SetTop(rect, y);
+            
+            return rect;
+        }
+        
+        
+        private void ApplyCrop()
+        {
+            try
+            {
+                // 캔버스 좌표를 이미지 좌표로 변환
+                double canvasX = Math.Min(_startPoint.X, _endPoint.X);
+                double canvasY = Math.Min(_startPoint.Y, _endPoint.Y);
+                double canvasWidth = Math.Abs(_endPoint.X - _startPoint.X);
+                double canvasHeight = Math.Abs(_endPoint.Y - _startPoint.Y);
+                
+                if (canvasWidth <= 10 || canvasHeight <= 10)
+                {
+                    if (StatusText != null)
+                        StatusText.Text = "자르기 영역이 너무 작습니다.";
+                    return;
+                }
+                
+                // 캔버스 크기와 이미지 크기의 비율 계산 (_workingBitmap 기준)
+                double scaleX = _workingBitmap.Width / EditorCanvas.Width;
+                double scaleY = _workingBitmap.Height / EditorCanvas.Height;
+                
+                // 이미지 좌표로 변환
+                int x = (int)(canvasX * scaleX);
+                int y = (int)(canvasY * scaleY);
+                int width = (int)(canvasWidth * scaleX);
+                int height = (int)(canvasHeight * scaleY);
+                
+                FileLogger.Log($"✂️ Crop: Canvas ({canvasX:F0},{canvasY:F0} {canvasWidth:F0}x{canvasHeight:F0}) -> Image ({x},{y} {width}x{height})");
+                FileLogger.Log($"✂️ Scale: {scaleX:F3}x{scaleY:F3}, Working: {_workingBitmap.Width}x{_workingBitmap.Height}, Canvas: {EditorCanvas.Width:F0}x{EditorCanvas.Height:F0}");
+                
+                // 범위 확인
+                x = Math.Max(0, Math.Min(x, _workingBitmap.Width - 1));
+                y = Math.Max(0, Math.Min(y, _workingBitmap.Height - 1));
+                width = Math.Min(width, _workingBitmap.Width - x);
+                height = Math.Min(height, _workingBitmap.Height - y);
+                
+                if (width <= 0 || height <= 0)
+                {
+                    if (StatusText != null)
+                        StatusText.Text = "유효하지 않은 자르기 영역입니다.";
+                    FileLogger.Log($"❌ Invalid crop dimensions: {width}x{height}");
+                    return;
+                }
+                
+                // 새로운 자른 이미지 생성 (_workingBitmap에서 자르기 - 블러/모자이크 포함)
+                System.Drawing.Bitmap croppedWorkingBitmap = new System.Drawing.Bitmap(width, height, _workingBitmap.PixelFormat);
+                using (Graphics g = Graphics.FromImage(croppedWorkingBitmap))
+                {
+                    BitmapHelper.SetHighQualityGraphics(g);
+                    g.DrawImage(_workingBitmap, 
+                        new System.Drawing.Rectangle(0, 0, width, height),
+                        new System.Drawing.Rectangle(x, y, width, height),
+                        GraphicsUnit.Pixel);
+                }
+                
+                // _originalBitmap도 같은 영역에서 자르기
+                System.Drawing.Bitmap croppedOriginalBitmap = new System.Drawing.Bitmap(width, height, _originalBitmap.PixelFormat);
+                using (Graphics g = Graphics.FromImage(croppedOriginalBitmap))
+                {
+                    BitmapHelper.SetHighQualityGraphics(g);
+                    g.DrawImage(_originalBitmap, 
+                        new System.Drawing.Rectangle(0, 0, width, height),
+                        new System.Drawing.Rectangle(x, y, width, height),
+                        GraphicsUnit.Pixel);
+                }
+                
+                FileLogger.Log($"✂️ Cropped bitmap created: {croppedWorkingBitmap.Width}x{croppedWorkingBitmap.Height}");
+                
+                // 기존 비트맵 교체
+                _originalBitmap?.Dispose();
+                _originalBitmap = croppedOriginalBitmap;
+                
+                _workingBitmap?.Dispose();
+                _workingBitmap = croppedWorkingBitmap;
+                
+                // 캔버스 모든 요소 제거 (이미지는 유지)
+                var imageCopy = ImageDisplay;
+                EditorCanvas.Children.Clear();
+                EditorCanvas.Children.Add(imageCopy);
+                
+                // 이미지 다시 표시
+                using (var memory = new MemoryStream())
+                {
+                    _workingBitmap.Save(memory, ImageFormat.Png);
+                    memory.Position = 0;
+                    
+                    var bitmapImage = new BitmapImage();
+                    bitmapImage.BeginInit();
+                    bitmapImage.StreamSource = memory;
+                    bitmapImage.CacheOption = BitmapCacheOption.OnLoad;
+                    bitmapImage.EndInit();
+                    bitmapImage.Freeze();
+                    
+                    ImageDisplay.Source = bitmapImage;
+                }
+                
+                // 캔버스 크기 조정
+                EditorCanvas.Width = _workingBitmap.Width;
+                EditorCanvas.Height = _workingBitmap.Height;
+                
+                UpdateCanvasSize();
+                
+                if (ImageSizeText != null)
+                {
+                    ImageSizeText.Text = $"{_workingBitmap.Width} x {_workingBitmap.Height} px";
+                }
+                
+                if (StatusText != null)
+                    StatusText.Text = $"이미지가 {width}x{height}로 잘렸습니다.";
+                
+                FileLogger.Log($"✅ Image cropped successfully to {width}x{height}");
+            }
+            catch (Exception ex)
+            {
+                FileLogger.Log($"❌ Crop error: {ex.Message}\n{ex.StackTrace}");
+                if (StatusText != null)
+                    StatusText.Text = "자르기 중 오류가 발생했습니다.";
+            }
+        }
+        
+        private void EraseAtPoint(Point eraserPoint)
+        {
+            try
+            {
+                var elementsToRemove = new List<UIElement>();
+                double eraserRadius = _strokeWidth * 0.6; // 지우개 범위를 좁게 (정확하게 그린 부분만)
+                
+                // 현재 지점에서 겹치는 요소들 찾기
+                // Children을 역순으로 순회하면서 즉시 제거 (ConcurrentModificationException 방지)
+                for (int i = EditorCanvas.Children.Count - 1; i >= 0; i--)
+                {
+                    UIElement element = EditorCanvas.Children[i];
+                    
+                    // ImageDisplay와 현재 지우개 경로는 건드리지 않음
+                    if (element == ImageDisplay || element == _currentEraserPath)
+                        continue;
+                    
+                    Rect elementBounds = GetElementBounds(element);
+                    
+                    // 빈 Rect가 아닌지 확인
+                    if (elementBounds.IsEmpty || (elementBounds.Width == 0 && elementBounds.Height == 0))
+                        continue;
+                    
+                    // 지우개 원형 영역 생성
+                    Rect eraserCircle = new Rect(
+                        eraserPoint.X - eraserRadius,
+                        eraserPoint.Y - eraserRadius,
+                        eraserRadius * 2,
+                        eraserRadius * 2
+                    );
+                    
+                    // 지우개 영역과 겹치는지 확인
+                    if (eraserCircle.IntersectsWith(elementBounds))
+                    {
+                        // Grid (텍스트 박스)를 지울 때는 연관된 아이콘도 제거
+                        if (element is Grid grid)
+                        {
+                            // 이 Grid에 연결된 회전 아이콘과 X 표시 찾아서 제거
+                            var relatedIcons = EditorCanvas.Children.OfType<TextBlock>()
+                                .Where(tb => tb.Tag == grid && (tb.Text == "⟲" || tb.Text == "✕"))
+                                .ToList();
+                            
+                            foreach (var icon in relatedIcons)
+                            {
+                                EditorCanvas.Children.Remove(icon);
+                                FileLogger.Log($"🧽 Erased related icon for Grid: {icon.Text}");
+                            }
+                        }
+                        
+                        EditorCanvas.Children.RemoveAt(i);
+                        FileLogger.Log($"🧽 Erased element at index {i}, type: {element.GetType().Name}");
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                FileLogger.Log($"❌ EraseAtPoint error: {ex.Message}\n{ex.StackTrace}");
+            }
+        }
+        
+        private Rect GetElementBounds(UIElement element)
+        {
+            try
+            {
+                if (element is Line line)
+                {
+                    double minX = Math.Min(line.X1, line.X2);
+                    double minY = Math.Min(line.Y1, line.Y2);
+                    double maxX = Math.Max(line.X1, line.X2);
+                    double maxY = Math.Max(line.Y1, line.Y2);
+                    
+                    // Line의 StrokeThickness를 고려한 여유 범위
+                    double thickness = line.StrokeThickness / 2.0;
+                    
+                    // 최소 크기 보장 (점처럼 작은 선도 지울 수 있도록)
+                    double width = Math.Max(maxX - minX, thickness * 2);
+                    double height = Math.Max(maxY - minY, thickness * 2);
+                    
+                    return new Rect(
+                        minX - thickness, 
+                        minY - thickness, 
+                        width + thickness * 2, 
+                        height + thickness * 2
+                    );
+                }
+                else if (element is Polyline polyline)
+                {
+                    if (polyline.Points.Count == 0)
+                        return Rect.Empty;
+                    
+                    double minX = polyline.Points.Min(p => p.X);
+                    double minY = polyline.Points.Min(p => p.Y);
+                    double maxX = polyline.Points.Max(p => p.X);
+                    double maxY = polyline.Points.Max(p => p.Y);
+                    
+                    // StrokeThickness를 고려
+                    double thickness = polyline.StrokeThickness / 2.0;
+                    
+                    return new Rect(
+                        minX - thickness, 
+                        minY - thickness, 
+                        (maxX - minX) + thickness * 2, 
+                        (maxY - minY) + thickness * 2
+                    );
+                }
+                else if (element is Polygon polygon)
+                {
+                    if (polygon.Points.Count == 0)
+                        return Rect.Empty;
+                    
+                    double minX = polygon.Points.Min(p => p.X);
+                    double minY = polygon.Points.Min(p => p.Y);
+                    double maxX = polygon.Points.Max(p => p.X);
+                    double maxY = polygon.Points.Max(p => p.Y);
+                    
+                    return new Rect(minX, minY, maxX - minX, maxY - minY);
+                }
+                else if (element is System.Windows.Shapes.Shape shape)
+                {
+                    double left = Canvas.GetLeft(shape);
+                    double top = Canvas.GetTop(shape);
+                    
+                    if (double.IsNaN(left)) left = 0;
+                    if (double.IsNaN(top)) top = 0;
+                    
+                    double width = !double.IsNaN(shape.Width) ? shape.Width : shape.ActualWidth;
+                    double height = !double.IsNaN(shape.Height) ? shape.Height : shape.ActualHeight;
+                    
+                    return new Rect(left, top, width, height);
+                }
+                else if (element is Border border)
+                {
+                    double left = Canvas.GetLeft(border);
+                    double top = Canvas.GetTop(border);
+                    
+                    if (double.IsNaN(left)) left = 0;
+                    if (double.IsNaN(top)) top = 0;
+                    
+                    return new Rect(left, top, border.ActualWidth, border.ActualHeight);
+                }
+                else if (element is Grid grid)
+                {
+                    // 텍스트 박스 (Grid)도 지울 수 있도록
+                    double left = Canvas.GetLeft(grid);
+                    double top = Canvas.GetTop(grid);
+                    
+                    if (double.IsNaN(left)) left = 0;
+                    if (double.IsNaN(top)) top = 0;
+                    
+                    return new Rect(left, top, grid.ActualWidth, grid.ActualHeight);
+                }
+                else if (element is System.Windows.Shapes.Path path)
+                {
+                    return path.Data.Bounds;
+                }
+            }
+            catch (Exception ex)
+            {
+                FileLogger.Log($"⚠️ GetElementBounds error for {element.GetType().Name}: {ex.Message}");
+            }
+            
+            return Rect.Empty;
+        }
+        
+        #endregion
         
     }
 }

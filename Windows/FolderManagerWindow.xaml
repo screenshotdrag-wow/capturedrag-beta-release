@@ -5,7 +5,8 @@
         Width="500" Height="550"
         WindowStartupLocation="CenterScreen"
         ResizeMode="NoResize"
-        Background="#F9FAFB">
+        Background="#F9FAFB"
+        KeyDown="Window_KeyDown">
     
     <Grid Margin="20">
         <Grid.RowDefinitions>
@@ -16,7 +17,7 @@
         
         <!-- Title -->
         <TextBlock Grid.Row="0" 
-                   Text="📂 Screenshot Folder Management" 
+                   Text="📂 Folder Manager" 
                    FontSize="20" 
                    FontWeight="Bold" 
                    Margin="0,0,0,20"/>
@@ -25,74 +26,7 @@
         <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
             <StackPanel>
                 
-                <!-- Auto Save Toggle -->
-                <Border Background="White" 
-                        BorderBrush="#E5E7EB" 
-                        BorderThickness="1" 
-                        CornerRadius="8" 
-                        Padding="15" 
-                        Margin="0,0,0,15">
-                    <StackPanel>
-                        <TextBlock Text="Auto Save" 
-                                   FontSize="14" 
-                                   FontWeight="SemiBold" 
-                                   Margin="0,0,0,10"/>
-                        <CheckBox Name="AutoSaveCheckBox" 
-                                  Content="Automatically save to folder when capturing"
-                                  IsChecked="True"
-                                  Checked="AutoSaveCheckBox_Changed"
-                                  Unchecked="AutoSaveCheckBox_Changed"/>
-                    </StackPanel>
-                </Border>
-                
-                <!-- Folder Location -->
-                <Border Background="White" 
-                        BorderBrush="#E5E7EB" 
-                        BorderThickness="1" 
-                        CornerRadius="8" 
-                        Padding="15" 
-                        Margin="0,0,0,15">
-                    <StackPanel>
-                        <TextBlock Text="Change Screenshot Save Location" 
-                                   FontSize="14" 
-                                   FontWeight="SemiBold" 
-                                   Margin="0,0,0,10"/>
-                        <Border Background="#F9FAFB" 
-                                BorderBrush="#E5E7EB" 
-                                BorderThickness="1" 
-                                CornerRadius="6" 
-                                Padding="12,8"
-                                Cursor="Hand"
-                                MouseLeftButtonDown="CurrentPathText_MouseLeftButtonDown">
-                            <StackPanel Orientation="Horizontal">
-                                <TextBlock Name="CurrentPathText" 
-                                           Text="C:\Users\...\Documents\ScreenshotDrag" 
-                                           FontSize="12" 
-                                           Foreground="#374151" 
-                                           TextWrapping="Wrap"
-                                           VerticalAlignment="Center"
-                                           Margin="0,0,8,0"/>
-                                <TextBlock Text="⋯" 
-                                           FontSize="16" 
-                                           Foreground="#6B7280" 
-                                           VerticalAlignment="Center"
-                                           FontWeight="Bold"/>
-                            </StackPanel>
-                            <Border.Style>
-                                <Style TargetType="Border">
-                                    <Style.Triggers>
-                                        <Trigger Property="IsMouseOver" Value="True">
-                                            <Setter Property="Background" Value="#F3F4F6"/>
-                                            <Setter Property="BorderBrush" Value="#3B82F6"/>
-                                        </Trigger>
-                                    </Style.Triggers>
-                                </Style>
-                            </Border.Style>
-                        </Border>
-                    </StackPanel>
-                </Border>
-                
-                <!-- Folder Info -->
+                <!-- My Capture Folder (Folder Info - 제일 상단) -->
                 <Border Background="White" 
                         BorderBrush="#E5E7EB" 
                         BorderThickness="1" 
@@ -102,7 +36,7 @@
                         Cursor="Hand"
                         MouseLeftButtonDown="FolderInfoBorder_Click">
                     <StackPanel>
-                        <TextBlock Text="📊 Folder Info (Click to open folder)" 
+                        <TextBlock Text="📊 My Capture Folder (Click to open)" 
                                    FontSize="14" 
                                    FontWeight="SemiBold" 
                                    Margin="0,0,0,10"/>
@@ -147,6 +81,73 @@
                     </Border.Style>
                 </Border>
                 
+                <!-- Auto Save Toggle -->
+                <Border Background="White" 
+                        BorderBrush="#E5E7EB" 
+                        BorderThickness="1" 
+                        CornerRadius="8" 
+                        Padding="15" 
+                        Margin="0,0,0,15">
+                    <StackPanel>
+                        <TextBlock Text="💾 Auto Save" 
+                                   FontSize="14" 
+                                   FontWeight="SemiBold" 
+                                   Margin="0,0,0,10"/>
+                        <CheckBox Name="AutoSaveCheckBox" 
+                                  Content="Automatically save to folder when capturing"
+                                  IsChecked="True"
+                                  Checked="AutoSaveCheckBox_Changed"
+                                  Unchecked="AutoSaveCheckBox_Changed"/>
+                    </StackPanel>
+                </Border>
+                
+                <!-- Folder Location (세련되게 간략화) -->
+                <Border Background="White" 
+                        BorderBrush="#E5E7EB" 
+                        BorderThickness="1" 
+                        CornerRadius="8" 
+                        Padding="15" 
+                        Margin="0,0,0,15">
+                    <StackPanel>
+                        <TextBlock Text="📁 Save Location" 
+                                   FontSize="14" 
+                                   FontWeight="SemiBold" 
+                                   Margin="0,0,0,10"/>
+                        <Border Background="#F9FAFB" 
+                                BorderBrush="#E5E7EB" 
+                                BorderThickness="1" 
+                                CornerRadius="6" 
+                                Padding="12,8"
+                                Cursor="Hand"
+                                MouseLeftButtonDown="CurrentPathText_MouseLeftButtonDown">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Name="CurrentPathText" 
+                                           Text="C:\Users\...\AppData\Local\CaptureDrag" 
+                                           FontSize="12" 
+                                           Foreground="#374151" 
+                                           TextWrapping="Wrap"
+                                           VerticalAlignment="Center"
+                                           Margin="0,0,8,0"/>
+                                <TextBlock Text="⋯" 
+                                           FontSize="16" 
+                                           Foreground="#6B7280" 
+                                           VerticalAlignment="Center"
+                                           FontWeight="Bold"/>
+                            </StackPanel>
+                            <Border.Style>
+                                <Style TargetType="Border">
+                                    <Style.Triggers>
+                                        <Trigger Property="IsMouseOver" Value="True">
+                                            <Setter Property="Background" Value="#F3F4F6"/>
+                                            <Setter Property="BorderBrush" Value="#3B82F6"/>
+                                        </Trigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Border.Style>
+                        </Border>
+                    </StackPanel>
+                </Border>
+                
                 <!-- Auto Cleanup -->
                 <Border Background="White" 
                         BorderBrush="#E5E7EB" 
@@ -154,7 +155,7 @@
                         CornerRadius="8" 
                         Padding="15">
                     <StackPanel>
-                        <TextBlock Text="Auto Folder Cleanup" 
+                        <TextBlock Text="🧹 Auto Folder Cleanup" 
                                    FontSize="14" 
                                    FontWeight="SemiBold" 
                                    Margin="0,0,0,10"/>

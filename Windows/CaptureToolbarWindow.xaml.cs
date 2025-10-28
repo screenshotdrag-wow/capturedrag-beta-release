@@ -113,8 +113,21 @@ namespace ScreenshotDrag.Windows
             if (primaryScreen == null) return;
             var workingArea = primaryScreen.WorkingArea;
             
-            this.Width = 450;
-            this.Height = 70;
+            // 툴바 크기를 먼저 설정 (XAML에서 정의된 크기 사용)
+            this.Width = 600; // XAML에서 설정한 Width
+            this.Height = 70; // 기본 높이
+            
+            // 실제 툴바 컨텐츠 크기 계산
+            this.UpdateLayout(); // 레이아웃 업데이트
+            this.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+            var desiredSize = this.DesiredSize;
+            
+            // 실제 크기가 계산되면 그것을 사용, 아니면 기본값 사용
+            if (desiredSize.Width > 0 && desiredSize.Height > 0)
+            {
+                this.Width = desiredSize.Width;
+                this.Height = desiredSize.Height;
+            }
             
             // 저장된 위치가 있으면 사용, 없으면 기본 위치 (화면 상단 중앙)
             if (_savedLeft >= 0 && _savedTop >= 0)
@@ -126,10 +139,10 @@ namespace ScreenshotDrag.Windows
             }
             else
             {
-                // 기본 위치 (화면 상단 중앙)
-                this.Left = workingArea.Left + (workingArea.Width - this.Width) / 2;
+                // 기본 위치 (화면 상단 중앙) - 툴바의 중앙을 화면 중앙에 맞춤
+                this.Left = workingArea.Left + (workingArea.Width / 2) - (this.Width / 2);
                 this.Top = workingArea.Top + 20;
-                System.Diagnostics.Debug.WriteLine($"📍 Toolbar positioned at default location: ({this.Left}, {this.Top})");
+                System.Diagnostics.Debug.WriteLine($"📍 Toolbar positioned at default location: ({this.Left}, {this.Top}) - Size: {this.Width}x{this.Height}");
             }
             
             if (this.Top + this.Height > workingArea.Bottom)

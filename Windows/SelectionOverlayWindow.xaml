@@ -7,7 +7,9 @@
         Background="Transparent"
         Topmost="True"
         WindowState="Maximized"
-        KeyDown="Window_KeyDown">
+        Focusable="True"
+        KeyDown="Window_KeyDown"
+        PreviewKeyDown="Window_KeyDown">
     
     <Grid>
         <!-- Frozen screen background -->
@@ -17,10 +19,11 @@
         
         <!-- Subtle overlay for capture mode indication -->
         <Rectangle Name="OverlayRectangle"
-                   Fill="#33000000"
+                   Fill="#4D000000"
                    MouseLeftButtonDown="Overlay_MouseLeftButtonDown"
                    MouseMove="Overlay_MouseMove"
-                   MouseLeftButtonUp="Overlay_MouseLeftButtonUp"/>
+                   MouseLeftButtonUp="Overlay_MouseLeftButtonUp"
+                   MouseRightButtonDown="Overlay_MouseRightButtonDown"/>
         
         <!-- Selection area with original screen preview -->
         <Canvas>
@@ -33,9 +36,9 @@
             <!-- Selection border -->
             <Rectangle Name="SelectionRectangle" 
                        Fill="Transparent"
-                       Stroke="#FF4444"
-                       StrokeThickness="3"
-                       StrokeDashArray="8,4"
+                       Stroke="White"
+                       StrokeThickness="2"
+                       StrokeDashArray="1,1"
                        Visibility="Collapsed"
                        IsHitTestVisible="False"/>
         </Canvas>

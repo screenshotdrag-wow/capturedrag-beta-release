@@ -30,7 +30,16 @@ namespace ScreenshotDrag.Windows
         {
             InitializeComponent();
             LoadSettings();
-            UpdateFolderInfo();
+            UpdateFolderInfoFromActualPath();
+        }
+
+        private void Window_KeyDown(object sender, System.Windows.Input.KeyEventArgs e)
+        {
+            if (e.Key == System.Windows.Input.Key.Escape)
+            {
+                this.Close();
+                e.Handled = true;
+            }
         }
 
         private void LoadSettings()
@@ -98,10 +107,48 @@ namespace ScreenshotDrag.Windows
 
         private string GetDefaultScreenshotFolder()
         {
-            var documentsPath = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
-            return Path.Combine(documentsPath, "CaptureDrag");
+            var localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+            return Path.Combine(localAppData, "CaptureDrag");
         }
 
+        private void UpdateFolderInfoFromActualPath()
+        {
+            try
+            {
+                // 실제 저장 경로 가져오기 (SettingsWindow에서)
+                var actualPath = ScreenshotDrag.Windows.SettingsWindow.GetScreenshotFolder();
+                
+                if (string.IsNullOrEmpty(actualPath))
+                {
+                    FileCountText.Text = "Auto-save disabled";
+                    FolderSizeText.Text = "N/A";
+                    return;
+                }
+                
+                // UI에 실제 경로 표시
+                CurrentPathText.Text = actualPath;
+                
+                if (!Directory.Exists(actualPath))
+                {
+                    Directory.CreateDirectory(actualPath);
+                }
+
+                var files = Directory.GetFiles(actualPath, "*.png");
+                var totalSize = files.Sum(f => new FileInfo(f).Length);
+
+                FileCountText.Text = $"{files.Length} files";
+                FolderSizeText.Text = $"{totalSize / (1024.0 * 1024.0):F2} MB";
+                
+                System.Diagnostics.Debug.WriteLine($"📊 Folder Info Updated - Path: {actualPath}, Files: {files.Length}");
+            }
+            catch (Exception ex)
+            {
+                FileCountText.Text = "Error";
+                FolderSizeText.Text = "Error";
+                System.Diagnostics.Debug.WriteLine($"❌ UpdateFolderInfo error: {ex.Message}");
+            }
+        }
+        
         private void UpdateFolderInfo()
         {
             try
@@ -176,14 +223,30 @@ namespace ScreenshotDrag.Windows
                     if (dialogResult == System.Windows.Forms.DialogResult.OK)
                     {
                         var selectedPath = dialog.SelectedPath;
+                        var oldPath = CurrentPathText.Text;
                         
-                        // 선택한 폴더 안에 "Screenshots" 폴더 생성
-                        var newPath = Path.Combine(selectedPath, "Screenshots");
+                        // 중복 폴더명 처리 - Capture Drag, Capture Drag 2, 3...
+                        string finalPath = GetUniqueScreenshotFolderPath(selectedPath);
                         
                         // 폴더 생성
-                        if (!Directory.Exists(newPath))
+                        if (!Directory.Exists(finalPath))
                         {
-                            Directory.CreateDirectory(newPath);
+                            Directory.CreateDirectory(finalPath);
+                        }
+
+                        // 기존 데이터 이동 여부 묻기
+                        if (Directory.Exists(oldPath))
+                        {
+                            var moveResult = MessageBox.Show(
+                                $"Move existing screenshots from old location?\n\nFrom: {oldPath}\nTo: {finalPath}",
+                                "Move Existing Files?",
+                                MessageBoxButton.YesNo,
+                                MessageBoxImage.Question);
+                            
+                            if (moveResult == MessageBoxResult.Yes)
+                            {
+                                MoveScreenshots(oldPath, finalPath);
+                            }
                         }
 
                         // 레지스트리에 저장
@@ -191,15 +254,15 @@ namespace ScreenshotDrag.Windows
                         {
                             if (key != null)
                             {
-                                key.SetValue("ScreenshotFolder", newPath);
+                                key.SetValue("ScreenshotFolder", finalPath);
                             }
                         }
 
-                        CurrentPathText.Text = newPath;
+                        CurrentPathText.Text = finalPath;
                         UpdateFolderInfo();
 
                         MessageBox.Show(
-                            $"Save location changed to:\n{newPath}",
+                            $"Save location changed to:\n{finalPath}",
                             "Settings Updated",
                             MessageBoxButton.OK,
                             MessageBoxImage.Information);
@@ -432,6 +495,103 @@ namespace ScreenshotDrag.Windows
         private void CloseButton_Click(object sender, RoutedEventArgs e)
         {
             this.Close();
+        }
+
+        /// <summary>
+        /// 중복 폴더명 처리 - Capture Drag, Capture Drag 2, Capture Drag 3...
+        /// </summary>
+        private string GetUniqueScreenshotFolderPath(string basePath)
+        {
+            string folderName = "Capture Drag";
+            string fullPath = Path.Combine(basePath, folderName);
+            
+            // 이미 존재하지 않으면 그대로 반환
+            if (!Directory.Exists(fullPath))
+            {
+                return fullPath;
+            }
+            
+            // 중복 시 번호 붙이기
+            int counter = 2;
+            while (Directory.Exists(fullPath))
+            {
+                folderName = $"Capture Drag {counter}";
+                fullPath = Path.Combine(basePath, folderName);
+                counter++;
+                
+                // 무한 루프 방지
+                if (counter > 100)
+                {
+                    fullPath = Path.Combine(basePath, $"Capture Drag {DateTime.Now:yyyyMMddHHmmss}");
+                    break;
+                }
+            }
+            
+            System.Diagnostics.Debug.WriteLine($"📁 Unique folder path: {fullPath}");
+            return fullPath;
+        }
+
+        /// <summary>
+        /// 기존 스크린샷을 새 위치로 이동
+        /// </summary>
+        private void MoveScreenshots(string oldPath, string newPath)
+        {
+            try
+            {
+                if (!Directory.Exists(oldPath))
+                {
+                    System.Diagnostics.Debug.WriteLine($"❌ Old path does not exist: {oldPath}");
+                    return;
+                }
+                
+                if (!Directory.Exists(newPath))
+                {
+                    Directory.CreateDirectory(newPath);
+                }
+                
+                var files = Directory.GetFiles(oldPath, "*.png");
+                int movedCount = 0;
+                int errorCount = 0;
+                
+                foreach (var file in files)
+                {
+                    try
+                    {
+                        var fileName = Path.GetFileName(file);
+                        var destFile = Path.Combine(newPath, fileName);
+                        
+                        // 대상 파일이 이미 존재하면 건너뛰기
+                        if (!File.Exists(destFile))
+                        {
+                            File.Move(file, destFile);
+                            movedCount++;
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        errorCount++;
+                        System.Diagnostics.Debug.WriteLine($"❌ Failed to move file: {file}, Error: {ex.Message}");
+                    }
+                }
+                
+                System.Diagnostics.Debug.WriteLine($"✅ Moved {movedCount} files, {errorCount} errors");
+                
+                MessageBox.Show(
+                    $"Successfully moved {movedCount} screenshot(s) to new location.\n" + 
+                    (errorCount > 0 ? $"{errorCount} file(s) could not be moved." : ""),
+                    "Files Moved",
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Information);
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"❌ MoveScreenshots error: {ex.Message}");
+                MessageBox.Show(
+                    $"Error moving files:\n{ex.Message}",
+                    "Error",
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Error);
+            }
         }
     }
 }

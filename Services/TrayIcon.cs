@@ -52,6 +52,9 @@ namespace ScreenshotDrag.Services
                 Text = "ScreenshotDrag - Skip Ctrl C + V. Just drag it.",
                 Visible = true
             };
+            
+            // 명시적으로 Visible 설정
+            _notifyIcon.Visible = true;
 
             // Create context menu
             var contextMenu = new ContextMenuStrip();
@@ -83,27 +86,21 @@ namespace ScreenshotDrag.Services
                 
                 if (System.IO.File.Exists(userIconPath))
                 {
-                    var originalIcon = new Icon(userIconPath);
-                    
-                    var enhancedBitmap = new Bitmap(32, 32);
-                    using (var graphics = Graphics.FromImage(enhancedBitmap))
-                    {
-                        graphics.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.HighQualityBicubic;
-                        graphics.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.HighQuality;
-                        graphics.Clear(Color.Transparent);
-                        graphics.DrawIcon(originalIcon, new Rectangle(0, 0, 32, 32));
-                    }
-                    
-                    var enhancedIcon = Icon.FromHandle(enhancedBitmap.GetHicon());
-                    originalIcon.Dispose();
-                    return enhancedIcon;
+                    // 가장 간단한 방법 - 기본 크기로 로드
+                    return new Icon(userIconPath);
                 }
             }
             catch (Exception ex)
             {
-                System.Diagnostics.Debug.WriteLine($"⚠️ Failed to create enhanced tray icon: {ex.Message}");
+                System.Diagnostics.Debug.WriteLine($"⚠️ Failed to load app.ico: {ex.Message}");
             }
             
+            var appDir = System.AppContext.BaseDirectory;
+            var logFile = System.IO.Path.Combine(appDir, "icon_debug.log");
+            var fallbackMessage = $"🔄 Falling back to custom icon\n";
+            System.IO.File.AppendAllText(logFile, $"[{DateTime.Now}] {fallbackMessage}");
+            
+            System.Diagnostics.Debug.WriteLine($"🔄 Falling back to custom icon");
             return CreateDragSelectIcon();
         }
         
@@ -117,26 +114,33 @@ namespace ScreenshotDrag.Services
             var bitmap = new Bitmap(32, 32);
             using (var graphics = Graphics.FromImage(bitmap))
             {
-                graphics.Clear(Color.FromArgb(30, 30, 30));
+                // 밝은 배경으로 변경
+                graphics.Clear(Color.FromArgb(240, 240, 240));
                 
-                var tealBrush = new SolidBrush(Color.FromArgb(50, 150, 180));
-                graphics.FillRectangle(tealBrush, 3, 6, 10, 6);
-                graphics.FillRectangle(tealBrush, 3, 3, 6, 6);
+                // 더 밝고 대비가 강한 색상 사용
+                var blueBrush = new SolidBrush(Color.FromArgb(0, 120, 215)); // Windows 10 파란색
+                var orangeBrush = new SolidBrush(Color.FromArgb(255, 140, 0)); // 주황색
                 
-                var pinkBrush = new SolidBrush(Color.FromArgb(220, 50, 120));
-                graphics.FillRectangle(pinkBrush, 10, 8, 8, 4);
+                // 드래그 핸들 (왼쪽 상단)
+                graphics.FillRectangle(blueBrush, 4, 4, 8, 8);
+                graphics.FillRectangle(blueBrush, 6, 6, 4, 4);
                 
-                var pinkPen = new Pen(pinkBrush, 2);
-                graphics.DrawRectangle(pinkPen, 18, 4, 10, 8);
+                // 화살표 (중앙)
+                var orangePen = new Pen(orangeBrush, 3);
+                graphics.DrawLine(orangePen, 16, 8, 24, 8);
+                graphics.DrawLine(orangePen, 22, 6, 24, 8);
+                graphics.DrawLine(orangePen, 22, 10, 24, 8);
                 
-                graphics.DrawLine(pinkPen, 18, 4, 22, 4);
-                graphics.DrawLine(pinkPen, 26, 4, 28, 4);
-                graphics.DrawLine(pinkPen, 18, 12, 22, 12);
-                graphics.DrawLine(pinkPen, 26, 12, 28, 12);
-                graphics.DrawLine(pinkPen, 18, 4, 18, 8);
-                graphics.DrawLine(pinkPen, 18, 10, 18, 12);
-                graphics.DrawLine(pinkPen, 28, 4, 28, 8);
-                graphics.DrawLine(pinkPen, 28, 10, 28, 12);
+                // 선택 영역 (오른쪽 하단)
+                var bluePen = new Pen(blueBrush, 2);
+                graphics.DrawRectangle(bluePen, 20, 20, 8, 8);
+                
+                // 선택 영역 내부 점선
+                for (int i = 0; i < 3; i++)
+                {
+                    graphics.DrawLine(bluePen, 22 + i * 2, 22, 22 + i * 2, 26);
+                    graphics.DrawLine(bluePen, 22, 22 + i * 2, 26, 22 + i * 2);
+                }
             }
             return Icon.FromHandle(bitmap.GetHicon());
         }

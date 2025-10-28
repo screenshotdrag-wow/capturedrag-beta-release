@@ -8,7 +8,8 @@
         ResizeMode="CanResize"
         Background="#F8F9FA"
         FontSize="15" FontWeight="SemiBold" FontFamily="Segoe UI Variable Display"
-        Loaded="Window_Loaded">
+        Loaded="Window_Loaded"
+        KeyDown="Window_KeyDown">
     
     <Grid Margin="20">
         <Grid.RowDefinitions>
@@ -101,19 +102,27 @@
             
         </Grid>
         
-        <!-- Email (Optional) - moved to bottom -->
-        <StackPanel Grid.Row="6" Margin="0,0,0,20">
-            <TextBlock Text="Email (Optional)" 
-                       FontSize="14" 
-                       FontWeight="Medium" 
-                       Foreground="#374151"
-                       Margin="0,0,0,5"/>
-            <TextBox x:Name="EmailTextBox" 
-                     FontSize="14"
-                     Padding="12,8"
-                     Background="White"
-                     BorderBrush="#D1D5DB"
-                     BorderThickness="1"/>
+        <!-- Privacy Consent -->
+        <StackPanel Grid.Row="6" Margin="0,0,0,20" HorizontalAlignment="Center">
+            <!-- Info Text -->
+            <TextBlock FontSize="12" 
+                       Foreground="#6B7280"
+                       Margin="0,0,0,10"
+                       TextWrapping="Wrap"
+                       TextAlignment="Center">
+                <Run Text="※ Device info collected for technical support ("/><Run Text="No personal ID" Foreground="#10B981" FontWeight="Bold"/><Run Text=")"/><LineBreak/><Run Text="Items: Feedback text, Feedback type, App version, OS version,"/><LineBreak/><Run Text="License type, Attached files (optional)"/>
+            </TextBlock>
+            
+            <!-- Consent Checkbox -->
+            <CheckBox x:Name="ConsentCheckBox" 
+                      FontSize="13"
+                      FontWeight="Medium"
+                      Foreground="#374151"
+                      HorizontalAlignment="Center"
+                      Checked="ConsentCheckBox_Changed"
+                      Unchecked="ConsentCheckBox_Changed">
+                <TextBlock Text="I agree to data collection" FontSize="13"/>
+            </CheckBox>
         </StackPanel>
         
         <!-- Message -->

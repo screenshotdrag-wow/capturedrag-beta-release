@@ -4,7 +4,8 @@
         Title="Settings" 
         Width="820" Height="720"
         WindowStartupLocation="CenterScreen"
-        ResizeMode="CanResize">
+        ResizeMode="CanResize"
+        KeyDown="Window_KeyDown">
     
     <Grid>
         <Grid.ColumnDefinitions>
@@ -217,8 +218,16 @@
                                       Content="Auto Open Dashboard on Startup" 
                                       IsChecked="False"
                                       FontSize="12"
-                                      Margin="0,0,0,0"
+                                      Margin="0,0,0,8"
                                       ToolTip="Show service dashboard immediately after login."/>
+                            
+                            <!-- 에디터 창 닫기 확인 -->
+                            <CheckBox Name="ConfirmEditorCloseCheckBox" 
+                                      Content="Confirm before closing editor with unsaved changes" 
+                                      IsChecked="True"
+                                      FontSize="12"
+                                      Margin="0,0,0,0"
+                                      ToolTip="Show confirmation dialog when closing editor with unsaved changes."/>
                         </StackPanel>
                     </GroupBox>
                 </StackPanel>
@@ -276,8 +285,6 @@
                                 FontWeight="SemiBold"
                                 Margin="0,10,0,0" 
                                 HorizontalAlignment="Left"
-                                Background="#3B82F6"
-                                BorderBrush="#2563EB"
                                 Foreground="White"
                                 Click="RefreshCaptureInfoButton_Click"
                                 ToolTip="Refresh current capture information">
@@ -286,22 +293,18 @@
                                     <Setter Property="Template">
                                         <Setter.Value>
                                             <ControlTemplate TargetType="Button">
-                                                <Border Background="{TemplateBinding Background}" 
-                                                        BorderBrush="{TemplateBinding BorderBrush}" 
-                                                        BorderThickness="1"
-                                                        CornerRadius="4">
-                                                    <ContentPresenter HorizontalAlignment="Center" 
-                                                                    VerticalAlignment="Center"/>
+                                                <Border BorderThickness="0" CornerRadius="6" Background="#3B82F6">
+                                                    <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
                                                 </Border>
                                             </ControlTemplate>
                                         </Setter.Value>
                                     </Setter>
                                     <Style.Triggers>
                                         <Trigger Property="IsMouseOver" Value="True">
-                                            <Setter Property="Background" Value="#2563EB"/>
+                                            <Setter Property="Opacity" Value="0.85"/>
                                         </Trigger>
                                         <Trigger Property="IsPressed" Value="True">
-                                            <Setter Property="Background" Value="#1D4ED8"/>
+                                            <Setter Property="Opacity" Value="0.7"/>
                                         </Trigger>
                                     </Style.Triggers>
                                 </Style>
@@ -393,7 +396,7 @@
                 <StackPanel Name="LicenseSection" Visibility="Collapsed">
 
                 <!-- License banner (top, prominent) -->
-                <Border Background="#EEF2FF" BorderBrush="#C7D2FE" BorderThickness="1" CornerRadius="10" Padding="18,22" Margin="0,0,0,14" MinHeight="96">
+                <Border Name="LicenseBanner" Background="#EEF2FF" BorderBrush="#C7D2FE" BorderThickness="2" CornerRadius="10" Padding="18,22" Margin="0,0,0,14" MinHeight="96">
                     <Grid VerticalAlignment="Center">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*"/>
@@ -403,10 +406,39 @@
                             <TextBlock Text="🔒" FontSize="18" Margin="0,0,8,0"/>
                             <StackPanel>
                                 <TextBlock Name="LicenseBannerText" Text="License: Free" FontSize="16" FontWeight="Bold"/>
-                                <TextBlock Text="Upgrade to Pro for unlimited captures and no watermark on new captures." TextWrapping="Wrap" FontSize="11" Foreground="#4B5563"/>
+                                <TextBlock Text="✨ No Watermark • Capture Limit 100" TextWrapping="Wrap" FontSize="11" FontWeight="SemiBold" Foreground="#2563EB"/>
                             </StackPanel>
                         </StackPanel>
-                        <Button x:Name="BannerUpgradeButton" Grid.Column="1" Content="Upgrade to Pro" Height="34" MinWidth="140" Width="170" FontSize="12" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="10,0,0,0" Cursor="Hand" Click="BannerUpgradeButton_Click"/>
+                        <Button x:Name="BannerUpgradeButton" Grid.Column="1" Content="⭐ Upgrade to Pro" Height="34" MinWidth="140" Width="170" FontSize="12" FontWeight="SemiBold" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="10,0,0,0" Cursor="Hand" Click="BannerUpgradeButton_Click" Foreground="White">
+                            <Button.Style>
+                                <Style TargetType="Button">
+                                    <Setter Property="Template">
+                                        <Setter.Value>
+                                            <ControlTemplate TargetType="Button">
+                                                <Border BorderThickness="0" CornerRadius="8" Opacity="0.92">
+                                                    <Border.Background>
+                                                        <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                                                            <GradientStop Color="#60A5FA" Offset="0"/>
+                                                            <GradientStop Color="#3B82F6" Offset="0.5"/>
+                                                            <GradientStop Color="#2563EB" Offset="1"/>
+                                                        </LinearGradientBrush>
+                                                    </Border.Background>
+                                                    <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                                </Border>
+                                            </ControlTemplate>
+                                        </Setter.Value>
+                                    </Setter>
+                                    <Style.Triggers>
+                                        <Trigger Property="IsMouseOver" Value="True">
+                                            <Setter Property="Opacity" Value="1"/>
+                                        </Trigger>
+                                        <Trigger Property="IsPressed" Value="True">
+                                            <Setter Property="Opacity" Value="0.85"/>
+                                        </Trigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Button.Style>
+                        </Button>
                     </Grid>
                 </Border>
 
@@ -443,7 +475,10 @@
                                     Margin="0,0,0,8"
                                     Click="ActivateLicenseButton_Click"
                                 HorizontalAlignment="Stretch"
-                                FontSize="13"/>
+                                FontSize="13"
+                                Background="#3B82F6"
+                                Foreground="White"
+                                BorderThickness="0"/>
                             
                             <Button Name="GenerateTestKeyButton"
                                     Content="🧪 Generate Test Key"
@@ -451,14 +486,20 @@
                                     Margin="0,0,0,8"
                                     Click="GenerateTestKeyButton_Click"
                                     ToolTip="Generate license key for development/testing"
-                                    HorizontalAlignment="Stretch"/>
+                                    HorizontalAlignment="Stretch"
+                                    Background="#6B7280"
+                                    Foreground="White"
+                                    BorderThickness="0"/>
                             
                             <Button Name="ResetToFreeButton"
                                     Content="🔄 Reset to Free"
                                     Height="35"
                                     Click="ResetToFreeButton_Click"
                                     ToolTip="Reset to free version (for testing)"
-                                    HorizontalAlignment="Stretch"/>
+                                    HorizontalAlignment="Stretch"
+                                    Background="#EF4444"
+                                    Foreground="White"
+                                    BorderThickness="0"/>
                         
                         <TextBlock Name="TestKeyText"
                                    FontFamily="Consolas"
@@ -467,23 +508,6 @@
                                    Visibility="Collapsed"
                                    TextWrapping="Wrap"
                                    Margin="0,10,0,0"/>
-                    </StackPanel>
-                </GroupBox>
-
-                <!-- Free Features -->
-                <GroupBox Header="🆓 Free Features" Margin="0,0,0,10">
-                    <StackPanel Margin="10">
-                        <TextBlock Text="Features available in the free version:" 
-                                       FontSize="12"
-                                       FontWeight="SemiBold"
-                                   Margin="0,0,0,8"/>
-                        
-                        <StackPanel Margin="0,0,0,8">
-                            <TextBlock Text="✅ Basic Capture (3 images)" FontSize="11" Foreground="#059669" Margin="0,0,0,4"/>
-                            <TextBlock Text="✅ Editing Tools" FontSize="11" Foreground="#059669" Margin="0,0,0,4"/>
-                            <TextBlock Text="✅ Basic Save Function" FontSize="11" Foreground="#059669" Margin="0,0,0,4"/>
-                            <TextBlock Text="❌ Watermark Removal Not Available" FontSize="11" Foreground="#DC2626"/>
-                        </StackPanel>
                     </StackPanel>
                 </GroupBox>
 
@@ -507,6 +531,23 @@
                                        Foreground="#1E40AF"
                                        TextWrapping="Wrap"/>
                         </Border>
+                    </StackPanel>
+                </GroupBox>
+
+                <!-- Free Features -->
+                <GroupBox Header="🆓 Free Features" Margin="0,0,0,10">
+                    <StackPanel Margin="10">
+                        <TextBlock Text="Features available in the free version:" 
+                                       FontSize="12"
+                                       FontWeight="SemiBold"
+                                   Margin="0,0,0,8"/>
+                        
+                        <StackPanel Margin="0,0,0,8">
+                            <TextBlock Text="✅ Basic Capture (3 images)" FontSize="11" Foreground="#059669" Margin="0,0,0,4"/>
+                            <TextBlock Text="✅ Editing Tools" FontSize="11" Foreground="#059669" Margin="0,0,0,4"/>
+                            <TextBlock Text="✅ Basic Save Function" FontSize="11" Foreground="#059669" Margin="0,0,0,4"/>
+                            <TextBlock Text="❌ Watermark Removal Not Available" FontSize="11" Foreground="#DC2626"/>
+                        </StackPanel>
                     </StackPanel>
                 </GroupBox>
 
@@ -647,7 +688,32 @@
                                 Margin="0,12,0,0"
                                 HorizontalAlignment="Center"
                                 Click="RefreshRiskAnalysisButton_Click"
-                                ToolTip="Re-analyze system stability and update recommendations"/>
+                                ToolTip="Re-analyze system stability and update recommendations"
+                                Background="#3B82F6"
+                                Foreground="White"
+                                BorderThickness="0">
+                            <Button.Style>
+                                <Style TargetType="Button">
+                                    <Setter Property="Template">
+                                        <Setter.Value>
+                                            <ControlTemplate TargetType="Button">
+                                                <Border BorderThickness="0" CornerRadius="6" Background="{TemplateBinding Background}">
+                                                    <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                                </Border>
+                                            </ControlTemplate>
+                                        </Setter.Value>
+                                    </Setter>
+                                    <Style.Triggers>
+                                        <Trigger Property="IsMouseOver" Value="True">
+                                            <Setter Property="Opacity" Value="0.85"/>
+                                        </Trigger>
+                                        <Trigger Property="IsPressed" Value="True">
+                                            <Setter Property="Opacity" Value="0.7"/>
+                                        </Trigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Button.Style>
+                        </Button>
                     </StackPanel>
                 </GroupBox>
                 </StackPanel>
@@ -661,8 +727,36 @@
                     HorizontalAlignment="Center"
                     Margin="0,10,0,0">
             <Button Content="OK" 
-                    Width="80" 
-                    Click="OKButton_Click"/>
+                    Width="100"
+                    Height="36"
+                    FontSize="13"
+                    FontWeight="SemiBold"
+                    Click="OKButton_Click"
+                    Background="#3B82F6"
+                    Foreground="White"
+                    BorderThickness="0">
+                <Button.Style>
+                    <Style TargetType="Button">
+                        <Setter Property="Template">
+                            <Setter.Value>
+                                <ControlTemplate TargetType="Button">
+                                    <Border BorderThickness="0" CornerRadius="6" Background="{TemplateBinding Background}">
+                                        <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                    </Border>
+                                </ControlTemplate>
+                            </Setter.Value>
+                        </Setter>
+                        <Style.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter Property="Opacity" Value="0.85"/>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter Property="Opacity" Value="0.7"/>
+                            </Trigger>
+                        </Style.Triggers>
+                    </Style>
+                </Button.Style>
+            </Button>
         </StackPanel>
         </Grid>
     </Grid>
