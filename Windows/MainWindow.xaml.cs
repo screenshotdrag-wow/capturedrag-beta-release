@@ -7,10 +7,13 @@ using System.Linq;
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using System.Windows.Media.TextFormatting;
 using System.Windows.Shell;
 using System.Windows.Threading;
 using ScreenshotDrag.Utils;
+using Path = System.IO.Path;
 
 namespace ScreenshotDrag.Windows
 {
@@ -52,11 +55,11 @@ namespace ScreenshotDrag.Windows
         private readonly HashSet<int> _selectedThumbnailIndices = new HashSet<int>();
         
         // Selection number display controls
-        private readonly List<System.Windows.Controls.Border> _selectionNumberBackgrounds = new List<System.Windows.Controls.Border>(8);
+        private readonly List<System.Windows.FrameworkElement> _selectionNumberBackgrounds = new List<System.Windows.FrameworkElement>(8);
         private readonly List<System.Windows.Controls.TextBlock> _selectionNumbers = new List<System.Windows.Controls.TextBlock>(8);
         
         // Thumbnail action buttons (outside border)
-        private readonly List<System.Windows.Controls.Button> _thumbnailRenameButtons = new List<System.Windows.Controls.Button>(8);
+        // Rename button removed - no longer needed
         private readonly List<System.Windows.Controls.Button> _thumbnailEditButtons = new List<System.Windows.Controls.Button>(8);
         private readonly List<System.Windows.Controls.Button> _thumbnailDeleteButtons = new List<System.Windows.Controls.Button>(8);
         
@@ -167,6 +170,7 @@ namespace ScreenshotDrag.Windows
             
             // Add mouse click event for deselecting when clicking outside
             this.MouseLeftButtonDown += MainWindow_MouseLeftButtonDown;
+            this.PreviewMouseLeftButtonDown += MainWindow_PreviewMouseLeftButtonDown;
             
             // 최소화 버튼을 누르면 트레이로 최소화
             this.StateChanged += MainWindow_StateChanged;
@@ -210,6 +214,11 @@ namespace ScreenshotDrag.Windows
             CapturedImagesPanel.MouseMove += CapturedImagesPanel_MouseMove;
             CapturedImagesPanel.MouseLeftButtonUp += CapturedImagesPanel_MouseLeftButtonUp;
             CapturedImagesPanel.MouseLeave += CapturedImagesPanel_MouseLeave;
+            
+            // Performance optimizations for smooth mouse interaction
+            RenderOptions.SetBitmapScalingMode(CapturedImagesPanel, BitmapScalingMode.LowQuality);
+            RenderOptions.SetEdgeMode(CapturedImagesPanel, EdgeMode.Aliased);
+            RenderOptions.SetCachingHint(CapturedImagesPanel, CachingHint.Cache);
             
             // Update Canvas size when Canvas size changes
             CapturedImagesPanel.SizeChanged += (s, e) => {
@@ -272,6 +281,55 @@ namespace ScreenshotDrag.Windows
                     UpdateThumbnailPositions();
                 });
             });
+        }
+
+        private void MainWindow_PreviewMouseLeftButtonDown(object sender, System.Windows.Input.MouseButtonEventArgs e)
+        {
+            // Bring window to front when clicked (Preview event fires first, before WS_EX_NOACTIVATE blocks)
+            try
+            {
+                var mainHwnd = new System.Windows.Interop.WindowInteropHelper(this).Handle;
+                if (mainHwnd != IntPtr.Zero)
+                {
+                    var foregroundHwnd = GetForegroundWindow();
+                    if (foregroundHwnd != mainHwnd)
+                    {
+                        // Disable NOACTIVATE mode temporarily
+                        DisableNoActivateMode();
+                        
+                        // Bring to front with thread input attachment
+                        uint foregroundThreadId = GetWindowThreadProcessId(foregroundHwnd, IntPtr.Zero);
+                        uint currentThreadId = GetCurrentThreadId();
+                        bool attached = false;
+                        
+                        if (foregroundThreadId != currentThreadId)
+                        {
+                            attached = AttachThreadInput(foregroundThreadId, currentThreadId, true);
+                        }
+                        
+                        try
+                        {
+                            SetForegroundWindow(mainHwnd);
+                            this.Activate();
+                            this.Focus();
+                            SetWindowPos(mainHwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW);
+                        }
+                        finally
+                        {
+                            if (attached)
+                            {
+                                AttachThreadInput(foregroundThreadId, currentThreadId, false);
+                            }
+                        }
+                        
+                        System.Diagnostics.Debug.WriteLine("✅ Main window brought to front on click (Preview)");
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"⚠️ Failed to bring window to front: {ex.Message}");
+            }
         }
 
         private void MainWindow_MouseLeftButtonDown(object sender, System.Windows.Input.MouseButtonEventArgs e)
@@ -1632,72 +1690,12 @@ namespace ScreenshotDrag.Windows
             return btn;
         }
         
-        private System.Windows.Controls.Button CreateRenameButton()
-        {
-            var btn = new System.Windows.Controls.Button
-            {
-                Content = "✏️",
-                Width = 26,
-                Height = 26,
-                FontSize = 16,
-                Foreground = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(37, 99, 235)), // 진한 파란색
-                Background = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromArgb(230, 255, 255, 255)), // 반투명 흰색 배경
-                BorderThickness = new System.Windows.Thickness(0),
-                Cursor = System.Windows.Input.Cursors.Hand,
-                Focusable = false,
-                IsHitTestVisible = true
-            };
-            
-            // Modern style with shadow and hover effects
-            var style = new System.Windows.Style(typeof(System.Windows.Controls.Button));
-            var template = new System.Windows.Controls.ControlTemplate(typeof(System.Windows.Controls.Button));
-            var borderElement = new System.Windows.FrameworkElementFactory(typeof(System.Windows.Controls.Border));
-            borderElement.SetValue(System.Windows.Controls.Border.CornerRadiusProperty, new System.Windows.CornerRadius(13));
-            borderElement.SetValue(System.Windows.Controls.Border.BackgroundProperty, new System.Windows.TemplateBindingExtension(System.Windows.Controls.Button.BackgroundProperty));
-            borderElement.SetValue(System.Windows.Controls.Border.IsHitTestVisibleProperty, true);
-            
-            // Subtle shadow effect for better visibility
-            var shadowEffect = new System.Windows.Media.Effects.DropShadowEffect
-            {
-                Color = System.Windows.Media.Colors.Black,
-                Direction = 315,
-                ShadowDepth = 1,
-                BlurRadius = 3,
-                Opacity = 0.2
-            };
-            borderElement.SetValue(System.Windows.Controls.Border.EffectProperty, shadowEffect);
-            
-            var contentElement = new System.Windows.FrameworkElementFactory(typeof(System.Windows.Controls.ContentPresenter));
-            contentElement.SetValue(System.Windows.Controls.ContentPresenter.HorizontalAlignmentProperty, System.Windows.HorizontalAlignment.Center);
-            contentElement.SetValue(System.Windows.Controls.ContentPresenter.VerticalAlignmentProperty, System.Windows.VerticalAlignment.Center);
-            contentElement.SetValue(System.Windows.Controls.ContentPresenter.IsHitTestVisibleProperty, true);
-            borderElement.AppendChild(contentElement);
-            template.VisualTree = borderElement;
-            
-            // Add hover effect - slightly brighter icon color
-            var hoverTrigger = new System.Windows.Trigger
-            {
-                Property = System.Windows.Controls.Button.IsMouseOverProperty,
-                Value = true
-            };
-            hoverTrigger.Setters.Add(new System.Windows.Setter(System.Windows.Controls.Button.ForegroundProperty, 
-                new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(59, 130, 246)))); // 더 밝은 파란색
-            hoverTrigger.Setters.Add(new System.Windows.Setter(System.Windows.Controls.Button.BackgroundProperty,
-                new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromArgb(255, 255, 255, 255)))); // 완전히 불투명한 흰색
-            style.Triggers.Add(hoverTrigger);
-            
-            style.Setters.Add(new System.Windows.Setter(System.Windows.Controls.Button.TemplateProperty, template));
-            btn.Style = style;
-            
-            return btn;
-        }
-        
-        // 🎨 편집 버튼 생성
+        // ✏️ 편집 버튼 생성
         private System.Windows.Controls.Button CreateEditButton()
         {
             var btn = new System.Windows.Controls.Button
             {
-                Content = "🎨",
+                Content = "✏️",
                 Width = 26,
                 Height = 26,
                 FontSize = 16,
@@ -1816,33 +1814,67 @@ namespace ScreenshotDrag.Windows
                     FocusVisualStyle = null
                 };
 
-                // Create selection number display - larger and more prominent
-                var selectionNumber = new System.Windows.Controls.TextBlock
+                // Create selection number display - subtitle style with white text and black outline
+                // Using Grid with multiple TextBlocks to create proper stroke effect
+                var numberGrid = new Grid
                 {
-                    Text = "", // Will be set when selected
-                    FontSize = 32,
-                    FontWeight = System.Windows.FontWeights.Bold,
-                    Foreground = System.Windows.Media.Brushes.White,
-                    HorizontalAlignment = System.Windows.HorizontalAlignment.Center,
-                    VerticalAlignment = System.Windows.VerticalAlignment.Center,
-                    TextAlignment = System.Windows.TextAlignment.Center,
-                    Visibility = System.Windows.Visibility.Collapsed
-                };
-
-                // Create large circular background for the number - more prominent overlay
-                var numberBackground = new System.Windows.Controls.Border
-                {
-                    Child = selectionNumber,
-                    Background = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromArgb(200, 0, 0, 0)), // Semi-transparent black background
-                    Width = 60,
-                    Height = 60,
-                    CornerRadius = new System.Windows.CornerRadius(30), // Circular
-                    HorizontalAlignment = System.Windows.HorizontalAlignment.Center,
-                    VerticalAlignment = System.Windows.VerticalAlignment.Center,
-                    Margin = new System.Windows.Thickness(0),
+                    HorizontalAlignment = System.Windows.HorizontalAlignment.Right,
+                    VerticalAlignment = System.Windows.VerticalAlignment.Bottom,
+                    Margin = new System.Windows.Thickness(0, 0, 8, 8),
                     Visibility = System.Windows.Visibility.Collapsed,
                     IsHitTestVisible = false // 마우스 이벤트를 차단하지 않도록 설정
                 };
+
+                // Create black stroke TextBlocks in 8 directions (to simulate outline)
+                var strokeOffsets = new[]
+                {
+                    new System.Windows.Point(0, -1),   // Top
+                    new System.Windows.Point(1, -1),   // Top-Right
+                    new System.Windows.Point(1, 0),    // Right
+                    new System.Windows.Point(1, 1),     // Bottom-Right
+                    new System.Windows.Point(0, 1),     // Bottom
+                    new System.Windows.Point(-1, 1),    // Bottom-Left
+                    new System.Windows.Point(-1, 0),   // Left
+                    new System.Windows.Point(-1, -1)    // Top-Left
+                };
+
+                // List to store stroke TextBlocks for later text updates
+                var strokeTextBlocks = new List<System.Windows.Controls.TextBlock>();
+
+                foreach (var offset in strokeOffsets)
+                {
+                    var strokeText = new System.Windows.Controls.TextBlock
+                    {
+                        Text = "", // Will be set when selected
+                        FontSize = 20,
+                        FontWeight = System.Windows.FontWeights.Bold,
+                        Foreground = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(0, 0, 0)), // Black outline (#000000)
+                        HorizontalAlignment = System.Windows.HorizontalAlignment.Center,
+                        VerticalAlignment = System.Windows.VerticalAlignment.Center,
+                        TextAlignment = System.Windows.TextAlignment.Center,
+                        RenderTransform = new TranslateTransform(offset.X, offset.Y),
+                        IsHitTestVisible = false
+                    };
+                    numberGrid.Children.Add(strokeText);
+                    strokeTextBlocks.Add(strokeText);
+                }
+
+                // Create the main white text on top
+                var selectionNumber = new System.Windows.Controls.TextBlock
+                {
+                    Text = "", // Will be set when selected
+                    FontSize = 20,
+                    FontWeight = System.Windows.FontWeights.Bold,
+                    Foreground = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(255, 255, 255)), // White text (#FFFFFF)
+                    HorizontalAlignment = System.Windows.HorizontalAlignment.Center,
+                    VerticalAlignment = System.Windows.VerticalAlignment.Center,
+                    TextAlignment = System.Windows.TextAlignment.Center,
+                    IsHitTestVisible = false
+                };
+                numberGrid.Children.Add(selectionNumber);
+
+                // Store Grid as FrameworkElement for later updates
+                System.Windows.FrameworkElement numberBackground = numberGrid;
 
                 // ==================== DELETE BUTTON ====================
                 var deleteBtn = CreateSimpleDeleteButton();
@@ -1867,13 +1899,10 @@ namespace ScreenshotDrag.Windows
                     System.Diagnostics.Debug.WriteLine("🖱️ DELETE MouseEnter!");
                 };
                 
-                // ==================== RENAME BUTTON (PENCIL) ====================
-                var renameBtn = CreateRenameButton();
-                // Margin은 CreateRenameButton()에서 이미 설정됨 (0, 5, 75, 0)
-                
-                // ==================== EDIT BUTTON (PALETTE) ====================
+                // ==================== EDIT BUTTON (PALETTE) - Moved to rename position ====================
                 var editBtn = CreateEditButton();
-                // Margin은 CreateEditButton()에서 이미 설정됨 (0, 5, 40, 0)
+                // Edit 버튼을 Rename 버튼 자리로 이동 (Margin 조정: 0, 5, 75, 0)
+                editBtn.Margin = new System.Windows.Thickness(0, 5, 75, 0);
                 
                 // Create grid with Row/Column definitions for proper layout
                 var thumbnailGrid = new System.Windows.Controls.Grid
@@ -1953,31 +1982,6 @@ namespace ScreenshotDrag.Windows
                     deleteBtn.Foreground = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromArgb(255, 220, 38, 38)); // 원래 빨간색
                 };
                 
-                // ==================== RENAME BUTTON EVENT ====================
-                renameBtn.PreviewMouseLeftButtonDown += (s, e) => {
-                    System.Diagnostics.Debug.WriteLine("✏️ RENAME PreviewMouseLeftButtonDown");
-                    e.Handled = true;
-                    
-                    var idx = _thumbnailBorders.IndexOf(borderContainer);
-                    if (idx >= 0) RenameThumbnail(idx, renameBtn);
-                };
-                
-                renameBtn.Click += (s, e) => {
-                    System.Diagnostics.Debug.WriteLine("✏️ RENAME Click");
-                    e.Handled = true;
-                    
-                    var idx = _thumbnailBorders.IndexOf(borderContainer);
-                    if (idx >= 0) RenameThumbnail(idx, renameBtn);
-                };
-                
-                renameBtn.MouseEnter += (s, e) => {
-                    renameBtn.Foreground = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromArgb(255, 96, 165, 250)); // 더 밝은 파란색
-                };
-                
-                renameBtn.MouseLeave += (s, e) => {
-                    renameBtn.Foreground = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromArgb(255, 59, 130, 246)); // 원래 파란색
-                };
-                
                 // ==================== EDIT BUTTON EVENT ====================
                 // PreviewMouseLeftButtonDown은 제거 - Click 이벤트만 사용
                 
@@ -2034,17 +2038,133 @@ namespace ScreenshotDrag.Windows
                 _selectionNumbers.Insert(0, selectionNumber);
                 
                 // 버튼들을 Canvas에 직접 추가 (Border 밖으로)
-                // 순서: Rename (왼쪽) → Edit (중간) → Delete (오른쪽)
-                _thumbnailRenameButtons.Insert(0, renameBtn);
+                // 순서: Edit (왼쪽) → Delete (오른쪽)
                 _thumbnailEditButtons.Insert(0, editBtn);
                 _thumbnailDeleteButtons.Insert(0, deleteBtn);
                 
                 // 버튼들을 Canvas에 추가 (나중에 위치는 UpdateThumbnailPositions에서 설정)
-                CapturedImagesPanel.Children.Add(renameBtn);
                 CapturedImagesPanel.Children.Add(editBtn);
                 CapturedImagesPanel.Children.Add(deleteBtn);
-                System.Windows.Controls.Panel.SetZIndex(renameBtn, 2000);
                 System.Windows.Controls.Panel.SetZIndex(editBtn, 2000);
+                
+                // 초기 상태: 버튼들을 숨김
+                editBtn.Visibility = System.Windows.Visibility.Collapsed;
+                deleteBtn.Visibility = System.Windows.Visibility.Collapsed;
+                
+                // 썸네일 호버 시 버튼 표시/숨김
+                borderContainer.MouseEnter += (s, e) => {
+                    var idx = _thumbnailBorders.IndexOf(borderContainer);
+                    if (idx >= 0 && idx < _thumbnailEditButtons.Count && idx < _thumbnailDeleteButtons.Count)
+                    {
+                        _thumbnailEditButtons[idx].Visibility = System.Windows.Visibility.Visible;
+                        _thumbnailDeleteButtons[idx].Visibility = System.Windows.Visibility.Visible;
+                    }
+                };
+                
+                borderContainer.MouseLeave += (s, e) => {
+                    var idx = _thumbnailBorders.IndexOf(borderContainer);
+                    if (idx >= 0 && idx < _thumbnailEditButtons.Count && idx < _thumbnailDeleteButtons.Count)
+                    {
+                        // 버튼 위에 마우스가 있는지 확인 (버튼 위에 있으면 숨기지 않음)
+                        var editBtn = _thumbnailEditButtons[idx];
+                        var deleteBtn = _thumbnailDeleteButtons[idx];
+                        
+                        var mousePos = System.Windows.Input.Mouse.GetPosition(CapturedImagesPanel);
+                        var editLeft = System.Windows.Controls.Canvas.GetLeft(editBtn);
+                        var editTop = System.Windows.Controls.Canvas.GetTop(editBtn);
+                        var deleteLeft = System.Windows.Controls.Canvas.GetLeft(deleteBtn);
+                        var deleteTop = System.Windows.Controls.Canvas.GetTop(deleteBtn);
+                        
+                        var editBtnBounds = new System.Windows.Rect(
+                            !double.IsNaN(editLeft) ? editLeft : 0,
+                            !double.IsNaN(editTop) ? editTop : 0,
+                            editBtn.ActualWidth,
+                            editBtn.ActualHeight
+                        );
+                        var deleteBtnBounds = new System.Windows.Rect(
+                            !double.IsNaN(deleteLeft) ? deleteLeft : 0,
+                            !double.IsNaN(deleteTop) ? deleteTop : 0,
+                            deleteBtn.ActualWidth,
+                            deleteBtn.ActualHeight
+                        );
+                        
+                        if (!editBtnBounds.Contains(mousePos) && !deleteBtnBounds.Contains(mousePos))
+                        {
+                            editBtn.Visibility = System.Windows.Visibility.Collapsed;
+                            deleteBtn.Visibility = System.Windows.Visibility.Collapsed;
+                        }
+                    }
+                };
+                
+                // 버튼 위에 마우스가 있을 때도 유지되도록
+                editBtn.MouseEnter += (s, e) => {
+                    var idx = _thumbnailEditButtons.IndexOf(editBtn);
+                    if (idx >= 0 && idx < _thumbnailDeleteButtons.Count)
+                    {
+                        _thumbnailEditButtons[idx].Visibility = System.Windows.Visibility.Visible;
+                        _thumbnailDeleteButtons[idx].Visibility = System.Windows.Visibility.Visible;
+                    }
+                };
+                
+                deleteBtn.MouseEnter += (s, e) => {
+                    var idx = _thumbnailDeleteButtons.IndexOf(deleteBtn);
+                    if (idx >= 0 && idx < _thumbnailEditButtons.Count)
+                    {
+                        _thumbnailEditButtons[idx].Visibility = System.Windows.Visibility.Visible;
+                        _thumbnailDeleteButtons[idx].Visibility = System.Windows.Visibility.Visible;
+                    }
+                };
+                
+                // 버튼에서 마우스가 떠날 때 숨김 (썸네일 위에 있지 않으면)
+                editBtn.MouseLeave += (s, e) => {
+                    var idx = _thumbnailEditButtons.IndexOf(editBtn);
+                    if (idx >= 0 && idx < _thumbnailBorders.Count)
+                    {
+                        var mousePos = System.Windows.Input.Mouse.GetPosition(CapturedImagesPanel);
+                        var borderLeft = System.Windows.Controls.Canvas.GetLeft(_thumbnailBorders[idx]);
+                        var borderTop = System.Windows.Controls.Canvas.GetTop(_thumbnailBorders[idx]);
+                        var borderContainerBounds = new System.Windows.Rect(
+                            !double.IsNaN(borderLeft) ? borderLeft : 0,
+                            !double.IsNaN(borderTop) ? borderTop : 0,
+                            _thumbnailBorders[idx].ActualWidth,
+                            _thumbnailBorders[idx].ActualHeight
+                        );
+                        
+                        if (!borderContainerBounds.Contains(mousePos))
+                        {
+                            if (idx < _thumbnailDeleteButtons.Count)
+                            {
+                                _thumbnailEditButtons[idx].Visibility = System.Windows.Visibility.Collapsed;
+                                _thumbnailDeleteButtons[idx].Visibility = System.Windows.Visibility.Collapsed;
+                            }
+                        }
+                    }
+                };
+                
+                deleteBtn.MouseLeave += (s, e) => {
+                    var idx = _thumbnailDeleteButtons.IndexOf(deleteBtn);
+                    if (idx >= 0 && idx < _thumbnailBorders.Count)
+                    {
+                        var mousePos = System.Windows.Input.Mouse.GetPosition(CapturedImagesPanel);
+                        var borderLeft = System.Windows.Controls.Canvas.GetLeft(_thumbnailBorders[idx]);
+                        var borderTop = System.Windows.Controls.Canvas.GetTop(_thumbnailBorders[idx]);
+                        var borderContainerBounds = new System.Windows.Rect(
+                            !double.IsNaN(borderLeft) ? borderLeft : 0,
+                            !double.IsNaN(borderTop) ? borderTop : 0,
+                            _thumbnailBorders[idx].ActualWidth,
+                            _thumbnailBorders[idx].ActualHeight
+                        );
+                        
+                        if (!borderContainerBounds.Contains(mousePos))
+                        {
+                            if (idx < _thumbnailEditButtons.Count)
+                            {
+                                _thumbnailEditButtons[idx].Visibility = System.Windows.Visibility.Collapsed;
+                                _thumbnailDeleteButtons[idx].Visibility = System.Windows.Visibility.Collapsed;
+                            }
+                        }
+                    }
+                };
                 System.Windows.Controls.Panel.SetZIndex(deleteBtn, 2000);
                 
                 // 디버그 정보 출력
@@ -2081,7 +2201,7 @@ namespace ScreenshotDrag.Windows
                     {
                         // 선택 안 된 썸네일은 파란색으로 표시 (드래그 가능 표시) + 그림자 효과
                         borderContainer.BorderBrush = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromArgb(255, 59, 130, 246)); // Bright blue
-                        borderContainer.BorderThickness = new System.Windows.Thickness(2);
+                        borderContainer.BorderThickness = new System.Windows.Thickness(4); // Thicker border for clear feedback
                         borderContainer.Effect = new System.Windows.Media.Effects.DropShadowEffect
                         {
                             Color = System.Windows.Media.Color.FromArgb(255, 59, 130, 246),
@@ -2146,16 +2266,9 @@ namespace ScreenshotDrag.Windows
                             return; // Don't handle - let button handle it
                         }
                         
-                        if (source == renameBtn)
-                        {
-                            System.Diagnostics.Debug.WriteLine("✏️ CLICK ON RENAME BUTTON - IGNORING THUMBNAIL SELECTION (NOT HANDLING EVENT!)");
-                            // ❌ e.Handled = true를 설정하지 않음! 버튼 이벤트가 발생하도록 허용
-                            return; // Don't handle - let button handle it
-                        }
-                        
                         // Check if this is a child of any button
                         var parent = System.Windows.Media.VisualTreeHelper.GetParent(source);
-                        if (parent == deleteBtn || parent == editBtn || parent == renameBtn)
+                        if (parent == deleteBtn || parent == editBtn)
                         {
                             System.Diagnostics.Debug.WriteLine("🔘 CLICK ON BUTTON CHILD - IGNORING THUMBNAIL SELECTION (NOT HANDLING EVENT!)");
                             // ❌ e.Handled = true를 설정하지 않음! 버튼 이벤트가 발생하도록 허용
@@ -2279,11 +2392,11 @@ namespace ScreenshotDrag.Windows
                             newImage.Cursor = System.Windows.Input.Cursors.Hand;
                             
                             // Restore visual state after drag
-                            borderContainer.BorderBrush = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromArgb(255, 255, 0, 0)); // Red
-                            borderContainer.BorderThickness = new System.Windows.Thickness(2);
+                            borderContainer.BorderBrush = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(30, 58, 138)); // Dark blue (#1E3A8A - multi-capture color)
+                            borderContainer.BorderThickness = new System.Windows.Thickness(4); // Thicker border for clear feedback
                             borderContainer.Effect = new System.Windows.Media.Effects.DropShadowEffect
                             {
-                                Color = System.Windows.Media.Color.FromArgb(255, 255, 0, 0),
+                                Color = System.Windows.Media.Color.FromRgb(30, 58, 138), // Dark blue (#1E3A8A - multi-capture color)
                                 BlurRadius = 6,
                                 ShadowDepth = 0,
                                 Opacity = 0.6
@@ -2836,20 +2949,9 @@ namespace ScreenshotDrag.Windows
                     }
                 }
                 
-                // Clean up temp files after a delay
-                System.Threading.Tasks.Task.Delay(2000).ContinueWith(_ => {
-                    foreach (var tempFile in tempFiles)
-                    {
-                        try
-                        {
-                            if (File.Exists(tempFile))
-                            {
-                                File.Delete(tempFile);
-                            }
-                        }
-                        catch { }
-                    }
-                });
+                // Note: Temp files are not deleted automatically
+                // Windows will clean up temp files periodically, and deleting them too early
+                // can cause issues with applications (like Slack) that need time to read the files
             }
             catch (Exception ex)
             {
@@ -3024,7 +3126,7 @@ namespace ScreenshotDrag.Windows
             _selectionOrder.Clear();
             _selectionNumberBackgrounds.Clear();
             _selectionNumbers.Clear();
-            _thumbnailRenameButtons.Clear();
+            // Rename button removed - no longer needed
             _thumbnailEditButtons.Clear();
             _thumbnailDeleteButtons.Clear();
             
@@ -3437,6 +3539,42 @@ namespace ScreenshotDrag.Windows
 
         private IntPtr HwndSourceHook(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
         {
+            // Handle WM_MOUSEACTIVATE to allow window activation on click
+            const int WM_MOUSEACTIVATE = 0x0021;
+            const int MA_ACTIVATE = 1;
+            
+            if (msg == WM_MOUSEACTIVATE)
+            {
+                // If WS_EX_NOACTIVATE is set, temporarily remove it and allow activation
+                try
+                {
+                    IntPtr currentStyle = GetWindowLong(hwnd, GWL_EXSTYLE);
+                    if ((currentStyle.ToInt64() & WS_EX_NOACTIVATE) != 0)
+                    {
+                        // Temporarily remove WS_EX_NOACTIVATE
+                        IntPtr tempStyle = new IntPtr(currentStyle.ToInt64() & ~WS_EX_NOACTIVATE);
+                        SetWindowLong(hwnd, GWL_EXSTYLE, tempStyle);
+                        
+                        // Allow activation
+                        System.Threading.Tasks.Task.Delay(50).ContinueWith(_ =>
+                        {
+                            this.Dispatcher.Invoke(() =>
+                            {
+                                // Restore WS_EX_NOACTIVATE but keep window on top
+                                SetWindowLong(hwnd, GWL_EXSTYLE, currentStyle);
+                                SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW);
+                            });
+                        });
+                    }
+                    // Return MA_ACTIVATE to allow normal activation
+                    return new IntPtr(MA_ACTIVATE);
+                }
+                catch
+                {
+                    return new IntPtr(MA_ACTIVATE);
+                }
+            }
+            
             if (msg == Constants.WM_HOTKEY)
             {
                 HotKeyPressed?.Invoke();
@@ -3545,8 +3683,8 @@ namespace ScreenshotDrag.Windows
             _selectedThumbnailIndices.Add(index);
             
             // ✅ BorderBrush와 BorderThickness를 명시적으로 설정
-            _thumbnailBorders[index].BorderBrush = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromArgb(255, 255, 0, 0)); // Red
-            _thumbnailBorders[index].BorderThickness = new System.Windows.Thickness(2);
+            _thumbnailBorders[index].BorderBrush = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(30, 58, 138)); // Dark blue (#1E3A8A - multi-capture color)
+            _thumbnailBorders[index].BorderThickness = new System.Windows.Thickness(4); // Thicker border for clear feedback
             _thumbnailBorders[index].Style = _cachedSelectedThumbnailBorderStyle;
 
             // Add to selection order if not already present
@@ -3591,8 +3729,8 @@ namespace ScreenshotDrag.Windows
                 _selectedThumbnailIndices.Add(index);
                 
                 // ✅ BorderBrush와 BorderThickness를 명시적으로 설정 (SelectThumbnail과 동일하게)
-                _thumbnailBorders[index].BorderBrush = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromArgb(255, 255, 0, 0)); // Red
-                _thumbnailBorders[index].BorderThickness = new System.Windows.Thickness(2);
+                _thumbnailBorders[index].BorderBrush = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(30, 58, 138)); // Dark blue (#1E3A8A - multi-capture color)
+                _thumbnailBorders[index].BorderThickness = new System.Windows.Thickness(4); // Thicker border for clear feedback
                 _thumbnailBorders[index].Style = _cachedSelectedThumbnailBorderStyle;
                 
                 // Add to selection order if not already present
@@ -3650,8 +3788,8 @@ namespace ScreenshotDrag.Windows
                 _selectedThumbnailIndices.Add(i);
                 
                 // ✅ BorderBrush와 BorderThickness를 명시적으로 설정
-                _thumbnailBorders[i].BorderBrush = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromArgb(255, 255, 0, 0)); // Red
-                _thumbnailBorders[i].BorderThickness = new System.Windows.Thickness(2);
+                _thumbnailBorders[i].BorderBrush = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(30, 58, 138)); // Dark blue (#1E3A8A - multi-capture color)
+                _thumbnailBorders[i].BorderThickness = new System.Windows.Thickness(4); // Thicker border for clear feedback
                 _thumbnailBorders[i].Style = _cachedSelectedThumbnailBorderStyle;
                 _selectionOrder.Add(i); // Add in index order for select all
             }
@@ -3679,6 +3817,20 @@ namespace ScreenshotDrag.Windows
                     _selectionNumberBackgrounds[i].Visibility = System.Windows.Visibility.Collapsed;
                     _selectionNumbers[i].Visibility = System.Windows.Visibility.Collapsed; // TextBlock도 명시적으로 숨김
                     _selectionNumbers[i].Text = ""; // 텍스트도 초기화
+                    
+                    // Update all TextBlocks in Grid (8 stroke + 1 white)
+                    var backgroundElement = _selectionNumberBackgrounds[i];
+                    if (backgroundElement is Grid numberGrid)
+                    {
+                        foreach (var child in numberGrid.Children)
+                        {
+                            if (child is System.Windows.Controls.TextBlock textBlock)
+                            {
+                                textBlock.Text = "";
+                            }
+                        }
+                    }
+                    
                     System.Diagnostics.Debug.WriteLine($"🔢 Hiding number for thumbnail index {i}");
                 }
             }
@@ -3691,11 +3843,36 @@ namespace ScreenshotDrag.Windows
                 
                 if (index >= 0 && index < _selectionNumberBackgrounds.Count && _selectedThumbnailIndices.Contains(index))
                 {
+                    var numberText = (i + 1).ToString(); // 1, 2, 3, 4...
+                    
                     _selectionNumberBackgrounds[index].Visibility = System.Windows.Visibility.Visible;
                     _selectionNumbers[index].Visibility = System.Windows.Visibility.Visible;
-                    _selectionNumbers[index].Text = (i + 1).ToString(); // 1, 2, 3, 4...
+                    _selectionNumbers[index].Text = numberText;
                     
-                    System.Diagnostics.Debug.WriteLine($"✅ Showing number {i + 1} for thumbnail index {index}");
+                    // Update all TextBlocks in Grid (8 stroke + 1 white) with the same number
+                    var backgroundElement = _selectionNumberBackgrounds[index];
+                    if (backgroundElement is Grid numberGrid)
+                    {
+                        foreach (var child in numberGrid.Children)
+                        {
+                            if (child is System.Windows.Controls.TextBlock textBlock)
+                            {
+                                textBlock.Text = numberText;
+                            }
+                        }
+                    }
+                    else if (backgroundElement is System.Windows.Controls.Border border && border.Child is Grid borderGrid)
+                    {
+                        foreach (var child in borderGrid.Children)
+                        {
+                            if (child is System.Windows.Controls.TextBlock textBlock)
+                            {
+                                textBlock.Text = numberText;
+                            }
+                        }
+                    }
+                    
+                    System.Diagnostics.Debug.WriteLine($"✅ Showing number {numberText} for thumbnail index {index}");
                 }
                 else
                 {
@@ -3723,10 +3900,7 @@ namespace ScreenshotDrag.Windows
             CapturedImagesPanel.Children.Remove(borderToRemove);
             
             // Remove buttons from Canvas
-            if (index < _thumbnailRenameButtons.Count)
-            {
-                CapturedImagesPanel.Children.Remove(_thumbnailRenameButtons[index]);
-            }
+            // Rename button removed - no longer needed
             if (index < _thumbnailEditButtons.Count)
             {
                 CapturedImagesPanel.Children.Remove(_thumbnailEditButtons[index]);
@@ -3742,7 +3916,7 @@ namespace ScreenshotDrag.Windows
             _thumbnailBitmaps.RemoveAt(index);
             _selectionNumberBackgrounds.RemoveAt(index);
             _selectionNumbers.RemoveAt(index);
-            _thumbnailRenameButtons.RemoveAt(index);
+            // Rename button removed - no longer needed
             _thumbnailEditButtons.RemoveAt(index);
             _thumbnailDeleteButtons.RemoveAt(index);
 
@@ -3801,178 +3975,7 @@ namespace ScreenshotDrag.Windows
             System.Diagnostics.Debug.WriteLine($"✅ Thumbnail deleted. Remaining: {_thumbnailBorders.Count}");
         }
         
-        private void RenameThumbnail(int index, System.Windows.Controls.Button renameButton)
-        {
-            if (index < 0 || index >= _thumbnailFilePaths.Count) return;
-            
-            string currentPath = _thumbnailFilePaths[index];
-            if (string.IsNullOrEmpty(currentPath) || !File.Exists(currentPath))
-            {
-                MessageBox.Show("Cannot rename: File not saved yet.", "Rename", MessageBoxButton.OK, MessageBoxImage.Warning);
-                return;
-            }
-            
-            string currentFileName = Path.GetFileNameWithoutExtension(currentPath);
-            string directory = Path.GetDirectoryName(currentPath) ?? "";
-            string extension = Path.GetExtension(currentPath);
-            
-            // Get the thumbnail border container position
-            if (index >= _thumbnailBorders.Count) return;
-            
-            var borderContainer = _thumbnailBorders[index];
-            if (borderContainer == null) return;
-            
-            var thumbnailPosition = borderContainer.PointToScreen(new System.Windows.Point(0, 0));
-            
-            // Create a borderless popup window above the thumbnail
-            var popup = new Window
-            {
-                WindowStyle = WindowStyle.None,
-                AllowsTransparency = true,
-                Background = System.Windows.Media.Brushes.Transparent,
-                ShowInTaskbar = false,
-                Topmost = true,
-                Width = 300,
-                Height = 100,
-                Left = thumbnailPosition.X + (borderContainer.ActualWidth / 2) - 150,  // Center above thumbnail
-                Top = thumbnailPosition.Y - 110     // Above thumbnail
-            };
-            
-            var border = new System.Windows.Controls.Border
-            {
-                Background = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(45, 45, 48)),
-                BorderBrush = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(59, 130, 246)),
-                BorderThickness = new Thickness(2),
-                CornerRadius = new System.Windows.CornerRadius(8),
-                Padding = new Thickness(10)
-            };
-            
-            var stackPanel = new System.Windows.Controls.StackPanel();
-            
-            var textBox = new System.Windows.Controls.TextBox
-            {
-                Text = currentFileName,
-                FontSize = 13,
-                Padding = new Thickness(6),
-                Margin = new Thickness(0, 0, 0, 8),
-                Background = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(60, 60, 65)),
-                Foreground = System.Windows.Media.Brushes.White,
-                BorderBrush = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(80, 80, 85)),
-                BorderThickness = new Thickness(1)
-            };
-            
-            var buttonGrid = new System.Windows.Controls.Grid();
-            buttonGrid.ColumnDefinitions.Add(new System.Windows.Controls.ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            buttonGrid.ColumnDefinitions.Add(new System.Windows.Controls.ColumnDefinition { Width = GridLength.Auto });
-            buttonGrid.ColumnDefinitions.Add(new System.Windows.Controls.ColumnDefinition { Width = GridLength.Auto });
-            
-            var okBtn = new System.Windows.Controls.Button
-            {
-                Content = "✓",
-                Width = 50,
-                Height = 35,
-                Margin = new Thickness(0, 0, 8, 0),
-                Background = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(34, 197, 94)),
-                Foreground = System.Windows.Media.Brushes.White,
-                BorderThickness = new Thickness(0),
-                FontWeight = System.Windows.FontWeights.Bold,
-                FontSize = 16,
-                Cursor = System.Windows.Input.Cursors.Hand
-            };
-            System.Windows.Controls.Grid.SetColumn(okBtn, 1);
-            
-            var cancelBtn = new System.Windows.Controls.Button
-            {
-                Content = "✕",
-                Width = 50,
-                Height = 35,
-                Background = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(220, 38, 38)),
-                Foreground = System.Windows.Media.Brushes.White,
-                BorderThickness = new Thickness(0),
-                FontWeight = System.Windows.FontWeights.Bold,
-                FontSize = 16,
-                Cursor = System.Windows.Input.Cursors.Hand
-            };
-            System.Windows.Controls.Grid.SetColumn(cancelBtn, 2);
-            
-            buttonGrid.Children.Add(okBtn);
-            buttonGrid.Children.Add(cancelBtn);
-            
-            stackPanel.Children.Add(textBox);
-            stackPanel.Children.Add(buttonGrid);
-            border.Child = stackPanel;
-            popup.Content = border;
-            
-            // OK button handler
-            okBtn.Click += (s, e) =>
-            {
-                string newFileName = textBox.Text.Trim();
-                
-                if (string.IsNullOrEmpty(newFileName) || newFileName == currentFileName)
-                {
-                    popup.Close();
-                    return;
-                }
-                
-                // Validate filename
-                char[] invalidChars = Path.GetInvalidFileNameChars();
-                if (newFileName.IndexOfAny(invalidChars) >= 0)
-                {
-                    MessageBox.Show("File name contains invalid characters.", "Rename", MessageBoxButton.OK, MessageBoxImage.Warning);
-                    return;
-                }
-                
-                string newPath = Path.Combine(directory, newFileName + extension);
-                
-                if (File.Exists(newPath))
-                {
-                    MessageBox.Show("A file with that name already exists.", "Rename", MessageBoxButton.OK, MessageBoxImage.Warning);
-                    return;
-                }
-                
-                try
-                {
-                    File.Move(currentPath, newPath);
-                    _thumbnailFilePaths[index] = newPath;
-                    System.Diagnostics.Debug.WriteLine($"✅ File renamed: {currentFileName} → {newFileName}");
-                    popup.Close();
-                }
-                catch (Exception ex)
-                {
-                    MessageBox.Show($"Failed to rename file:\n{ex.Message}", "Error", MessageBoxButton.OK, MessageBoxImage.Error);
-                }
-            };
-            
-            // Cancel button handler
-            cancelBtn.Click += (s, e) =>
-            {
-                popup.Close();
-            };
-            
-            // Enter key to confirm
-            textBox.KeyDown += (s, e) =>
-            {
-                if (e.Key == System.Windows.Input.Key.Enter)
-                {
-                    okBtn.RaiseEvent(new System.Windows.RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
-                }
-                else if (e.Key == System.Windows.Input.Key.Escape)
-                {
-                    popup.Close();
-                }
-            };
-            
-            // Focus and select text when loaded
-            popup.Loaded += (s, e) =>
-            {
-                textBox.Focus();
-                textBox.SelectAll();
-            };
-            
-            // Don't close on deactivate - let user click buttons
-            
-            popup.Show();
-        }
+        // RenameThumbnail function removed - no longer needed
 
         private void UpdateThumbnailPositions()
         {
@@ -4039,20 +4042,14 @@ namespace ScreenshotDrag.Windows
                 System.Windows.Controls.Canvas.SetTop(border, y);
                 
                 // 버튼 위치 업데이트 (Border 상단 외곽 테두리에 배치)
-                // 연필: 썸네일 왼쪽 끝, 에디터: 썸네일 가운데, 삭제: 썸네일 오른쪽 끝
+                // 에디터: 썸네일 왼쪽 끝, 삭제: 썸네일 오른쪽 끝
                 // 빨간색 Border의 안쪽을 기준으로 배치
-                if (i < _thumbnailRenameButtons.Count && i < _thumbnailEditButtons.Count && i < _thumbnailDeleteButtons.Count)
+                if (i < _thumbnailEditButtons.Count && i < _thumbnailDeleteButtons.Count)
                 {
-                    var renameBtn = _thumbnailRenameButtons[i];
                     var editBtn = _thumbnailEditButtons[i];
                     var deleteBtn = _thumbnailDeleteButtons[i];
                     
                     // 버튼이 Canvas에 있는지 확인하고 없으면 추가
-                    if (!CapturedImagesPanel.Children.Contains(renameBtn))
-                    {
-                        CapturedImagesPanel.Children.Add(renameBtn);
-                        System.Windows.Controls.Panel.SetZIndex(renameBtn, 2000);
-                    }
                     if (!CapturedImagesPanel.Children.Contains(editBtn))
                     {
                         CapturedImagesPanel.Children.Add(editBtn);
@@ -4064,44 +4061,41 @@ namespace ScreenshotDrag.Windows
                         System.Windows.Controls.Panel.SetZIndex(deleteBtn, 2000);
                     }
                     
-                    // 버튼이 보이도록 Visibility 설정
-                    renameBtn.Visibility = System.Windows.Visibility.Visible;
-                    editBtn.Visibility = System.Windows.Visibility.Visible;
-                    deleteBtn.Visibility = System.Windows.Visibility.Visible;
+                    // ❌ Visibility를 여기서 설정하지 않음 - hover 이벤트에서만 관리
+                    // editBtn.Visibility와 deleteBtn.Visibility는 CreateThumbnail과 hover 이벤트에서만 변경됨
                     
                     const int BUTTON_SIZE = 26;
-                    const int BUTTON_OFFSET_Y = -13; // Border 위로 절반 정도 올라가게
-                    const int BORDER_THICKNESS = 2; // Border 두께 (빨간색 테두리)
-                    const int BUTTON_RIGHT_OFFSET = 8; // 모든 버튼을 오른쪽으로 조금 이동
                     
-                    double buttonY = y + BUTTON_OFFSET_Y;
+                    // borderContainer의 실제 구조 계산
+                    // borderContainer.Margin = (5, 8, 5, 8) - 좌우 5px, 상하 8px
+                    // x, y는 borderContainer의 왼쪽 상단 모서리 위치 (Canvas 좌표)
+                    const double CONTAINER_MARGIN_LEFT = 5.0;
                     
-                    // Border의 내부 영역 시작점 (Border 두께를 고려)
-                    double borderInnerLeft = x + BORDER_THICKNESS;
-                    double borderInnerRight = x + THUMBNAIL_WIDTH - BORDER_THICKNESS;
-                    double borderInnerWidth = borderInnerRight - borderInnerLeft;
-                    double borderCenter = borderInnerLeft + borderInnerWidth / 2;
+                    // 썸네일 이미지 영역의 실제 좌표 계산
+                    // 썸네일 이미지 영역의 왼쪽 상단 = (x + Margin.Left, y + Margin.Top)
+                    double imageAreaLeft = x + CONTAINER_MARGIN_LEFT;
+                    double imageAreaRight = imageAreaLeft + THUMBNAIL_WIDTH;
                     
-                    // 연필 버튼: 빨간색 Border의 왼쪽 끝 안쪽에 정렬 + 오른쪽으로 조금 이동
-                    double renameBtnX = borderInnerLeft + BUTTON_RIGHT_OFFSET;
-                    System.Windows.Controls.Canvas.SetLeft(renameBtn, renameBtnX);
-                    System.Windows.Controls.Canvas.SetTop(renameBtn, buttonY);
+                    // 버튼 Y 위치: borderContainer 위쪽 중앙
+                    double buttonY = y - (BUTTON_SIZE / 2.0);
                     
-                    // 에디터 버튼: 빨간색 Border의 완전 가운데에 정렬 (버튼 중심이 Border 중심에 맞춤) + 오른쪽으로 조금 이동
-                    double editBtnX = borderCenter - BUTTON_SIZE / 2 + BUTTON_RIGHT_OFFSET;
+                    // 에디터 버튼: 썸네일 이미지 영역의 왼쪽 끝에 정확히 배치 (더 위로)
+                    double editBtnX = imageAreaLeft;
+                    double editBtnY = buttonY - 10; // 10px 위로 (미세 조정)
                     System.Windows.Controls.Canvas.SetLeft(editBtn, editBtnX);
-                    System.Windows.Controls.Canvas.SetTop(editBtn, buttonY);
+                    System.Windows.Controls.Canvas.SetTop(editBtn, editBtnY);
                     
-                    // 삭제 버튼: 빨간색 Border의 오른쪽 끝 안쪽에 정렬 (버튼 오른쪽 끝이 Border 오른쪽 끝에 맞춤) + 오른쪽으로 조금 이동
-                    double deleteBtnX = borderInnerRight - BUTTON_SIZE + BUTTON_RIGHT_OFFSET;
+                    // 삭제 버튼: 썸네일 이미지 영역의 오른쪽 끝에 정확히 배치 (버튼 오른쪽 끝이 이미지 오른쪽 끝에 맞춤)
+                    double deleteBtnX = imageAreaRight - BUTTON_SIZE + 3; // 3px 오른쪽으로 이동
+                    double deleteBtnY = buttonY - 5; // 5px 위로 (미세 조정)
                     System.Windows.Controls.Canvas.SetLeft(deleteBtn, deleteBtnX);
-                    System.Windows.Controls.Canvas.SetTop(deleteBtn, buttonY);
+                    System.Windows.Controls.Canvas.SetTop(deleteBtn, deleteBtnY);
                     
-                    System.Diagnostics.Debug.WriteLine($"✅ Updated button positions for thumbnail {i}: Rename({renameBtnX}, {buttonY}), Edit({editBtnX}, {buttonY}), Delete({deleteBtnX}, {buttonY})");
+                    System.Diagnostics.Debug.WriteLine($"✅ Updated button positions for thumbnail {i}: Edit({editBtnX}, {buttonY}), Delete({deleteBtnX}, {buttonY})");
                 }
                 else
                 {
-                    System.Diagnostics.Debug.WriteLine($"⚠️ Missing buttons for thumbnail {i}: RenameButtons.Count={_thumbnailRenameButtons.Count}, EditButtons.Count={_thumbnailEditButtons.Count}, DeleteButtons.Count={_thumbnailDeleteButtons.Count}");
+                    System.Diagnostics.Debug.WriteLine($"⚠️ Missing buttons for thumbnail {i}: EditButtons.Count={_thumbnailEditButtons.Count}, DeleteButtons.Count={_thumbnailDeleteButtons.Count}");
                 }
                 
                 System.Diagnostics.Debug.WriteLine($"📍 Canvas Thumbnail {currentIndex} (list index {i}): row={row}, col={col}, x={x}, y={y}");
@@ -4190,33 +4184,41 @@ namespace ScreenshotDrag.Windows
 
         private void CapturedImagesPanel_MouseLeftButtonDown(object sender, System.Windows.Input.MouseButtonEventArgs e)
         {
-            System.Diagnostics.Debug.WriteLine($"🖱️ MouseLeftButtonDown - Sender: {sender?.GetType().Name}, OriginalSource: {e.OriginalSource?.GetType().Name ?? "null"}");
-            
             // Check if clicking on empty space (not on any thumbnail)
             var clickedElement = e.OriginalSource as System.Windows.DependencyObject;
             
             if (clickedElement == null)
             {
-                System.Diagnostics.Debug.WriteLine("⚠️ Clicked element is null");
                 return;
             }
             
+            // Quick check: if clicking directly on Canvas, start selection immediately
+            if (clickedElement == CapturedImagesPanel)
+            {
+                StartRangeSelection(e);
+                e.Handled = true;
+                return;
+            }
+            
+            // Optimized ancestor search - only check if needed
             var border = FindAncestor<System.Windows.Controls.Border>(clickedElement);
             var image = FindAncestor<System.Windows.Controls.Image>(clickedElement);
-            
-            System.Diagnostics.Debug.WriteLine($"🔍 Found Border: {border != null}, Is in list: {(border != null && _thumbnailBorders.Contains(border))}, Found Image: {image != null}");
             
             // If clicking on a thumbnail (Border or Image inside it), don't start range selection
             if ((border != null && _thumbnailBorders.Contains(border)) || image != null)
             {
-                System.Diagnostics.Debug.WriteLine("👆 Clicked on thumbnail - skipping range selection, allowing thumbnail drag");
                 // Don't handle the event - let it bubble to thumbnail's handler for drag
                 return;
             }
             
             // Clicking on empty space - start range selection
-            System.Diagnostics.Debug.WriteLine("🎯 Starting range selection on empty space");
+            StartRangeSelection(e);
             
+            e.Handled = true; // Prevent further processing for range selection
+        }
+        
+        private void StartRangeSelection(System.Windows.Input.MouseButtonEventArgs e)
+        {
             // Remove any existing selection rectangle first
             if (_selectionRectangle != null)
             {
@@ -4233,67 +4235,54 @@ namespace ScreenshotDrag.Windows
             // Get position relative to Canvas (content of ScrollViewer)
             _rangeSelectionStart = e.GetPosition(CapturedImagesPanel);
             
-            // Capture mouse on the ScrollViewer
-            var scrollViewer = sender as System.Windows.Controls.ScrollViewer;
-            if (scrollViewer != null)
-            {
-                scrollViewer.CaptureMouse();
-                System.Diagnostics.Debug.WriteLine($"🎯 Mouse captured on ScrollViewer, start position: {_rangeSelectionStart}");
-            }
-            else
-            {
-                System.Diagnostics.Debug.WriteLine("⚠️ Sender is not a ScrollViewer!");
-            }
+            // Capture mouse on the Canvas
+            CapturedImagesPanel.CaptureMouse();
             
             // Create selection rectangle
             CreateSelectionRectangle();
-            
-            e.Handled = true; // Prevent further processing for range selection
         }
 
         private void CapturedImagesPanel_MouseMove(object sender, System.Windows.Input.MouseEventArgs e)
         {
-            if (_isRangeSelecting && e.LeftButton == System.Windows.Input.MouseButtonState.Pressed)
+            if (!_isRangeSelecting || e.LeftButton != System.Windows.Input.MouseButtonState.Pressed)
+                return;
+            
+            var currentTime = DateTime.Now;
+            var currentPosition = e.GetPosition(CapturedImagesPanel);
+            
+            // Always update the visual selection rectangle quickly for smooth feedback
+            if ((currentTime - _lastUpdateTime).TotalMilliseconds >= UPDATE_THROTTLE_MS)
             {
-                var currentTime = DateTime.Now;
-                var currentPosition = e.GetPosition(CapturedImagesPanel);
-                
-                // Always update the visual selection rectangle quickly for smooth feedback
-                if ((currentTime - _lastUpdateTime).TotalMilliseconds >= UPDATE_THROTTLE_MS)
-                {
-                    UpdateSelectionRectangle(_rangeSelectionStart, currentPosition);
-                    _lastUpdateTime = currentTime;
-                }
-                
-                // Update actual selection state less frequently to reduce CPU load
-                if ((currentTime - _lastSelectionUpdateTime).TotalMilliseconds >= SELECTION_UPDATE_THROTTLE_MS)
-                {
-                    UpdateRangeSelection(_rangeSelectionStart, currentPosition);
-                    _lastSelectionUpdateTime = currentTime;
-                }
+                UpdateSelectionRectangle(_rangeSelectionStart, currentPosition);
+                _lastUpdateTime = currentTime;
+            }
+            
+            // Update actual selection state less frequently to reduce CPU load
+            if ((currentTime - _lastSelectionUpdateTime).TotalMilliseconds >= SELECTION_UPDATE_THROTTLE_MS)
+            {
+                UpdateRangeSelection(_rangeSelectionStart, currentPosition);
+                _lastSelectionUpdateTime = currentTime;
             }
         }
 
         private void CapturedImagesPanel_MouseLeftButtonUp(object sender, System.Windows.Input.MouseButtonEventArgs e)
         {
-            if (_isRangeSelecting)
+            if (!_isRangeSelecting)
+                return;
+            
+            _isRangeSelecting = false;
+            
+            // Do final selection update to ensure accuracy
+            var currentPosition = e.GetPosition(CapturedImagesPanel);
+            UpdateRangeSelection(_rangeSelectionStart, currentPosition);
+            
+            // Release mouse capture on Canvas if needed
+            if (CapturedImagesPanel.IsMouseCaptured)
             {
-                _isRangeSelecting = false;
-                
-                // Do final selection update to ensure accuracy
-                var currentPosition = e.GetPosition(CapturedImagesPanel);
-                UpdateRangeSelection(_rangeSelectionStart, currentPosition);
-                
-                // Release mouse capture on ScrollViewer if needed
-                if (CapturesScrollViewer != null && CapturesScrollViewer.IsMouseCaptured)
-                {
-                    CapturesScrollViewer.ReleaseMouseCapture();
-                }
-                
-                RemoveSelectionRectangle();
-                
-                System.Diagnostics.Debug.WriteLine($"✅ Finished range selection. Selected: {_selectedThumbnailIndices.Count} items");
+                CapturedImagesPanel.ReleaseMouseCapture();
             }
+            
+            RemoveSelectionRectangle();
         }
 
         private void CapturedImagesPanel_MouseLeave(object sender, System.Windows.Input.MouseEventArgs e)
@@ -4311,10 +4300,10 @@ namespace ScreenshotDrag.Windows
             }
             
             // Create lightweight selection rectangle with frozen brushes for better performance
-            var fillBrush = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromArgb(51, 220, 38, 38)); // Red transparent
+            var fillBrush = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromArgb(64, 30, 58, 138)); // Dark blue transparent (#1E3A8A with alpha)
             fillBrush.Freeze(); // Freeze for better performance
             
-            var strokeBrush = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromArgb(255, 220, 38, 38)); // Red stroke
+            var strokeBrush = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromArgb(255, 30, 58, 138)); // Dark blue stroke (#1E3A8A - multi-capture color)
             
             _selectionRectangle = new System.Windows.Shapes.Rectangle
             {
@@ -4342,7 +4331,7 @@ namespace ScreenshotDrag.Windows
             var width = Math.Abs(end.X - start.X);
             var height = Math.Abs(end.Y - start.Y);
 
-            // Always update to show drag feedback immediately
+            // Direct update - MouseMove is already on UI thread
             System.Windows.Controls.Canvas.SetLeft(_selectionRectangle, left);
             System.Windows.Controls.Canvas.SetTop(_selectionRectangle, top);
             _selectionRectangle.Width = width;
@@ -4458,8 +4447,8 @@ namespace ScreenshotDrag.Windows
                     if (!_selectedThumbnailIndices.Contains(idx) && idx >= 0 && idx < count)
                     {
                         // ✅ BorderBrush와 BorderThickness를 명시적으로 설정
-                        _thumbnailBorders[idx].BorderBrush = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromArgb(255, 255, 0, 0)); // Red
-                        _thumbnailBorders[idx].BorderThickness = new System.Windows.Thickness(2);
+                        _thumbnailBorders[idx].BorderBrush = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(30, 58, 138)); // Dark blue (#1E3A8A - multi-capture color)
+                        _thumbnailBorders[idx].BorderThickness = new System.Windows.Thickness(4); // Thicker border for clear feedback
                         _thumbnailBorders[idx].Style = _cachedSelectedThumbnailBorderStyle;
                         
                         // Add to selection order if not already present

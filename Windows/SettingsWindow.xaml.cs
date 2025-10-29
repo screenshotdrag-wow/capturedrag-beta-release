@@ -15,6 +15,8 @@ namespace ScreenshotDrag.Windows
         public static bool SaveToLocalFolder { get; private set; } = true;
         public static bool StartWithWindows { get; private set; } = true;
         public static bool MinimizeToTray { get; private set; } = true;
+        public static bool AutoUpdateCheck { get; private set; } = true;
+        public static bool AutoOpenDashboard { get; private set; } = false;
         public static bool AutoCleanup { get; private set; } = true;
         public static string StandardResolution { get; private set; } = "original";
         public static bool ConfirmEditorClose { get; set; } = true;
@@ -152,7 +154,73 @@ namespace ScreenshotDrag.Windows
                         }
                         else
                         {
-                            MinimizeToTray = (bool)minimizeToTrayValue;
+                            // DWORD (0 or 1) or bool 모두 처리
+                            if (minimizeToTrayValue is int intValue)
+                            {
+                                MinimizeToTray = intValue != 0;
+                            }
+                            else if (minimizeToTrayValue is bool boolValue)
+                            {
+                                MinimizeToTray = boolValue;
+                            }
+                            else
+                            {
+                                MinimizeToTray = (bool)minimizeToTrayValue;
+                            }
+                        }
+
+                        // AutoUpdateCheck - default true for new users
+                        var autoUpdateCheckValue = key.GetValue(Constants.REGISTRY_VALUE_AUTO_UPDATE_CHECK);
+                        if (autoUpdateCheckValue == null)
+                        {
+                            AutoUpdateCheck = true;
+                            using (var writeKey = Registry.CurrentUser.CreateSubKey(Constants.REGISTRY_KEY))
+                            {
+                                writeKey?.SetValue(Constants.REGISTRY_VALUE_AUTO_UPDATE_CHECK, true);
+                            }
+                        }
+                        else
+                        {
+                            // DWORD (0 or 1) or bool 모두 처리
+                            if (autoUpdateCheckValue is int intValue)
+                            {
+                                AutoUpdateCheck = intValue != 0;
+                            }
+                            else if (autoUpdateCheckValue is bool boolValue)
+                            {
+                                AutoUpdateCheck = boolValue;
+                            }
+                            else
+                            {
+                                AutoUpdateCheck = Convert.ToBoolean(autoUpdateCheckValue);
+                            }
+                        }
+
+                        // AutoOpenDashboard - default false for new users
+                        var autoOpenDashboardValue = key.GetValue(Constants.REGISTRY_VALUE_AUTO_OPEN_DASHBOARD);
+                        if (autoOpenDashboardValue == null)
+                        {
+                            AutoOpenDashboard = false;
+                            using (var writeKey = Registry.CurrentUser.CreateSubKey(Constants.REGISTRY_KEY))
+                            {
+                                writeKey?.SetValue(Constants.REGISTRY_VALUE_AUTO_OPEN_DASHBOARD, false);
+                            }
+                        }
+                        else
+                        {
+                            // DWORD (0 or 1) or bool 모두 처리
+                            if (autoOpenDashboardValue is int intValue)
+                            {
+                                AutoOpenDashboard = intValue != 0;
+                            }
+                            else if (autoOpenDashboardValue is bool boolValue)
+                            {
+                                AutoOpenDashboard = boolValue;
+                            }
+                            else
+                            {
+                                AutoOpenDashboard = Convert.ToBoolean(autoOpenDashboardValue);
+                            }
                         }
 
                         // AutoCleanup - default true for new users
@@ -184,7 +252,19 @@ namespace ScreenshotDrag.Windows
                         }
                         else
                         {
-                            ConfirmEditorClose = (bool)confirmEditorCloseValue;
+                            // DWORD (0 or 1) or bool 모두 처리
+                            if (confirmEditorCloseValue is int intValue)
+                            {
+                                ConfirmEditorClose = intValue != 0;
+                            }
+                            else if (confirmEditorCloseValue is bool boolValue)
+                            {
+                                ConfirmEditorClose = boolValue;
+                            }
+                            else
+                            {
+                                ConfirmEditorClose = (bool)confirmEditorCloseValue;
+                            }
                         }
                     }
                 }
@@ -213,10 +293,7 @@ namespace ScreenshotDrag.Windows
                 MinimizeToTrayCheckBox.IsChecked = MinimizeToTray;
             
             if (AutoUpdateCheckCheckBox != null)
-                AutoUpdateCheckCheckBox.IsChecked = false; // 기본값 false
-            
-            if (AutoOpenDashboardCheckBox != null)
-                AutoOpenDashboardCheckBox.IsChecked = false; // 기본값 false
+                AutoUpdateCheckCheckBox.IsChecked = AutoUpdateCheck;
             
             if (ConfirmEditorCloseCheckBox != null)
                 ConfirmEditorCloseCheckBox.IsChecked = ConfirmEditorClose;
@@ -337,14 +414,14 @@ namespace ScreenshotDrag.Windows
                     // +/- 버튼도 빨간색으로 변경
                     if (DecreaseCaptureButton != null)
                     {
-                        DecreaseCaptureButton.Background = new SolidColorBrush(Color.FromRgb(254, 242, 242)); // #FEF2F2
-                        DecreaseCaptureButton.Foreground = new SolidColorBrush(Color.FromRgb(220, 38, 38)); // #DC2626
+                        DecreaseCaptureButton.Background = new SolidColorBrush(Color.FromRgb(220, 38, 38)); // #DC2626
+                        DecreaseCaptureButton.Foreground = new SolidColorBrush(Colors.White);
                         DecreaseCaptureButton.BorderBrush = new SolidColorBrush(Color.FromRgb(239, 68, 68)); // #EF4444
                     }
                     if (IncreaseCaptureButton != null)
                     {
-                        IncreaseCaptureButton.Background = new SolidColorBrush(Color.FromRgb(254, 242, 242)); // #FEF2F2
-                        IncreaseCaptureButton.Foreground = new SolidColorBrush(Color.FromRgb(220, 38, 38)); // #DC2626
+                        IncreaseCaptureButton.Background = new SolidColorBrush(Color.FromRgb(220, 38, 38)); // #DC2626
+                        IncreaseCaptureButton.Foreground = new SolidColorBrush(Colors.White);
                         IncreaseCaptureButton.BorderBrush = new SolidColorBrush(Color.FromRgb(239, 68, 68)); // #EF4444
                     }
                 }
@@ -358,14 +435,14 @@ namespace ScreenshotDrag.Windows
                     // +/- 버튼도 주황색으로 변경
                     if (DecreaseCaptureButton != null)
                     {
-                        DecreaseCaptureButton.Background = new SolidColorBrush(Color.FromRgb(255, 247, 237)); // #FFF7ED
-                        DecreaseCaptureButton.Foreground = new SolidColorBrush(Color.FromRgb(234, 88, 12)); // #EA580C
+                        DecreaseCaptureButton.Background = new SolidColorBrush(Color.FromRgb(234, 88, 12)); // #EA580C
+                        DecreaseCaptureButton.Foreground = new SolidColorBrush(Colors.White);
                         DecreaseCaptureButton.BorderBrush = new SolidColorBrush(Color.FromRgb(249, 115, 22)); // #F97316
                     }
                     if (IncreaseCaptureButton != null)
                     {
-                        IncreaseCaptureButton.Background = new SolidColorBrush(Color.FromRgb(255, 247, 237)); // #FFF7ED
-                        IncreaseCaptureButton.Foreground = new SolidColorBrush(Color.FromRgb(234, 88, 12)); // #EA580C
+                        IncreaseCaptureButton.Background = new SolidColorBrush(Color.FromRgb(234, 88, 12)); // #EA580C
+                        IncreaseCaptureButton.Foreground = new SolidColorBrush(Colors.White);
                         IncreaseCaptureButton.BorderBrush = new SolidColorBrush(Color.FromRgb(249, 115, 22)); // #F97316
                     }
                 }
@@ -379,14 +456,14 @@ namespace ScreenshotDrag.Windows
                     // +/- 버튼도 노란색으로 변경
                     if (DecreaseCaptureButton != null)
                     {
-                        DecreaseCaptureButton.Background = new SolidColorBrush(Color.FromRgb(254, 252, 232)); // #FEFCE8
-                        DecreaseCaptureButton.Foreground = new SolidColorBrush(Color.FromRgb(202, 138, 4)); // #CA8A04
+                        DecreaseCaptureButton.Background = new SolidColorBrush(Color.FromRgb(202, 138, 4)); // #CA8A04
+                        DecreaseCaptureButton.Foreground = new SolidColorBrush(Colors.White);
                         DecreaseCaptureButton.BorderBrush = new SolidColorBrush(Color.FromRgb(234, 179, 8)); // #EAB308
                     }
                     if (IncreaseCaptureButton != null)
                     {
-                        IncreaseCaptureButton.Background = new SolidColorBrush(Color.FromRgb(254, 252, 232)); // #FEFCE8
-                        IncreaseCaptureButton.Foreground = new SolidColorBrush(Color.FromRgb(202, 138, 4)); // #CA8A04
+                        IncreaseCaptureButton.Background = new SolidColorBrush(Color.FromRgb(202, 138, 4)); // #CA8A04
+                        IncreaseCaptureButton.Foreground = new SolidColorBrush(Colors.White);
                         IncreaseCaptureButton.BorderBrush = new SolidColorBrush(Color.FromRgb(234, 179, 8)); // #EAB308
                     }
                 }
@@ -400,14 +477,14 @@ namespace ScreenshotDrag.Windows
                     // +/- 버튼도 녹색으로 변경
                     if (DecreaseCaptureButton != null)
                     {
-                        DecreaseCaptureButton.Background = new SolidColorBrush(Color.FromRgb(240, 253, 244)); // #F0FDF4
-                        DecreaseCaptureButton.Foreground = new SolidColorBrush(Color.FromRgb(5, 150, 105)); // #059669
+                        DecreaseCaptureButton.Background = new SolidColorBrush(Color.FromRgb(16, 185, 129)); // #10B981
+                        DecreaseCaptureButton.Foreground = new SolidColorBrush(Colors.White);
                         DecreaseCaptureButton.BorderBrush = new SolidColorBrush(Color.FromRgb(134, 239, 172)); // #86EFAC
                     }
                     if (IncreaseCaptureButton != null)
                     {
-                        IncreaseCaptureButton.Background = new SolidColorBrush(Color.FromRgb(240, 253, 244)); // #F0FDF4
-                        IncreaseCaptureButton.Foreground = new SolidColorBrush(Color.FromRgb(5, 150, 105)); // #059669
+                        IncreaseCaptureButton.Background = new SolidColorBrush(Color.FromRgb(16, 185, 129)); // #10B981
+                        IncreaseCaptureButton.Foreground = new SolidColorBrush(Colors.White);
                         IncreaseCaptureButton.BorderBrush = new SolidColorBrush(Color.FromRgb(134, 239, 172)); // #86EFAC
                     }
                 }
@@ -558,6 +635,9 @@ namespace ScreenshotDrag.Windows
                 if (MinimizeToTrayCheckBox != null)
                     MinimizeToTray = MinimizeToTrayCheckBox.IsChecked ?? true;
                 
+                if (AutoUpdateCheckCheckBox != null)
+                    AutoUpdateCheck = AutoUpdateCheckCheckBox.IsChecked ?? true;
+                
                 if (ConfirmEditorCloseCheckBox != null)
                     ConfirmEditorClose = ConfirmEditorCloseCheckBox.IsChecked ?? true;
                 
@@ -579,7 +659,9 @@ namespace ScreenshotDrag.Windows
                         key.SetValue(Constants.REGISTRY_VALUE_SAVE_TO_FOLDER, SaveToLocalFolder);
                         key.SetValue(Constants.REGISTRY_VALUE_START_WITH_WINDOWS, StartWithWindows);
                         key.SetValue(Constants.REGISTRY_VALUE_MINIMIZE_TO_TRAY, MinimizeToTray);
-                        key.SetValue(Constants.REGISTRY_VALUE_CONFIRM_EDITOR_CLOSE, ConfirmEditorClose);
+                        key.SetValue(Constants.REGISTRY_VALUE_AUTO_UPDATE_CHECK, AutoUpdateCheck ? 1 : 0, RegistryValueKind.DWord);
+                        key.SetValue(Constants.REGISTRY_VALUE_AUTO_OPEN_DASHBOARD, AutoOpenDashboard ? 1 : 0, RegistryValueKind.DWord);
+                        key.SetValue(Constants.REGISTRY_VALUE_CONFIRM_EDITOR_CLOSE, ConfirmEditorClose ? 1 : 0, RegistryValueKind.DWord);
                         key.SetValue(Constants.REGISTRY_VALUE_STANDARD_RESOLUTION, StandardResolution);
                     }
                     else
@@ -716,22 +798,52 @@ namespace ScreenshotDrag.Windows
             if (LicenseBannerText != null)
             {
                 var type = LicenseManager.GetLicenseType();
-                LicenseBannerText.Text = $"License: {type}";
-                
-                // Pro 라이선스면 업그레이드 버튼 숨기기 & 배너 테두리 블루로
                 bool isPro = (type == LicenseType.Pro);
+                
+                // 라이선스 타입에 따른 배너 텍스트 설정
+                LicenseBannerText.Text = isPro ? "Pro" : "Free";
+                
+                // 아이콘 설정
+                var bannerIcon = this.FindName("LicenseBannerIcon") as System.Windows.Controls.TextBlock;
+                if (bannerIcon != null)
+                {
+                    bannerIcon.Text = isPro ? "✨" : "🔒";
+                    bannerIcon.Opacity = isPro ? 1.0 : 0.6;
+                }
+                
+                // 메인 텍스트 색상 설정
+                LicenseBannerText.Foreground = isPro 
+                    ? new SolidColorBrush(Color.FromRgb(0x1E, 0x40, 0xAF)) // 진한 파란색
+                    : new SolidColorBrush(Color.FromRgb(0x6B, 0x72, 0x80)); // 회색
                 
                 if (BannerUpgradeButton != null)
                 {
                     BannerUpgradeButton.Visibility = isPro ? Visibility.Collapsed : Visibility.Visible;
                 }
                 
-                // Pro면 배너 테두리 블루로 변경
+                // 배너 배경 및 테두리 설정
                 if (LicenseBanner != null)
                 {
-                    LicenseBanner.BorderBrush = isPro 
-                        ? new SolidColorBrush(Color.FromRgb(0x3B, 0x82, 0xF6)) // #3B82F6 블루
-                        : new SolidColorBrush(Color.FromRgb(0xC7, 0xD2, 0xFE)); // 기본 연한 보라
+                    if (isPro)
+                    {
+                        // Pro 버전: 파란색 그라데이션 배경
+                        var gradientBrush = new LinearGradientBrush();
+                        gradientBrush.StartPoint = new System.Windows.Point(0, 0);
+                        gradientBrush.EndPoint = new System.Windows.Point(1, 1);
+                        gradientBrush.GradientStops.Add(new GradientStop(Color.FromRgb(0xDB, 0xEA, 0xFE), 0)); // #DBEAFE
+                        gradientBrush.GradientStops.Add(new GradientStop(Color.FromRgb(0xBF, 0xDB, 0xFE), 0.5)); // #BFDBFE
+                        gradientBrush.GradientStops.Add(new GradientStop(Color.FromRgb(0x93, 0xC5, 0xFD), 1)); // #93C5FD
+                        LicenseBanner.Background = gradientBrush;
+                        LicenseBanner.BorderBrush = new SolidColorBrush(Color.FromRgb(0x3B, 0x82, 0xF6)); // #3B82F6
+                        LicenseBanner.BorderThickness = new System.Windows.Thickness(2);
+                    }
+                    else
+                    {
+                        // Free 버전: 회색 배경 (비활성 느낌)
+                        LicenseBanner.Background = new SolidColorBrush(Color.FromRgb(0xF3, 0xF4, 0xF6)); // #F3F4F6
+                        LicenseBanner.BorderBrush = new SolidColorBrush(Color.FromRgb(0xD1, 0xD5, 0xDB)); // #D1D5DB
+                        LicenseBanner.BorderThickness = new System.Windows.Thickness(2);
+                    }
                 }
             }
         }
@@ -741,13 +853,9 @@ namespace ScreenshotDrag.Windows
             try
             {
                 if (LicenseManager.GetLicenseType() == LicenseType.Pro) return;
-                var win = new UpgradeWindow { Owner = this };
-                var result = win.ShowDialog();
-                if (result == true && win.GoUpgrade)
-                {
-                    // Open activation section
-                    ActivateLicenseButton.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
-                }
+                
+                // 라이선스 섹션으로 이동
+                ShowSection("License");
             }
             catch (Exception ex)
             {
@@ -1146,16 +1254,20 @@ namespace ScreenshotDrag.Windows
 
                 // General 버튼을 활성화 상태로 표시 (기본 선택)
                 NavGeneralButton.BorderBrush = new SolidColorBrush(Color.FromRgb(59, 130, 246));
-                NavGeneralButton.Background = new SolidColorBrush(Color.FromRgb(239, 246, 255));
+                NavGeneralButton.Background = new SolidColorBrush(Color.FromRgb(59, 130, 246)); // #3B82F6
+                NavGeneralButton.Foreground = new SolidColorBrush(Colors.White);
                 
                 // 나머지 버튼들은 비활성화 상태로 표시
                 var transparentBrush = new SolidColorBrush(Colors.Transparent);
                 NavCaptureButton.BorderBrush = transparentBrush;
                 NavCaptureButton.Background = transparentBrush;
+                NavCaptureButton.Foreground = new SolidColorBrush(Colors.White);
                 NavLicenseButton.BorderBrush = transparentBrush;
                 NavLicenseButton.Background = transparentBrush;
+                NavLicenseButton.Foreground = new SolidColorBrush(Colors.White);
                 NavSystem4Button.BorderBrush = transparentBrush;
                 NavSystem4Button.Background = transparentBrush;
+                NavSystem4Button.Foreground = new SolidColorBrush(Colors.White);
             }
             catch (Exception ex)
             {
@@ -1207,34 +1319,42 @@ namespace ScreenshotDrag.Windows
                 var transparentBrush = new SolidColorBrush(Colors.Transparent);
                 NavGeneralButton.BorderBrush = transparentBrush;
                 NavGeneralButton.Background = transparentBrush;
+                NavGeneralButton.Foreground = new SolidColorBrush(Colors.White);
                 NavCaptureButton.BorderBrush = transparentBrush;
                 NavCaptureButton.Background = transparentBrush;
+                NavCaptureButton.Foreground = new SolidColorBrush(Colors.White);
                 NavLicenseButton.BorderBrush = transparentBrush;
                 NavLicenseButton.Background = transparentBrush;
+                NavLicenseButton.Foreground = new SolidColorBrush(Colors.White);
                 NavSystem4Button.BorderBrush = transparentBrush;
                 NavSystem4Button.Background = transparentBrush;
+                NavSystem4Button.Foreground = new SolidColorBrush(Colors.White);
 
                 // 선택된 버튼만 활성화 상태로 표시
                 var activeBrush = new SolidColorBrush(Color.FromRgb(59, 130, 246));
-                var activeBackgroundBrush = new SolidColorBrush(Color.FromRgb(239, 246, 255));
+                var activeBackgroundBrush = new SolidColorBrush(Color.FromRgb(59, 130, 246)); // #3B82F6
 
                 switch (buttonName)
                 {
                     case "General":
                         NavGeneralButton.BorderBrush = activeBrush;
                         NavGeneralButton.Background = activeBackgroundBrush;
+                        NavGeneralButton.Foreground = new SolidColorBrush(Colors.White);
                         break;
                     case "Capture":
                         NavCaptureButton.BorderBrush = activeBrush;
                         NavCaptureButton.Background = activeBackgroundBrush;
+                        NavCaptureButton.Foreground = new SolidColorBrush(Colors.White);
                         break;
                     case "License":
                         NavLicenseButton.BorderBrush = activeBrush;
                         NavLicenseButton.Background = activeBackgroundBrush;
+                        NavLicenseButton.Foreground = new SolidColorBrush(Colors.White);
                         break;
                     case "System":
                         NavSystem4Button.BorderBrush = activeBrush;
                         NavSystem4Button.Background = activeBackgroundBrush;
+                        NavSystem4Button.Foreground = new SolidColorBrush(Colors.White);
                         break;
                 }
             }
@@ -1307,22 +1427,26 @@ namespace ScreenshotDrag.Windows
                 {
                     case "General":
                         NavGeneralButton.BorderBrush = new SolidColorBrush(Color.FromRgb(59, 130, 246)); // #3B82F6
-                        NavGeneralButton.Background = new SolidColorBrush(Color.FromRgb(239, 246, 255)); // #EFF6FF
+                        NavGeneralButton.Background = new SolidColorBrush(Color.FromRgb(59, 130, 246)); // #3B82F6
+                        NavGeneralButton.Foreground = new SolidColorBrush(Colors.White);
                         if (GeneralSection != null) GeneralSection.Visibility = Visibility.Visible;
                         break;
                     case "Capture":
                         NavCaptureButton.BorderBrush = new SolidColorBrush(Color.FromRgb(59, 130, 246));
-                        NavCaptureButton.Background = new SolidColorBrush(Color.FromRgb(239, 246, 255));
+                        NavCaptureButton.Background = new SolidColorBrush(Color.FromRgb(59, 130, 246)); // #3B82F6
+                        NavCaptureButton.Foreground = new SolidColorBrush(Colors.White);
                         if (CaptureSection != null) CaptureSection.Visibility = Visibility.Visible;
                         break;
                     case "License":
                         NavLicenseButton.BorderBrush = new SolidColorBrush(Color.FromRgb(59, 130, 246));
-                        NavLicenseButton.Background = new SolidColorBrush(Color.FromRgb(239, 246, 255));
+                        NavLicenseButton.Background = new SolidColorBrush(Color.FromRgb(59, 130, 246)); // #3B82F6
+                        NavLicenseButton.Foreground = new SolidColorBrush(Colors.White);
                         if (LicenseSection != null) LicenseSection.Visibility = Visibility.Visible;
                         break;
                     case "System":
                         NavSystem4Button.BorderBrush = new SolidColorBrush(Color.FromRgb(59, 130, 246));
-                        NavSystem4Button.Background = new SolidColorBrush(Color.FromRgb(239, 246, 255));
+                        NavSystem4Button.Background = new SolidColorBrush(Color.FromRgb(59, 130, 246)); // #3B82F6
+                        NavSystem4Button.Foreground = new SolidColorBrush(Colors.White);
                         if (System4Section != null) System4Section.Visibility = Visibility.Visible;
                         break;
                 }
@@ -1344,15 +1468,19 @@ namespace ScreenshotDrag.Windows
                 
                 NavGeneralButton.BorderBrush = transparentBrush;
                 NavGeneralButton.Background = transparentBrush;
+                NavGeneralButton.Foreground = new SolidColorBrush(Colors.White);
                 
                 NavCaptureButton.BorderBrush = transparentBrush;
                 NavCaptureButton.Background = transparentBrush;
+                NavCaptureButton.Foreground = new SolidColorBrush(Colors.White);
                 
                 NavLicenseButton.BorderBrush = transparentBrush;
                 NavLicenseButton.Background = transparentBrush;
+                NavLicenseButton.Foreground = new SolidColorBrush(Colors.White);
                 
                 NavSystem4Button.BorderBrush = transparentBrush;
                 NavSystem4Button.Background = transparentBrush;
+                NavSystem4Button.Foreground = new SolidColorBrush(Colors.White);
             }
             catch (Exception ex)
             {

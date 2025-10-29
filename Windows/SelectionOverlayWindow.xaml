@@ -19,7 +19,7 @@
         
         <!-- Subtle overlay for capture mode indication -->
         <Rectangle Name="OverlayRectangle"
-                   Fill="#66000000"
+                   Fill="#99000000"
                    MouseLeftButtonDown="Overlay_MouseLeftButtonDown"
                    MouseMove="Overlay_MouseMove"
                    MouseLeftButtonUp="Overlay_MouseLeftButtonUp"

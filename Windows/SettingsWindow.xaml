@@ -8,6 +8,75 @@
         KeyDown="Window_KeyDown">
     
     <Window.Resources>
+        <!-- Unified Button Style (matching FeedbackWindow) -->
+        <Style x:Key="UnifiedButtonStyle" TargetType="Button">
+            <Setter Property="Foreground" Value="White"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border CornerRadius="10" Background="{TemplateBinding Background}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center">
+                                <ContentPresenter.Resources>
+                                    <Style TargetType="TextBlock">
+                                        <Setter Property="Foreground" Value="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
+                                    </Style>
+                                </ContentPresenter.Resources>
+                            </ContentPresenter>
+                        </Border>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+            <Setter Property="Background">
+                <Setter.Value>
+                    <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                        <GradientStop Color="#3B82F6" Offset="0"/>
+                        <GradientStop Color="#2563EB" Offset="1"/>
+                    </LinearGradientBrush>
+                </Setter.Value>
+            </Setter>
+            <Style.Triggers>
+                <Trigger Property="IsMouseOver" Value="True">
+                    <Setter Property="Background">
+                        <Setter.Value>
+                            <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                                <GradientStop Color="#2563EB" Offset="0"/>
+                                <GradientStop Color="#1D4ED8" Offset="1"/>
+                            </LinearGradientBrush>
+                        </Setter.Value>
+                    </Setter>
+                </Trigger>
+                <Trigger Property="IsPressed" Value="True">
+                    <Setter Property="Background">
+                        <Setter.Value>
+                            <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                                <GradientStop Color="#1D4ED8" Offset="0"/>
+                                <GradientStop Color="#1E40AF" Offset="1"/>
+                            </LinearGradientBrush>
+                        </Setter.Value>
+                    </Setter>
+                </Trigger>
+            </Style.Triggers>
+        </Style>
+        
+        <!-- Small Button Style for +/- buttons (matching UnifiedButtonStyle but smaller radius) -->
+        <Style x:Key="UnifiedSmallButtonStyle" TargetType="Button" BasedOn="{StaticResource UnifiedButtonStyle}">
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border CornerRadius="8" Background="{TemplateBinding Background}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center">
+                                <ContentPresenter.Resources>
+                                    <Style TargetType="TextBlock">
+                                        <Setter Property="Foreground" Value="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
+                                    </Style>
+                                </ContentPresenter.Resources>
+                            </ContentPresenter>
+                        </Border>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        
         <!-- Custom Slider Style with rounded track and thumb -->
         <Style x:Key="ModernSliderStyle" TargetType="Slider">
             <Setter Property="Height" Value="36"/>
@@ -102,8 +171,8 @@
                         Click="NavGeneralButton_Click">
                     <Button.Style>
                         <Style TargetType="Button">
-                            <Setter Property="Background" Value="Transparent"/>
-                            <Setter Property="Foreground" Value="#4B5563"/>
+                            <Setter Property="Background" Value="#3B82F6"/>
+                            <Setter Property="Foreground" Value="White"/>
                             <Setter Property="Template">
                                 <Setter.Value>
                                     <ControlTemplate TargetType="Button">
@@ -112,14 +181,16 @@
                                                 BorderBrush="{TemplateBinding BorderBrush}">
                                             <ContentPresenter HorizontalAlignment="Left" 
                                                             VerticalAlignment="Center"
-                                                            Margin="17,0,0,0"/>
+                                                            Margin="17,0,0,0"
+                                                            TextBlock.Foreground="{TemplateBinding Foreground}"/>
                                         </Border>
                                     </ControlTemplate>
                                 </Setter.Value>
                             </Setter>
                             <Style.Triggers>
                                 <Trigger Property="IsMouseOver" Value="True">
-                                    <Setter Property="Background" Value="#F3F4F6"/>
+                                    <Setter Property="Background" Value="#2563EB"/>
+                                    <Setter Property="Foreground" Value="White"/>
                                 </Trigger>
                             </Style.Triggers>
                         </Style>
@@ -138,8 +209,8 @@
                         Click="NavCaptureButton_Click">
                     <Button.Style>
                         <Style TargetType="Button">
-                            <Setter Property="Background" Value="Transparent"/>
-                            <Setter Property="Foreground" Value="#4B5563"/>
+                            <Setter Property="Background" Value="#3B82F6"/>
+                            <Setter Property="Foreground" Value="White"/>
                             <Setter Property="Template">
                                 <Setter.Value>
                                     <ControlTemplate TargetType="Button">
@@ -148,14 +219,16 @@
                                                 BorderBrush="{TemplateBinding BorderBrush}">
                                             <ContentPresenter HorizontalAlignment="Left" 
                                                             VerticalAlignment="Center"
-                                                            Margin="17,0,0,0"/>
+                                                            Margin="17,0,0,0"
+                                                            TextBlock.Foreground="{TemplateBinding Foreground}"/>
                                         </Border>
                                     </ControlTemplate>
                                 </Setter.Value>
                             </Setter>
                             <Style.Triggers>
                                 <Trigger Property="IsMouseOver" Value="True">
-                                    <Setter Property="Background" Value="#F3F4F6"/>
+                                    <Setter Property="Background" Value="#2563EB"/>
+                                    <Setter Property="Foreground" Value="White"/>
                                 </Trigger>
                             </Style.Triggers>
                         </Style>
@@ -174,8 +247,8 @@
                         Click="NavLicenseButton_Click">
                     <Button.Style>
                         <Style TargetType="Button">
-                            <Setter Property="Background" Value="Transparent"/>
-                            <Setter Property="Foreground" Value="#4B5563"/>
+                            <Setter Property="Background" Value="#3B82F6"/>
+                            <Setter Property="Foreground" Value="White"/>
                             <Setter Property="Template">
                                 <Setter.Value>
                                     <ControlTemplate TargetType="Button">
@@ -184,14 +257,16 @@
                                                 BorderBrush="{TemplateBinding BorderBrush}">
                                             <ContentPresenter HorizontalAlignment="Left" 
                                                             VerticalAlignment="Center"
-                                                            Margin="17,0,0,0"/>
+                                                            Margin="17,0,0,0"
+                                                            TextBlock.Foreground="{TemplateBinding Foreground}"/>
                                         </Border>
                                     </ControlTemplate>
                                 </Setter.Value>
                             </Setter>
                             <Style.Triggers>
                                 <Trigger Property="IsMouseOver" Value="True">
-                                    <Setter Property="Background" Value="#F3F4F6"/>
+                                    <Setter Property="Background" Value="#2563EB"/>
+                                    <Setter Property="Foreground" Value="White"/>
                                 </Trigger>
                             </Style.Triggers>
                         </Style>
@@ -211,8 +286,8 @@
                         Click="NavSystem4Button_Click">
                     <Button.Style>
                         <Style TargetType="Button">
-                            <Setter Property="Background" Value="Transparent"/>
-                            <Setter Property="Foreground" Value="#4B5563"/>
+                            <Setter Property="Background" Value="#3B82F6"/>
+                            <Setter Property="Foreground" Value="White"/>
                             <Setter Property="Template">
                                 <Setter.Value>
                                     <ControlTemplate TargetType="Button">
@@ -221,14 +296,16 @@
                                                 BorderBrush="{TemplateBinding BorderBrush}">
                                             <ContentPresenter HorizontalAlignment="Left" 
                                                             VerticalAlignment="Center"
-                                                            Margin="17,0,0,0"/>
+                                                            Margin="17,0,0,0"
+                                                            TextBlock.Foreground="{TemplateBinding Foreground}"/>
                                         </Border>
                                     </ControlTemplate>
                                 </Setter.Value>
                             </Setter>
                             <Style.Triggers>
                                 <Trigger Property="IsMouseOver" Value="True">
-                                    <Setter Property="Background" Value="#F3F4F6"/>
+                                    <Setter Property="Background" Value="#2563EB"/>
+                                    <Setter Property="Foreground" Value="White"/>
                                 </Trigger>
                             </Style.Triggers>
                         </Style>
@@ -241,7 +318,6 @@
         <Grid Grid.Column="1" Margin="20">
         <Grid.RowDefinitions>
             <RowDefinition Height="*"/>
-            <RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
         
         <!-- Scrollable Content -->
@@ -257,7 +333,7 @@
                     <!-- Application Settings -->
                     <GroupBox Header="🔧 Application Settings" Margin="0,0,0,10">
                         <StackPanel Margin="10">
-                            <!-- Windows 시작 시 자동 실행 -->
+                            <!-- 1. Windows 시작 시 자동 실행 -->
                             <CheckBox Name="StartWithWindowsCheckBox" 
                                       Content="Start with Windows" 
                                       IsChecked="True"
@@ -265,15 +341,7 @@
                                       Margin="0,0,0,8"
                                       ToolTip="The app will start automatically when Windows boots."/>
                             
-                            <!-- 자동 업데이트 확인 -->
-                            <CheckBox Name="AutoUpdateCheckCheckBox" 
-                                      Content="Auto Update Check" 
-                                      IsChecked="False"
-                                      FontSize="12"
-                                      Margin="0,0,0,8"
-                                      ToolTip="Show notification when a new version is available on startup."/>
-                            
-                            <!-- 시스템 트레이 최소화 -->
+                            <!-- 2. 시스템 트레이 최소화 -->
                             <CheckBox Name="MinimizeToTrayCheckBox" 
                                       Content="Minimize to System Tray" 
                                       IsChecked="True"
@@ -281,15 +349,15 @@
                                       Margin="0,0,0,8"
                                       ToolTip="Move to system tray instead of closing when clicking the close button."/>
                             
-                            <!-- 시작 시 대시보드 자동 열기 -->
-                            <CheckBox Name="AutoOpenDashboardCheckBox" 
-                                      Content="Auto Open Dashboard on Startup" 
-                                      IsChecked="False"
+                            <!-- 3. 자동 업데이트 확인 -->
+                            <CheckBox Name="AutoUpdateCheckCheckBox" 
+                                      Content="Auto Update Check" 
+                                      IsChecked="True"
                                       FontSize="12"
                                       Margin="0,0,0,8"
-                                      ToolTip="Show service dashboard immediately after login."/>
+                                      ToolTip="Show notification when a new version is available on startup."/>
                             
-                            <!-- 에디터 창 닫기 확인 -->
+                            <!-- 4. 에디터 창 닫기 확인 -->
                             <CheckBox Name="ConfirmEditorCloseCheckBox" 
                                       Content="Confirm before closing editor with unsaved changes" 
                                       IsChecked="True"
@@ -298,6 +366,18 @@
                                       ToolTip="Show confirmation dialog when closing editor with unsaved changes."/>
                         </StackPanel>
                     </GroupBox>
+                    
+                    <!-- Save Button -->
+                    <Button Name="GeneralSaveButton"
+                            Content="Save" 
+                            Width="100"
+                            Height="36"
+                            FontSize="13"
+                            FontWeight="SemiBold"
+                            Click="OKButton_Click"
+                            HorizontalAlignment="Center"
+                            Margin="0,15,0,0"
+                            Style="{StaticResource UnifiedButtonStyle}"/>
                 </StackPanel>
                 <!-- END GENERAL SECTION -->
 
@@ -353,31 +433,9 @@
                                 FontWeight="SemiBold"
                                 Margin="0,10,0,0" 
                                 HorizontalAlignment="Left"
-                                Foreground="White"
+                                Style="{StaticResource UnifiedButtonStyle}"
                                 Click="RefreshCaptureInfoButton_Click"
-                                ToolTip="Refresh current capture information">
-                            <Button.Style>
-                                <Style TargetType="Button">
-                                    <Setter Property="Template">
-                                        <Setter.Value>
-                                            <ControlTemplate TargetType="Button">
-                                                <Border BorderThickness="0" CornerRadius="6" Background="#10B981">
-                                                    <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                                                </Border>
-                                            </ControlTemplate>
-                                        </Setter.Value>
-                                    </Setter>
-                                    <Style.Triggers>
-                                        <Trigger Property="IsMouseOver" Value="True">
-                                            <Setter Property="Opacity" Value="0.85"/>
-                                        </Trigger>
-                                        <Trigger Property="IsPressed" Value="True">
-                                            <Setter Property="Opacity" Value="0.7"/>
-                                        </Trigger>
-                                    </Style.Triggers>
-                                </Style>
-                            </Button.Style>
-                        </Button>
+                                ToolTip="Refresh current capture information"/>
                     </StackPanel>
                 </GroupBox>
 
@@ -406,30 +464,19 @@
                                     Cursor="Hand"
                                     Click="DecreaseCaptureButton_Click">
                                 <Button.Style>
-                                    <Style TargetType="Button">
-                                        <Setter Property="Background" Value="#F0FDF4"/>
-                                        <Setter Property="Foreground" Value="#059669"/>
-                                        <Setter Property="BorderThickness" Value="1"/>
-                                        <Setter Property="Template">
-                                            <Setter.Value>
-                                                <ControlTemplate TargetType="Button">
-                                                    <Border Background="{TemplateBinding Background}" 
-                                                            CornerRadius="6"
-                                                            BorderBrush="{TemplateBinding BorderBrush}"
-                                                            BorderThickness="{TemplateBinding BorderThickness}">
-                                                        <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                                                    </Border>
-                                                </ControlTemplate>
-                                            </Setter.Value>
-                                        </Setter>
+                                    <Style TargetType="Button" BasedOn="{StaticResource UnifiedSmallButtonStyle}">
                                         <Style.Triggers>
-                                            <Trigger Property="IsMouseOver" Value="True">
-                                                <Setter Property="Opacity" Value="0.8"/>
-                                            </Trigger>
                                             <Trigger Property="IsEnabled" Value="False">
-                                                <Setter Property="Background" Value="#F9FAFB"/>
-                                                <Setter Property="Foreground" Value="#D1D5DB"/>
-                                                <Setter Property="BorderBrush" Value="#E5E7EB"/>
+                                                <Setter Property="Background">
+                                                    <Setter.Value>
+                                                        <SolidColorBrush Color="#F9FAFB"/>
+                                                    </Setter.Value>
+                                                </Setter>
+                                                <Setter Property="Foreground">
+                                                    <Setter.Value>
+                                                        <SolidColorBrush Color="#D1D5DB"/>
+                                                    </Setter.Value>
+                                                </Setter>
                                             </Trigger>
                                         </Style.Triggers>
                                     </Style>
@@ -465,30 +512,19 @@
                                     Cursor="Hand"
                                     Click="IncreaseCaptureButton_Click">
                                 <Button.Style>
-                                    <Style TargetType="Button">
-                                        <Setter Property="Background" Value="#F0FDF4"/>
-                                        <Setter Property="Foreground" Value="#059669"/>
-                                        <Setter Property="BorderThickness" Value="1"/>
-                                        <Setter Property="Template">
-                                            <Setter.Value>
-                                                <ControlTemplate TargetType="Button">
-                                                    <Border Background="{TemplateBinding Background}" 
-                                                            CornerRadius="6"
-                                                            BorderBrush="{TemplateBinding BorderBrush}"
-                                                            BorderThickness="{TemplateBinding BorderThickness}">
-                                                        <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                                                    </Border>
-                                                </ControlTemplate>
-                                            </Setter.Value>
-                                        </Setter>
+                                    <Style TargetType="Button" BasedOn="{StaticResource UnifiedSmallButtonStyle}">
                                         <Style.Triggers>
-                                            <Trigger Property="IsMouseOver" Value="True">
-                                                <Setter Property="Opacity" Value="0.8"/>
-                                            </Trigger>
                                             <Trigger Property="IsEnabled" Value="False">
-                                                <Setter Property="Background" Value="#F9FAFB"/>
-                                                <Setter Property="Foreground" Value="#D1D5DB"/>
-                                                <Setter Property="BorderBrush" Value="#E5E7EB"/>
+                                                <Setter Property="Background">
+                                                    <Setter.Value>
+                                                        <SolidColorBrush Color="#F9FAFB"/>
+                                                    </Setter.Value>
+                                                </Setter>
+                                                <Setter Property="Foreground">
+                                                    <Setter.Value>
+                                                        <SolidColorBrush Color="#D1D5DB"/>
+                                                    </Setter.Value>
+                                                </Setter>
                                             </Trigger>
                                         </Style.Triggers>
                                     </Style>
@@ -550,49 +586,19 @@
                 <StackPanel Name="LicenseSection" Visibility="Collapsed">
 
                 <!-- License banner (top, prominent) -->
-                <Border Name="LicenseBanner" Background="#EEF2FF" BorderBrush="#C7D2FE" BorderThickness="2" CornerRadius="10" Padding="18,22" Margin="0,0,0,14" MinHeight="96">
+                <Border Name="LicenseBanner" Background="#F3F4F6" BorderBrush="#D1D5DB" BorderThickness="2" CornerRadius="10" Padding="18,22" Margin="0,0,0,14" MinHeight="96">
                     <Grid VerticalAlignment="Center">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*"/>
                             <ColumnDefinition Width="Auto"/>
                         </Grid.ColumnDefinitions>
                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                            <TextBlock Text="🔒" FontSize="18" Margin="0,0,8,0"/>
+                            <TextBlock Name="LicenseBannerIcon" Text="🔒" FontSize="18" Margin="0,0,8,0" Opacity="0.6"/>
                             <StackPanel>
-                                <TextBlock Name="LicenseBannerText" Text="License: Free" FontSize="16" FontWeight="Bold"/>
-                                <TextBlock Text="✨ No Watermark • Capture Limit 100" TextWrapping="Wrap" FontSize="11" FontWeight="SemiBold" Foreground="#2563EB"/>
+                                <TextBlock Name="LicenseBannerText" Text="Free" FontSize="16" FontWeight="Bold" Foreground="#6B7280"/>
                             </StackPanel>
                         </StackPanel>
-                        <Button x:Name="BannerUpgradeButton" Grid.Column="1" Content="⭐ Upgrade to Pro" Height="34" MinWidth="140" Width="170" FontSize="12" FontWeight="SemiBold" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="10,0,0,0" Cursor="Hand" Click="BannerUpgradeButton_Click" Foreground="White">
-                            <Button.Style>
-                                <Style TargetType="Button">
-                                    <Setter Property="Template">
-                                        <Setter.Value>
-                                            <ControlTemplate TargetType="Button">
-                                                <Border BorderThickness="0" CornerRadius="8" Opacity="0.92">
-                                                    <Border.Background>
-                                                        <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
-                                                            <GradientStop Color="#34D399" Offset="0"/>
-                                                            <GradientStop Color="#10B981" Offset="0.5"/>
-                                                            <GradientStop Color="#059669" Offset="1"/>
-                                                        </LinearGradientBrush>
-                                                    </Border.Background>
-                                                    <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                                                </Border>
-                                            </ControlTemplate>
-                                        </Setter.Value>
-                                    </Setter>
-                                    <Style.Triggers>
-                                        <Trigger Property="IsMouseOver" Value="True">
-                                            <Setter Property="Opacity" Value="1"/>
-                                        </Trigger>
-                                        <Trigger Property="IsPressed" Value="True">
-                                            <Setter Property="Opacity" Value="0.85"/>
-                                        </Trigger>
-                                    </Style.Triggers>
-                                </Style>
-                            </Button.Style>
-                        </Button>
+                        <Button x:Name="BannerUpgradeButton" Grid.Column="1" Content="⭐ Upgrade to Pro" Height="34" MinWidth="140" Width="170" FontSize="12" FontWeight="SemiBold" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="10,0,0,0" Cursor="Hand" Click="BannerUpgradeButton_Click" Style="{StaticResource UnifiedButtonStyle}"/>
                     </Grid>
                 </Border>
 
@@ -630,9 +636,7 @@
                                     Click="ActivateLicenseButton_Click"
                                 HorizontalAlignment="Stretch"
                                 FontSize="13"
-                                Background="#10B981"
-                                Foreground="White"
-                                BorderThickness="0"/>
+                                Style="{StaticResource UnifiedButtonStyle}"/>
                             
                             <Button Name="GenerateTestKeyButton"
                                     Content="🧪 Generate Test Key"
@@ -641,9 +645,7 @@
                                     Click="GenerateTestKeyButton_Click"
                                     ToolTip="Generate license key for development/testing"
                                     HorizontalAlignment="Stretch"
-                                    Background="#10B981"
-                                    Foreground="White"
-                                    BorderThickness="0"/>
+                                    Style="{StaticResource UnifiedButtonStyle}"/>
                             
                             <Button Name="ResetToFreeButton"
                                     Content="🔄 Reset to Free"
@@ -651,9 +653,7 @@
                                     Click="ResetToFreeButton_Click"
                                     ToolTip="Reset to free version (for testing)"
                                     HorizontalAlignment="Stretch"
-                                    Background="#10B981"
-                                    Foreground="White"
-                                    BorderThickness="0"/>
+                                    Style="{StaticResource UnifiedButtonStyle}"/>
                         
                         <TextBlock Name="TestKeyText"
                                    FontFamily="Consolas"
@@ -838,36 +838,13 @@
                         <Button Name="RefreshRiskAnalysisButton"
                                 Content="🔄 Refresh Analysis"
                                 Height="32"
+                                MinWidth="160"
                                 FontSize="12"
                                 Margin="0,12,0,0"
                                 HorizontalAlignment="Center"
                                 Click="RefreshRiskAnalysisButton_Click"
                                 ToolTip="Re-analyze system stability and update recommendations"
-                                Background="#10B981"
-                                Foreground="White"
-                                BorderThickness="0">
-                            <Button.Style>
-                                <Style TargetType="Button">
-                                    <Setter Property="Template">
-                                        <Setter.Value>
-                                            <ControlTemplate TargetType="Button">
-                                                <Border BorderThickness="0" CornerRadius="6" Background="{TemplateBinding Background}">
-                                                    <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                                                </Border>
-                                            </ControlTemplate>
-                                        </Setter.Value>
-                                    </Setter>
-                                    <Style.Triggers>
-                                        <Trigger Property="IsMouseOver" Value="True">
-                                            <Setter Property="Opacity" Value="0.85"/>
-                                        </Trigger>
-                                        <Trigger Property="IsPressed" Value="True">
-                                            <Setter Property="Opacity" Value="0.7"/>
-                                        </Trigger>
-                                    </Style.Triggers>
-                                </Style>
-                            </Button.Style>
-                        </Button>
+                                Style="{StaticResource UnifiedButtonStyle}"/>
                     </StackPanel>
                 </GroupBox>
                 </StackPanel>
@@ -875,43 +852,6 @@
 
             </StackPanel>
         </ScrollViewer>
-
-        <!-- Buttons -->
-        <StackPanel Grid.Row="1" 
-                    HorizontalAlignment="Center"
-                    Margin="0,10,0,0">
-            <Button Content="Save" 
-                    Width="100"
-                    Height="36"
-                    FontSize="13"
-                    FontWeight="SemiBold"
-                    Click="OKButton_Click"
-                    Background="#10B981"
-                    Foreground="White"
-                    BorderThickness="0">
-                <Button.Style>
-                    <Style TargetType="Button">
-                        <Setter Property="Template">
-                            <Setter.Value>
-                                <ControlTemplate TargetType="Button">
-                                    <Border BorderThickness="0" CornerRadius="6" Background="{TemplateBinding Background}">
-                                        <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                                    </Border>
-                                </ControlTemplate>
-                            </Setter.Value>
-                        </Setter>
-                        <Style.Triggers>
-                            <Trigger Property="IsMouseOver" Value="True">
-                                <Setter Property="Opacity" Value="0.85"/>
-                            </Trigger>
-                            <Trigger Property="IsPressed" Value="True">
-                                <Setter Property="Opacity" Value="0.7"/>
-                            </Trigger>
-                        </Style.Triggers>
-                    </Style>
-                </Button.Style>
-            </Button>
-        </StackPanel>
         </Grid>
     </Grid>
 </Window>

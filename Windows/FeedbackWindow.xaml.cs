@@ -190,7 +190,7 @@ namespace ScreenshotDrag.Windows
                     Rating = 0, // Use 0 as default since Rating is int, not int?
                     FeedbackType = feedbackType,
                     UserEmail = null, // 이메일 수집하지 않음 (Windows Store 정책 준수)
-                    AppVersion = "1.5.5",
+                    AppVersion = "1.5.9",
                     OsVersion = Environment.OSVersion.ToString(),
                     LicenseType = LicenseManager.GetLicenseType().ToString(),
                     Country = null, // 국가 정보 수집하지 않음 (Windows Store 정책 준수)

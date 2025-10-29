@@ -57,6 +57,8 @@ namespace ScreenshotDrag.Utils
         public const string REGISTRY_VALUE_START_WITH_WINDOWS = "StartWithWindows";
         public const string REGISTRY_VALUE_MINIMIZE_TO_TRAY = "MinimizeToTray";
         public const string REGISTRY_VALUE_CONFIRM_EDITOR_CLOSE = "ConfirmEditorClose";
+        public const string REGISTRY_VALUE_AUTO_UPDATE_CHECK = "AutoUpdateCheck";
+        public const string REGISTRY_VALUE_AUTO_OPEN_DASHBOARD = "AutoOpenDashboard";
         public const string REGISTRY_VALUE_STANDARD_RESOLUTION = "StandardResolution";
         public const string REGISTRY_VALUE_AUTO_CLEANUP = "AutoCleanup";
         public const string REGISTRY_VALUE_MAX_FILE_COUNT = "MaxFileCount";

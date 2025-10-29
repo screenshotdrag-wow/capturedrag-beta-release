@@ -50,6 +50,24 @@ namespace ScreenshotDrag.Windows
         private static extern bool GetCursorPos(out POINT lpPoint);
         
         [DllImport("user32.dll")]
+        private static extern IntPtr SetCapture(IntPtr hWnd);
+        
+        [DllImport("user32.dll")]
+        private static extern bool ReleaseCapture();
+        
+        [DllImport("user32.dll")]
+        private static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter, int X, int Y, int cx, int cy, uint uFlags);
+        
+        [DllImport("user32.dll")]
+        private static extern bool EnableWindow(IntPtr hWnd, bool bEnable);
+        
+        [DllImport("user32.dll")]
+        private static extern bool SetWindowLong(IntPtr hWnd, int nIndex, uint dwNewLong);
+        
+        [DllImport("user32.dll")]
+        private static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
+        
+        [DllImport("user32.dll")]
         private static extern IntPtr GetDesktopWindow();
         
         [DllImport("user32.dll")]
@@ -100,6 +118,20 @@ namespace ScreenshotDrag.Windows
         private const uint GA_ROOT = 2;
         private const int DWMWA_CLOAKED = 13;
         
+        // SetWindowPos constants
+        private const uint SWP_NOMOVE = 0x0002;
+        private const uint SWP_NOSIZE = 0x0001;
+        private const uint SWP_NOZORDER = 0x0004;
+        private const uint SWP_SHOWWINDOW = 0x0040;
+        private static readonly IntPtr HWND_TOPMOST = new IntPtr(-1);
+        
+        // Window style constants
+        private const int GWL_STYLE = -16;
+        private const uint WS_DISABLED = 0x08000000;
+        private const uint WS_VISIBLE = 0x10000000;
+        private const int SW_HIDE = 0;
+        private const int SW_SHOW = 5;
+        
         [StructLayout(LayoutKind.Sequential)]
         private struct RECT
         {
@@ -131,6 +163,7 @@ namespace ScreenshotDrag.Windows
         private WindowInfo? _currentHoveredWindow = null;
         private IntPtr _overlayHandle;
         private readonly List<IntPtr> _appWindowHandles = new List<IntPtr>();
+        private System.Drawing.Bitmap? _screenCapture;
         
         #endregion
         
@@ -143,10 +176,11 @@ namespace ScreenshotDrag.Windows
             // Setup overlay window properties for multi-monitor support
             this.WindowStyle = WindowStyle.None;
             this.AllowsTransparency = true;
-            this.Background = new SolidColorBrush(Color.FromArgb(102, 0, 0, 0)); // 40% opaque black
+            this.Background = Brushes.Transparent; // Transparent background - overlay is handled by Path
             this.Topmost = true;
             this.ShowInTaskbar = false;
             this.Cursor = Cursors.Arrow;
+            this.IsHitTestVisible = true; // Ensure we can receive mouse events
             
             // Set window to cover all monitors (virtual screen)
             this.Left = SystemParameters.VirtualScreenLeft;
@@ -167,6 +201,13 @@ namespace ScreenshotDrag.Windows
                 _overlayHandle = new System.Windows.Interop.WindowInteropHelper(this).Handle;
                 System.Diagnostics.Debug.WriteLine($"🪟 오버레이 핸들: {_overlayHandle}");
                 
+                // Force overlay to be on top and capture all mouse events
+                SetWindowPos(_overlayHandle, HWND_TOPMOST, 0, 0, 0, 0, 
+                    SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW);
+                
+                // Capture mouse to this window
+                SetCapture(_overlayHandle);
+                
                 // 앱의 모든 창 핸들 수집 (우리 앱 창들 제외하기 위해)
                 CollectAppWindowHandles();
             };
@@ -176,6 +217,12 @@ namespace ScreenshotDrag.Windows
             this.MouseLeftButtonDown += OnMouseLeftButtonDown;
             this.MouseRightButtonDown += OnMouseRightButtonDown;
             this.KeyDown += OnKeyDown;
+            
+            // Initialize overlay path to cover full screen
+            this.Loaded += (s, e) => {
+                ResetOverlayPath();
+                CaptureFullScreen();
+            };
             
             // Load visible windows when overlay is shown
             this.Loaded += OnLoaded;
@@ -331,8 +378,7 @@ namespace ScreenshotDrag.Windows
         
         private void OnMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
         {
-            // Prevent event from being handled multiple times
-            if (e.Handled) return;
+            // Always handle the event to prevent it from reaching underlying windows
             e.Handled = true;
             
             try
@@ -345,40 +391,48 @@ namespace ScreenshotDrag.Windows
                     Y = (int)(mousePosition.Y + this.Top)
                 };
                 
-                var clickedWindow = FindBestWindowAtPoint(screenPoint);
-                
-                if (clickedWindow != null)
+                // Check if click is over the currently highlighted window
+                if (_currentHoveredWindow != null)
                 {
-                    // A. Window clicked - capture it
-                    System.Diagnostics.Debug.WriteLine($"🪟 Window selected: {clickedWindow.Title}");
-                    Console.WriteLine($"🪟 Window selected: {clickedWindow.Title}");
-                    
-                    // Hide overlay first, then capture after a short delay
-                    this.Hide();
-                    
-                    // Wait for overlay to be hidden, then trigger capture
-                    var timer = new DispatcherTimer();
-                    timer.Interval = TimeSpan.FromMilliseconds(100);
-                    timer.Tick += (s, args) =>
+                    var windowRect = _currentHoveredWindow.Rect;
+                    if (screenPoint.X >= windowRect.Left && screenPoint.X <= windowRect.Right &&
+                        screenPoint.Y >= windowRect.Top && screenPoint.Y <= windowRect.Bottom)
                     {
-                        timer.Stop();
-                        WindowSelected?.Invoke(this, clickedWindow.Handle);
-                        this.Close();
-                    };
-                    timer.Start();
+                        // Click is over the highlighted window - capture it
+                        System.Diagnostics.Debug.WriteLine($"🪟 Window selected: {_currentHoveredWindow.Title}");
+                        Console.WriteLine($"🪟 Window selected: {_currentHoveredWindow.Title}");
+                        
+                        // Hide overlay first, then capture after a short delay
+                        this.Hide();
+                        
+                        // Wait for overlay to be hidden, then trigger capture
+                        var timer = new DispatcherTimer();
+                        timer.Interval = TimeSpan.FromMilliseconds(100);
+                        timer.Tick += (s, args) =>
+                        {
+                            timer.Stop();
+                            ReleaseCapture();
+                            WindowSelected?.Invoke(this, _currentHoveredWindow.Handle);
+                            this.Close();
+                        };
+                        timer.Start();
+                        
+                        e.Handled = true;
+                        return;
+                    }
                 }
-                else
-                {
-                    // B. Background clicked - cancel capture
-                    System.Diagnostics.Debug.WriteLine("🪟 Background clicked - cancelling capture");
-                    Console.WriteLine("🪟 Background clicked - cancelling capture");
-                    CaptureCancelled?.Invoke(this, EventArgs.Empty);
-                    this.Close();
-                }
+                
+                // B. Background clicked - cancel capture
+                System.Diagnostics.Debug.WriteLine("🪟 Background clicked - cancelling capture");
+                Console.WriteLine("🪟 Background clicked - cancelling capture");
+                ReleaseCapture();
+                CaptureCancelled?.Invoke(this, EventArgs.Empty);
+                this.Close();
             }
             catch (Exception ex)
             {
                 System.Diagnostics.Debug.WriteLine($"⚠️ Mouse click error: {ex.Message}");
+                ReleaseCapture();
                 CaptureCancelled?.Invoke(this, EventArgs.Empty);
                 this.Close();
             }
@@ -388,6 +442,7 @@ namespace ScreenshotDrag.Windows
         {
             // Right click or ESC: cancel
             System.Diagnostics.Debug.WriteLine("🪟 Right click - cancelling capture");
+            ReleaseCapture();
             CaptureCancelled?.Invoke(this, EventArgs.Empty);
             this.Close();
         }
@@ -398,9 +453,17 @@ namespace ScreenshotDrag.Windows
             {
                 // ESC: cancel
                 System.Diagnostics.Debug.WriteLine("🪟 ESC pressed - cancelling capture");
+                ReleaseCapture();
                 CaptureCancelled?.Invoke(this, EventArgs.Empty);
                 this.Close();
             }
+        }
+        
+        protected override void OnClosed(EventArgs e)
+        {
+            // Release mouse capture when window is closed
+            ReleaseCapture();
+            base.OnClosed(e);
         }
         
         #endregion
@@ -792,13 +855,16 @@ namespace ScreenshotDrag.Windows
                 GetClassName(window.Handle, className, className.Capacity);
                 var classNameStr = className.ToString();
                 
-                // Create highlight border
-                var highlightBorder = new System.Windows.Controls.Border
+                // Update overlay path to exclude selected window area
+                UpdateOverlayPath(window);
+                
+                // Create highlight border using Rectangle for dashed stroke
+                var highlightBorder = new System.Windows.Shapes.Rectangle
                 {
-                    BorderBrush = new SolidColorBrush(Colors.Blue),
-                    BorderThickness = new Thickness(3),
-                    Background = new SolidColorBrush(Color.FromArgb(50, 0, 0, 255)), // Light blue highlight
-                    CornerRadius = new CornerRadius(2)
+                    Stroke = new SolidColorBrush(Colors.White),
+                    StrokeThickness = 2,
+                    Fill = new SolidColorBrush(Colors.Transparent), // Transparent background - show original window
+                    StrokeDashArray = new DoubleCollection { 1, 1 } // Dashed line like area capture
                 };
                 
                 // Position highlight border over the window
@@ -826,7 +892,110 @@ namespace ScreenshotDrag.Windows
         private void ClearHighlight()
         {
             HighlightCanvas.Children.Clear();
+            // Reset overlay to cover full screen
+            ResetOverlayPath();
         }
+        
+        private void UpdateOverlayPath(WindowInfo window)
+        {
+            try
+            {
+                // Create a geometry that covers the full screen but excludes the selected window
+                var fullScreenGeometry = new RectangleGeometry(new Rect(0, 0, this.Width, this.Height));
+                var windowGeometry = new RectangleGeometry(new Rect(
+                    window.Rect.Left, 
+                    window.Rect.Top, 
+                    window.Rect.Right - window.Rect.Left, 
+                    window.Rect.Bottom - window.Rect.Top));
+                
+                // Combine geometries to create a cutout
+                var combinedGeometry = new CombinedGeometry(GeometryCombineMode.Exclude, fullScreenGeometry, windowGeometry);
+                
+                // Apply the geometry to the overlay path
+                OverlayPath.Data = combinedGeometry;
+                
+                // No need for transparent overlay - we handle clicks at window level
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"⚠️ UpdateOverlayPath error: {ex.Message}");
+            }
+        }
+        
+        
+        private void ResetOverlayPath()
+        {
+            try
+            {
+                // Reset to full screen coverage
+                OverlayPath.Data = new RectangleGeometry(new Rect(0, 0, this.Width, this.Height));
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"⚠️ ResetOverlayPath error: {ex.Message}");
+            }
+        }
+        
+        private void CaptureFullScreen()
+        {
+            try
+            {
+                // Capture the entire screen
+                var screenWidth = (int)SystemParameters.VirtualScreenWidth;
+                var screenHeight = (int)SystemParameters.VirtualScreenHeight;
+                var screenLeft = (int)SystemParameters.VirtualScreenLeft;
+                var screenTop = (int)SystemParameters.VirtualScreenTop;
+                
+                _screenCapture = new System.Drawing.Bitmap(screenWidth, screenHeight);
+                using (var graphics = System.Drawing.Graphics.FromImage(_screenCapture))
+                {
+                    graphics.CopyFromScreen(screenLeft, screenTop, 0, 0, new System.Drawing.Size(screenWidth, screenHeight));
+                }
+                
+                System.Diagnostics.Debug.WriteLine($"🪟 Full screen captured: {screenWidth}x{screenHeight}");
+                
+                // Set the frozen screen image
+                SetFrozenScreenBackground();
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"⚠️ CaptureFullScreen error: {ex.Message}");
+            }
+        }
+        
+        private void SetFrozenScreenBackground()
+        {
+            try
+            {
+                if (_screenCapture != null)
+                {
+                    // Convert bitmap to BitmapImage
+                    var bitmapImage = new System.Windows.Media.Imaging.BitmapImage();
+                    using (var ms = new System.IO.MemoryStream())
+                    {
+                        _screenCapture.Save(ms, System.Drawing.Imaging.ImageFormat.Png);
+                        ms.Position = 0;
+                        bitmapImage.BeginInit();
+                        bitmapImage.CacheOption = System.Windows.Media.Imaging.BitmapCacheOption.OnLoad;
+                        bitmapImage.StreamSource = ms;
+                        bitmapImage.EndInit();
+                    }
+                    
+                    FrozenScreenImage.Source = bitmapImage;
+                    
+                    // Position the image to cover the virtual screen
+                    FrozenScreenImage.Margin = new Thickness(
+                        SystemParameters.VirtualScreenLeft,
+                        SystemParameters.VirtualScreenTop,
+                        0, 0);
+                }
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"⚠️ SetFrozenScreenBackground error: {ex.Message}");
+            }
+        }
+        
         
         #endregion
         

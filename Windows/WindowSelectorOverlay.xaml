@@ -13,12 +13,18 @@
         MouseRightButtonDown="OnMouseRightButtonDown"
         KeyDown="OnKeyDown">
     
-    <Grid Background="Transparent">
-        <!-- Semi-transparent overlay background -->
-        <Rectangle Fill="#66000000" 
-                   Stroke="Transparent" 
-                   StrokeThickness="0"/>
+    <Grid Background="Transparent" IsHitTestVisible="True">
+        <!-- Frozen screen background -->
+        <Image Name="FrozenScreenImage" 
+               Stretch="None" 
+               IsHitTestVisible="False"/>
         
+        <!-- Semi-transparent overlay background with window cutout -->
+        <Path Name="OverlayPath" 
+              Fill="#66000000" 
+              Stroke="Transparent" 
+              StrokeThickness="0"
+              IsHitTestVisible="True"/>
         
         <!-- Canvas for window highlights -->
         <Canvas Name="HighlightCanvas" 

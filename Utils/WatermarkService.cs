@@ -29,36 +29,25 @@ namespace ScreenshotDrag.Utils
 
                     graphics.DrawImage(originalImage, 0, 0, originalImage.Width, originalImage.Height);
 
-                    string watermarkText = "Capture Drag";
-                    string subText = "Removed in Pro version";
+                    string watermarkText = "Screenshot By Capture Drag";
 
                     int fontSize = Math.Max(12, originalImage.Width / 80);
-                    int subFontSize = Math.Max(8, fontSize * 2 / 3);
                     
                     using (var font = new Font("Arial", fontSize, FontStyle.Bold))
-                    using (var subFont = new Font("Arial", subFontSize, FontStyle.Regular))
                     using (var backgroundBrush = new SolidBrush(Color.FromArgb(100, 0, 0, 0)))
                     using (var textBrush = new SolidBrush(Color.FromArgb(150, 255, 255, 255)))
-                    using (var subTextBrush = new SolidBrush(Color.FromArgb(100, 255, 255, 255)))
                     {
                         var textSize = graphics.MeasureString(watermarkText, font);
-                        var subTextSize = graphics.MeasureString(subText, subFont);
 
-                        float maxWidth = Math.Max(textSize.Width, subTextSize.Width);
-                        float totalHeight = textSize.Height + subTextSize.Height + 2;
+                        float x = originalImage.Width - textSize.Width - 10;
+                        float y = originalImage.Height - textSize.Height - 10;
 
-                        float x = originalImage.Width - maxWidth - 10;
-                        float y = originalImage.Height - totalHeight - 10;
-
-                        // Background for both texts
-                        var backgroundRect = new RectangleF(x - 5, y - 2, maxWidth + 10, totalHeight + 4);
+                        // Background for text
+                        var backgroundRect = new RectangleF(x - 5, y - 2, textSize.Width + 10, textSize.Height + 4);
                         graphics.FillRectangle(backgroundBrush, backgroundRect);
 
                         // Main watermark text
                         graphics.DrawString(watermarkText, font, textBrush, x, y);
-
-                        // Sub text (smaller, more transparent)
-                        graphics.DrawString(subText, subFont, subTextBrush, x, y + textSize.Height + 2);
                     }
                 }
 

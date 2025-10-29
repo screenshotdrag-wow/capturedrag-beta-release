@@ -59,22 +59,55 @@ namespace ScreenshotDrag.Windows
                             // Save the new default value
                             using (var writeKey = Registry.CurrentUser.CreateSubKey(REGISTRY_KEY))
                             {
-                                writeKey?.SetValue("SaveToLocalFolder", true);
+                                writeKey?.SetValue("SaveToLocalFolder", 1, RegistryValueKind.DWord);
                             }
                         }
                         else
                         {
                             // Use existing value (respect user's previous choice)
-                            AutoSaveCheckBox.IsChecked = (bool)autoSaveValue;
+                            // DWORD (0 or 1) or bool 모두 처리
+                            if (autoSaveValue is int intValue)
+                            {
+                                AutoSaveCheckBox.IsChecked = intValue != 0;
+                            }
+                            else if (autoSaveValue is bool boolValue)
+                            {
+                                AutoSaveCheckBox.IsChecked = boolValue;
+                            }
+                            else
+                            {
+                                AutoSaveCheckBox.IsChecked = Convert.ToBoolean(autoSaveValue);
+                            }
                         }
                         
-                        // Always set AutoCleanup to true by default for better user experience
-                        AutoCleanupCheckBox.IsChecked = true;
-                        
-                        // Save the default value to registry
-                        using (var writeKey = Registry.CurrentUser.CreateSubKey(REGISTRY_KEY))
+                        // AutoCleanup 설정 읽기 (레지스트리에서 저장된 값 사용)
+                        var autoCleanupValue = key.GetValue("AutoCleanup");
+                        if (autoCleanupValue == null)
                         {
-                            writeKey?.SetValue("AutoCleanup", true);
+                            // First time - set default to true
+                            AutoCleanupCheckBox.IsChecked = true;
+                            // Save the default value to registry
+                            using (var writeKey = Registry.CurrentUser.CreateSubKey(REGISTRY_KEY))
+                            {
+                                writeKey?.SetValue("AutoCleanup", 1, RegistryValueKind.DWord);
+                            }
+                        }
+                        else
+                        {
+                            // Use existing value (respect user's previous choice)
+                            // DWORD (0 or 1) or bool 모두 처리
+                            if (autoCleanupValue is int intValue)
+                            {
+                                AutoCleanupCheckBox.IsChecked = intValue != 0;
+                            }
+                            else if (autoCleanupValue is bool boolValue)
+                            {
+                                AutoCleanupCheckBox.IsChecked = boolValue;
+                            }
+                            else
+                            {
+                                AutoCleanupCheckBox.IsChecked = Convert.ToBoolean(autoCleanupValue);
+                            }
                         }
                         
                         _maxFileCount = (int)(key.GetValue("MaxFileCount") ?? 1000);
@@ -175,38 +208,14 @@ namespace ScreenshotDrag.Windows
 
         private void AutoSaveCheckBox_Changed(object sender, RoutedEventArgs e)
         {
-            try
-            {
-                using (var key = Registry.CurrentUser.CreateSubKey(REGISTRY_KEY))
-                {
-                    if (key != null)
-                    {
-                        key.SetValue("SaveToLocalFolder", AutoSaveCheckBox.IsChecked ?? true);
-                    }
-                }
-            }
-            catch (Exception ex)
-            {
-                System.Diagnostics.Debug.WriteLine($"⚠️ Failed to save auto save setting: {ex.Message}");
-            }
+            // Save 버튼에서만 저장하도록 변경 - 즉시 저장 비활성화
+            // 변경 사항은 Save 버튼 클릭 시 저장됨
         }
 
         private void AutoCleanupCheckBox_Changed(object sender, RoutedEventArgs e)
         {
-            try
-            {
-                using (var key = Registry.CurrentUser.CreateSubKey(REGISTRY_KEY))
-                {
-                    if (key != null)
-                    {
-                        key.SetValue("AutoCleanup", AutoCleanupCheckBox.IsChecked ?? false);
-                    }
-                }
-            }
-            catch (Exception ex)
-            {
-                System.Diagnostics.Debug.WriteLine($"⚠️ Failed to save auto cleanup setting: {ex.Message}");
-            }
+            // Save 버튼에서만 저장하도록 변경 - 즉시 저장 비활성화
+            // 변경 사항은 Save 버튼 클릭 시 저장됨
         }
 
         private void CurrentPathText_MouseLeftButtonDown(object sender, RoutedEventArgs e)
@@ -383,47 +392,23 @@ namespace ScreenshotDrag.Windows
 
         private void MaxFileCountTextBox_TextChanged(object sender, System.Windows.Controls.TextChangedEventArgs e)
         {
-            try
+            // Save 버튼에서만 저장하도록 변경 - 즉시 저장 비활성화
+            // 변경 사항은 Save 버튼 클릭 시 저장됨
+            // 값만 메모리에 저장
+            if (int.TryParse(MaxFileCountTextBox.Text, out int count) && count > 0)
             {
-                if (int.TryParse(MaxFileCountTextBox.Text, out int count) && count > 0)
-                {
-                    _maxFileCount = count;
-                    
-                    using (var key = Registry.CurrentUser.CreateSubKey(REGISTRY_KEY))
-                    {
-                        if (key != null)
-                        {
-                            key.SetValue("MaxFileCount", _maxFileCount);
-                        }
-                    }
-                }
-            }
-            catch (Exception ex)
-            {
-                System.Diagnostics.Debug.WriteLine($"⚠️ Failed to save max file count setting: {ex.Message}");
+                _maxFileCount = count;
             }
         }
 
         private void MaxFolderSizeTextBox_TextChanged(object sender, System.Windows.Controls.TextChangedEventArgs e)
         {
-            try
+            // Save 버튼에서만 저장하도록 변경 - 즉시 저장 비활성화
+            // 변경 사항은 Save 버튼 클릭 시 저장됨
+            // 값만 메모리에 저장
+            if (int.TryParse(MaxFolderSizeTextBox.Text, out int sizeMB) && sizeMB > 0)
             {
-                if (int.TryParse(MaxFolderSizeTextBox.Text, out int sizeMB) && sizeMB > 0)
-                {
-                    _maxFolderSize = (long)sizeMB * 1024 * 1024;
-                    
-                    using (var key = Registry.CurrentUser.CreateSubKey(REGISTRY_KEY))
-                    {
-                        if (key != null)
-                        {
-                            key.SetValue("MaxFolderSize", _maxFolderSize);
-                        }
-                    }
-                }
-            }
-            catch (Exception ex)
-            {
-                System.Diagnostics.Debug.WriteLine($"⚠️ Failed to save max file count setting: {ex.Message}");
+                _maxFolderSize = (long)sizeMB * 1024 * 1024;
             }
         }
 
@@ -492,9 +477,59 @@ namespace ScreenshotDrag.Windows
             }
         }
 
-        private void CloseButton_Click(object sender, RoutedEventArgs e)
+        private void SaveButton_Click(object sender, RoutedEventArgs e)
         {
-            this.Close();
+            try
+            {
+                // 모든 설정을 레지스트리에 저장
+                using (var key = Registry.CurrentUser.CreateSubKey(REGISTRY_KEY))
+                {
+                    if (key != null)
+                    {
+                        // Auto Save 설정 저장 (명시적으로 bool 값 저장)
+                        bool autoSaveValue = AutoSaveCheckBox.IsChecked ?? false;
+                        key.SetValue("SaveToLocalFolder", autoSaveValue ? 1 : 0, RegistryValueKind.DWord);
+                        
+                        // Auto Cleanup 설정 저장 (명시적으로 bool 값 저장)
+                        bool autoCleanupValue = AutoCleanupCheckBox.IsChecked ?? false;
+                        key.SetValue("AutoCleanup", autoCleanupValue ? 1 : 0, RegistryValueKind.DWord);
+                        
+                        // Max File Count 저장
+                        if (int.TryParse(MaxFileCountTextBox.Text, out int count) && count > 0)
+                        {
+                            _maxFileCount = count;
+                            key.SetValue("MaxFileCount", _maxFileCount);
+                        }
+                        
+                        // Max Folder Size 저장
+                        if (int.TryParse(MaxFolderSizeTextBox.Text, out int sizeMB) && sizeMB > 0)
+                        {
+                            _maxFolderSize = (long)sizeMB * 1024 * 1024;
+                            key.SetValue("MaxFolderSize", _maxFolderSize);
+                        }
+                        
+                        // Screenshot Folder 경로 저장
+                        if (!string.IsNullOrEmpty(CurrentPathText.Text))
+                        {
+                            key.SetValue("ScreenshotFolder", CurrentPathText.Text);
+                        }
+                    }
+                }
+                
+                // 폴더 정보 업데이트
+                UpdateFolderInfo();
+                
+                // 창 닫기 (팝업 제거)
+                this.Close();
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show(
+                    $"Failed to save settings:\n{ex.Message}",
+                    "Error",
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Error);
+            }
         }
 
         /// <summary>
