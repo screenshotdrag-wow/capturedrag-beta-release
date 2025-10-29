@@ -136,7 +136,7 @@ namespace ScreenshotDrag.Utils
                     if (key != null)
                     {
                         var maxThumbnails = key.GetValue("MaxThumbnails");
-                        if (maxThumbnails is int value && value >= 10 && value <= 150)
+                        if (maxThumbnails is int value && value >= 0 && value <= 100)
                         {
                             return value;
                         }
@@ -148,19 +148,19 @@ namespace ScreenshotDrag.Utils
                 System.Diagnostics.Debug.WriteLine($"⚠️ Failed to read max thumbnails from registry: {ex.Message}");
             }
 
-            // 기본값: 20개 (안정적인 시작점)
-            return 20;
+            // 기본값: 10개 (안정적인 시작점)
+            return 10;
         }
 
         /// <summary>
-        /// Pro 버전의 최대 썸네일 수를 설정합니다 (10~150 범위)
+        /// Pro 버전의 최대 썸네일 수를 설정합니다 (0~100 범위)
         /// </summary>
         public static bool SetProMaxThumbnails(int maxThumbnails)
         {
             if (GetLicenseType() != LicenseType.Pro)
                 return false;
 
-            if (maxThumbnails < 10 || maxThumbnails > 150)
+            if (maxThumbnails < 0 || maxThumbnails > 100)
                 return false;
 
             try

@@ -5,13 +5,6 @@
     <TargetFramework>net8.0-windows</TargetFramework>
     <UseWPF>true</UseWPF>
     <ApplicationIcon>app.ico</ApplicationIcon>
-    <AssemblyTitle>CaptureDrag</AssemblyTitle>
-    <AssemblyDescription>Advanced Screenshot Capture with Drag and Drop</AssemblyDescription>
-    <AssemblyCompany>CaptureDrag</AssemblyCompany>
-    <AssemblyProduct>CaptureDrag</AssemblyProduct>
-    <AssemblyCopyright>Copyright (c) 2025</AssemblyCopyright>
-    <AssemblyVersion>1.5.5.0</AssemblyVersion>
-    <FileVersion>1.5.5.0</FileVersion>
     <Nullable>enable</Nullable>
     <UseWindowsForms>true</UseWindowsForms>
     <ApplicationManifest>app.manifest</ApplicationManifest>

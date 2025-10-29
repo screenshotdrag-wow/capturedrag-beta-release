@@ -7,6 +7,74 @@
         ResizeMode="CanResize"
         KeyDown="Window_KeyDown">
     
+    <Window.Resources>
+        <!-- Custom Slider Style with rounded track and thumb -->
+        <Style x:Key="ModernSliderStyle" TargetType="Slider">
+            <Setter Property="Height" Value="36"/>
+            <Setter Property="Foreground" Value="#3B82F6"/>
+            <Setter Property="Background" Value="#E5E7EB"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Slider">
+                        <Grid>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="Auto" MinHeight="36"/>
+                                <RowDefinition Height="Auto"/>
+                            </Grid.RowDefinitions>
+                            <Track Grid.Row="1" Name="PART_Track">
+                                <Track.DecreaseRepeatButton>
+                                    <RepeatButton Style="{StaticResource {x:Type RepeatButton}}" 
+                                                  Background="Transparent"
+                                                  Cursor="Hand"/>
+                                </Track.DecreaseRepeatButton>
+                                <Track.Thumb>
+                                    <Thumb Width="24" Height="24">
+                                        <Thumb.Template>
+                                            <ControlTemplate TargetType="Thumb">
+                                                <Ellipse Name="ThumbEllipse"
+                                                         Fill="#86EFAC"
+                                                         Stroke="#059669"
+                                                         StrokeThickness="2">
+                                                    <Ellipse.Effect>
+                                                        <DropShadowEffect Color="#86EFAC" Opacity="0.4" BlurRadius="8" ShadowDepth="3"/>
+                                                    </Ellipse.Effect>
+                                                </Ellipse>
+                                            </ControlTemplate>
+                                        </Thumb.Template>
+                                    </Thumb>
+                                </Track.Thumb>
+                                <Track.IncreaseRepeatButton>
+                                    <RepeatButton Style="{StaticResource {x:Type RepeatButton}}" 
+                                                  Background="Transparent"
+                                                  Cursor="Hand"/>
+                                </Track.IncreaseRepeatButton>
+                            </Track>
+                        </Grid>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+            <Style.Resources>
+                <Style TargetType="RepeatButton">
+                    <Setter Property="Template">
+                        <Setter.Value>
+                            <ControlTemplate TargetType="RepeatButton">
+                                <Border Background="#E5E7EB" 
+                                        Height="10"
+                                        CornerRadius="5"
+                                        Margin="0,13,0,13">
+                                    <Border.Effect>
+                                        <DropShadowEffect Color="#000000" Opacity="0.08" BlurRadius="3" ShadowDepth="1"/>
+                                    </Border.Effect>
+                                </Border>
+                            </ControlTemplate>
+                        </Setter.Value>
+                    </Setter>
+                </Style>
+            </Style.Resources>
+        </Style>
+    </Window.Resources>
+    
     <Grid>
         <Grid.ColumnDefinitions>
             <ColumnDefinition Width="200"/>
@@ -293,7 +361,7 @@
                                     <Setter Property="Template">
                                         <Setter.Value>
                                             <ControlTemplate TargetType="Button">
-                                                <Border BorderThickness="0" CornerRadius="6" Background="#3B82F6">
+                                                <Border BorderThickness="0" CornerRadius="6" Background="#10B981">
                                                     <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
                                                 </Border>
                                             </ControlTemplate>
@@ -319,35 +387,141 @@
                               Margin="0,0,0,10"
                               Visibility="Visible">
             <StackPanel Margin="10" Name="CaptureLimitContent">
-                        <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
+                        <StackPanel Orientation="Horizontal" Margin="0,0,0,15">
                             <TextBlock Text="Max Captures:"
                                        FontSize="14"
+                                       FontWeight="SemiBold"
                                        Foreground="#374151"
                                        VerticalAlignment="Center"
-                                       Margin="0,0,10,0"/>
-                            <TextBlock Name="MaxCapturesValue"
-                                       Text="20"
-                                       FontSize="16"
-                                       FontWeight="Bold"
-                                       Foreground="#059669"
-                                       VerticalAlignment="Center"/>
+                                       Margin="0,0,15,0"/>
+                            <!-- Decrease Button -->
+                            <Button Name="DecreaseCaptureButton"
+                                    Content="−"
+                                    Width="32"
+                                    Height="32"
+                                    FontSize="18"
+                                    FontWeight="Bold"
+                                    Padding="0"
+                                    Margin="0,0,8,0"
+                                    Cursor="Hand"
+                                    Click="DecreaseCaptureButton_Click">
+                                <Button.Style>
+                                    <Style TargetType="Button">
+                                        <Setter Property="Background" Value="#F0FDF4"/>
+                                        <Setter Property="Foreground" Value="#059669"/>
+                                        <Setter Property="BorderThickness" Value="1"/>
+                                        <Setter Property="Template">
+                                            <Setter.Value>
+                                                <ControlTemplate TargetType="Button">
+                                                    <Border Background="{TemplateBinding Background}" 
+                                                            CornerRadius="6"
+                                                            BorderBrush="{TemplateBinding BorderBrush}"
+                                                            BorderThickness="{TemplateBinding BorderThickness}">
+                                                        <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                                    </Border>
+                                                </ControlTemplate>
+                                            </Setter.Value>
+                                        </Setter>
+                                        <Style.Triggers>
+                                            <Trigger Property="IsMouseOver" Value="True">
+                                                <Setter Property="Opacity" Value="0.8"/>
+                                            </Trigger>
+                                            <Trigger Property="IsEnabled" Value="False">
+                                                <Setter Property="Background" Value="#F9FAFB"/>
+                                                <Setter Property="Foreground" Value="#D1D5DB"/>
+                                                <Setter Property="BorderBrush" Value="#E5E7EB"/>
+                                            </Trigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Button.Style>
+                            </Button>
+                            
+                            <!-- Value Display -->
+                            <Border Name="MaxCapturesValueBorder"
+                                    Background="#F0FDF4"
+                                    BorderBrush="#86EFAC"
+                                    BorderThickness="1"
+                                    CornerRadius="6"
+                                    Padding="16,8"
+                                    MinWidth="80">
+                                <TextBlock Name="MaxCapturesValue"
+                                           Text="10"
+                                           FontSize="18"
+                                           FontWeight="Bold"
+                                           Foreground="#059669"
+                                           HorizontalAlignment="Center"
+                                           VerticalAlignment="Center"/>
+                            </Border>
+                            
+                            <!-- Increase Button -->
+                            <Button Name="IncreaseCaptureButton"
+                                    Content="+"
+                                    Width="32"
+                                    Height="32"
+                                    FontSize="18"
+                                    FontWeight="Bold"
+                                    Padding="0"
+                                    Margin="8,0,0,0"
+                                    Cursor="Hand"
+                                    Click="IncreaseCaptureButton_Click">
+                                <Button.Style>
+                                    <Style TargetType="Button">
+                                        <Setter Property="Background" Value="#F0FDF4"/>
+                                        <Setter Property="Foreground" Value="#059669"/>
+                                        <Setter Property="BorderThickness" Value="1"/>
+                                        <Setter Property="Template">
+                                            <Setter.Value>
+                                                <ControlTemplate TargetType="Button">
+                                                    <Border Background="{TemplateBinding Background}" 
+                                                            CornerRadius="6"
+                                                            BorderBrush="{TemplateBinding BorderBrush}"
+                                                            BorderThickness="{TemplateBinding BorderThickness}">
+                                                        <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                                    </Border>
+                                                </ControlTemplate>
+                                            </Setter.Value>
+                                        </Setter>
+                                        <Style.Triggers>
+                                            <Trigger Property="IsMouseOver" Value="True">
+                                                <Setter Property="Opacity" Value="0.8"/>
+                                            </Trigger>
+                                            <Trigger Property="IsEnabled" Value="False">
+                                                <Setter Property="Background" Value="#F9FAFB"/>
+                                                <Setter Property="Foreground" Value="#D1D5DB"/>
+                                                <Setter Property="BorderBrush" Value="#E5E7EB"/>
+                                            </Trigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Button.Style>
+                            </Button>
+                            
                             <TextBlock Name="CaptureWarningText"
                                        Text=""
-                           FontSize="12" 
-                           FontWeight="SemiBold"
-                                       Margin="10,0,0,0"
+                                       FontSize="12" 
+                                       FontWeight="SemiBold"
+                                       Margin="15,0,0,0"
                                        VerticalAlignment="Center"
                                        Visibility="Collapsed"/>
                         </StackPanel>
                         
+                        <!-- Modern Slider -->
                         <Slider Name="MaxCapturesSlider"
-                                Minimum="10"
+                                Minimum="0"
                                 Maximum="100"
-                                Value="20"
-                                TickFrequency="10"
+                                Value="10"
+                                TickFrequency="1"
                                 IsSnapToTickEnabled="True"
+                                IsMoveToPointEnabled="True"
                                 ValueChanged="MaxCapturesSlider_ValueChanged"
-                                Margin="0,0,0,15"/>
+                                Margin="0,0,0,10"
+                                Style="{StaticResource ModernSliderStyle}">
+                        </Slider>
+                        
+                        <!-- Range Info -->
+                        <TextBlock Text="Range: 0 - 100 captures"
+                                   FontSize="11"
+                                   Foreground="#6B7280"
+                                   Margin="0,0,0,5"/>
                         
             </StackPanel>
         </GroupBox>
@@ -356,35 +530,15 @@
                     <GroupBox Header="🎨 Capture Image Quality" Margin="0,10,0,10">
                         <StackPanel Margin="10">
                             <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
-                                <TextBlock Text="📐 Standard resolution:" 
+                                <TextBlock Text="📐 Resolution:" 
                                            FontSize="12" 
                                            FontWeight="SemiBold"
                                            VerticalAlignment="Center"
                                            Margin="0,0,10,0"/>
-                                <ComboBox Name="ResolutionComboBox" 
-                                          Width="200" 
-                                          SelectedIndex="1">
-                                    <ComboBoxItem Content="Original Size (No Resize)" Tag="original"/>
-                                    <ComboBoxItem Content="1920x1080 (Full HD)" Tag="1920x1080"/>
-                                    <ComboBoxItem Content="2560x1440 (2K)" Tag="2560x1440"/>
-                                    <ComboBoxItem Content="3840x2160 (4K)" Tag="3840x2160"/>
-                                </ComboBox>
-                </StackPanel>
-                            
-                            <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
-                                <TextBlock Text="🎯 Image quality:" 
-                               FontSize="12" 
-                                           FontWeight="SemiBold"
-                                           VerticalAlignment="Center"
-                                           Margin="0,0,10,0"/>
-                                <ComboBox Name="QualityComboBox" 
-                                          Width="150" 
-                                          SelectedIndex="2">
-                                    <ComboBoxItem Content="Low (Smaller files)" Tag="low"/>
-                                    <ComboBoxItem Content="Medium" Tag="medium"/>
-                                    <ComboBoxItem Content="High (Recommended)" Tag="high"/>
-                                    <ComboBoxItem Content="Maximum (Largest files)" Tag="maximum"/>
-                                </ComboBox>
+                                <TextBlock Text="Original" 
+                                           FontSize="12" 
+                                           Foreground="#4B5563"
+                                           VerticalAlignment="Center"/>
                             </StackPanel>
                         </StackPanel>
                     </GroupBox>
@@ -418,9 +572,9 @@
                                                 <Border BorderThickness="0" CornerRadius="8" Opacity="0.92">
                                                     <Border.Background>
                                                         <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
-                                                            <GradientStop Color="#60A5FA" Offset="0"/>
-                                                            <GradientStop Color="#3B82F6" Offset="0.5"/>
-                                                            <GradientStop Color="#2563EB" Offset="1"/>
+                                                            <GradientStop Color="#34D399" Offset="0"/>
+                                                            <GradientStop Color="#10B981" Offset="0.5"/>
+                                                            <GradientStop Color="#059669" Offset="1"/>
                                                         </LinearGradientBrush>
                                                     </Border.Background>
                                                     <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
@@ -476,7 +630,7 @@
                                     Click="ActivateLicenseButton_Click"
                                 HorizontalAlignment="Stretch"
                                 FontSize="13"
-                                Background="#3B82F6"
+                                Background="#10B981"
                                 Foreground="White"
                                 BorderThickness="0"/>
                             
@@ -487,7 +641,7 @@
                                     Click="GenerateTestKeyButton_Click"
                                     ToolTip="Generate license key for development/testing"
                                     HorizontalAlignment="Stretch"
-                                    Background="#6B7280"
+                                    Background="#10B981"
                                     Foreground="White"
                                     BorderThickness="0"/>
                             
@@ -497,7 +651,7 @@
                                     Click="ResetToFreeButton_Click"
                                     ToolTip="Reset to free version (for testing)"
                                     HorizontalAlignment="Stretch"
-                                    Background="#EF4444"
+                                    Background="#10B981"
                                     Foreground="White"
                                     BorderThickness="0"/>
                         
@@ -689,7 +843,7 @@
                                 HorizontalAlignment="Center"
                                 Click="RefreshRiskAnalysisButton_Click"
                                 ToolTip="Re-analyze system stability and update recommendations"
-                                Background="#3B82F6"
+                                Background="#10B981"
                                 Foreground="White"
                                 BorderThickness="0">
                             <Button.Style>
@@ -726,13 +880,13 @@
         <StackPanel Grid.Row="1" 
                     HorizontalAlignment="Center"
                     Margin="0,10,0,0">
-            <Button Content="OK" 
+            <Button Content="Save" 
                     Width="100"
                     Height="36"
                     FontSize="13"
                     FontWeight="SemiBold"
                     Click="OKButton_Click"
-                    Background="#3B82F6"
+                    Background="#10B981"
                     Foreground="White"
                     BorderThickness="0">
                 <Button.Style>

@@ -16,7 +16,7 @@ namespace ScreenshotDrag.Windows
         public static bool StartWithWindows { get; private set; } = true;
         public static bool MinimizeToTray { get; private set; } = true;
         public static bool AutoCleanup { get; private set; } = true;
-        public static string StandardResolution { get; private set; } = "1920x1080";
+        public static string StandardResolution { get; private set; } = "original";
         public static bool ConfirmEditorClose { get; set; } = true;
 
         [DllImport("user32.dll")]
@@ -37,9 +37,22 @@ namespace ScreenshotDrag.Windows
 
             // Initialize navigation - show all sections
             ShowAllSections();
-
+            
             // Load system stability analysis asynchronously to avoid blocking UI
             _ = LoadSystemStabilityAnalysisAsync();
+        }
+        
+        /// <summary>
+        /// 특정 섹션을 표시하도록 설정창을 엽니다
+        /// </summary>
+        /// <param name="sectionName">표시할 섹션 이름 ("General", "Capture", "License", "System")</param>
+        public SettingsWindow(string sectionName) : this()
+        {
+            // 창이 로드된 후 섹션 전환
+            this.Loaded += (s, e) =>
+            {
+                ShowSection(sectionName);
+            };
         }
 
         private void SetWindowPosition()
@@ -157,7 +170,7 @@ namespace ScreenshotDrag.Windows
                             AutoCleanup = (bool)autoCleanupValue;
                         }
 
-                        StandardResolution = (string)(key.GetValue(Constants.REGISTRY_VALUE_STANDARD_RESOLUTION) ?? "1920x1080");
+                        StandardResolution = (string)(key.GetValue(Constants.REGISTRY_VALUE_STANDARD_RESOLUTION) ?? "original");
 
                         // ConfirmEditorClose - default true for new users
                         var confirmEditorCloseValue = key.GetValue(Constants.REGISTRY_VALUE_CONFIRM_EDITOR_CLOSE);
@@ -182,20 +195,8 @@ namespace ScreenshotDrag.Windows
 
             // Update UI
             
-            // Set resolution combo box
-            foreach (System.Windows.Controls.ComboBoxItem item in ResolutionComboBox.Items)
-            {
-                if (item.Tag?.ToString() == StandardResolution)
-                {
-                    ResolutionComboBox.SelectedItem = item;
-                    break;
-                }
-            }
-            // Default to first item if not found
-            if (ResolutionComboBox.SelectedItem == null && ResolutionComboBox.Items.Count > 0)
-            {
-                ResolutionComboBox.SelectedIndex = 1; // Default to 1920x1080
-            }
+            // Resolution is always "original" - no combo box needed
+            StandardResolution = "original";
 
             // 모든 버전에서 캡처 한도 조절 패널 표시
                 ProCaptureLimitPanel.Visibility = Visibility.Visible;
@@ -257,8 +258,12 @@ namespace ScreenshotDrag.Windows
         private void LoadProCaptureLimit()
         {
             var maxCaptures = LicenseManager.GetProMaxThumbnails();
+            // ValueChanged 이벤트가 발생하지 않도록 하기 위해 ValueChanged 핸들러를 일시적으로 제거
+            MaxCapturesSlider.ValueChanged -= MaxCapturesSlider_ValueChanged;
             MaxCapturesSlider.Value = maxCaptures;
-            MaxCapturesValue.Text = maxCaptures.ToString();
+            MaxCapturesSlider.ValueChanged += MaxCapturesSlider_ValueChanged;
+            
+            UpdateCaptureLimitValue(maxCaptures);
             UpdateCaptureWarning(maxCaptures);
         }
 
@@ -269,13 +274,245 @@ namespace ScreenshotDrag.Windows
                 return;
 
             var newValue = (int)e.NewValue;
-            MaxCapturesValue.Text = newValue.ToString();
+            UpdateCaptureLimitValue(newValue);
             
             // 레지스트리에 저장
             LicenseManager.SetProMaxThumbnails(newValue);
             
             // 경고 표시 업데이트 (보수적 기준)
             UpdateCaptureWarning(newValue);
+            
+            // 메인 윈도우의 카운팅 즉시 업데이트
+            UpdateMainWindowCaptureCount();
+        }
+
+        private void UpdateCaptureLimitValue(int value)
+        {
+            if (MaxCapturesValue != null)
+            {
+                MaxCapturesValue.Text = value.ToString();
+            }
+            
+            // 슬라이더 색상도 업데이트
+            Color sliderColor;
+            Color sliderThumbStrokeColor;
+            if (MaxCapturesSlider != null)
+            {
+                if (value >= 81)
+                {
+                    sliderColor = Color.FromRgb(239, 68, 68); // 빨간색
+                    sliderThumbStrokeColor = Color.FromRgb(220, 38, 38); // 더 진한 빨간색
+                }
+                else if (value >= 61)
+                {
+                    sliderColor = Color.FromRgb(249, 115, 22); // 주황색
+                    sliderThumbStrokeColor = Color.FromRgb(234, 88, 12); // 더 진한 주황색
+                }
+                else if (value >= 31)
+                {
+                    sliderColor = Color.FromRgb(234, 179, 8); // 노란색
+                    sliderThumbStrokeColor = Color.FromRgb(202, 138, 4); // 더 진한 노란색
+                }
+                else
+                {
+                    sliderColor = Color.FromRgb(134, 239, 172); // 녹색
+                    sliderThumbStrokeColor = Color.FromRgb(5, 150, 105); // 더 진한 녹색
+                }
+                MaxCapturesSlider.Foreground = new SolidColorBrush(sliderColor);
+                
+                // Thumb 색상도 업데이트
+                UpdateSliderThumbColor(sliderColor, sliderThumbStrokeColor);
+            }
+            
+            // 숫자 배경 색상 업데이트 (장수에 따라 변함)
+            if (MaxCapturesValueBorder != null)
+            {
+                if (value >= 81)
+                {
+                    // 빨간색: 매우 높은 장수 (81-100)
+                    MaxCapturesValueBorder.Background = new SolidColorBrush(Color.FromRgb(254, 242, 242)); // #FEF2F2
+                    MaxCapturesValueBorder.BorderBrush = new SolidColorBrush(Color.FromRgb(239, 68, 68)); // #EF4444
+                    MaxCapturesValue.Foreground = new SolidColorBrush(Color.FromRgb(220, 38, 38)); // #DC2626
+                    
+                    // +/- 버튼도 빨간색으로 변경
+                    if (DecreaseCaptureButton != null)
+                    {
+                        DecreaseCaptureButton.Background = new SolidColorBrush(Color.FromRgb(254, 242, 242)); // #FEF2F2
+                        DecreaseCaptureButton.Foreground = new SolidColorBrush(Color.FromRgb(220, 38, 38)); // #DC2626
+                        DecreaseCaptureButton.BorderBrush = new SolidColorBrush(Color.FromRgb(239, 68, 68)); // #EF4444
+                    }
+                    if (IncreaseCaptureButton != null)
+                    {
+                        IncreaseCaptureButton.Background = new SolidColorBrush(Color.FromRgb(254, 242, 242)); // #FEF2F2
+                        IncreaseCaptureButton.Foreground = new SolidColorBrush(Color.FromRgb(220, 38, 38)); // #DC2626
+                        IncreaseCaptureButton.BorderBrush = new SolidColorBrush(Color.FromRgb(239, 68, 68)); // #EF4444
+                    }
+                }
+                else if (value >= 61)
+                {
+                    // 주황색: 높은 장수 (61-80)
+                    MaxCapturesValueBorder.Background = new SolidColorBrush(Color.FromRgb(255, 247, 237)); // #FFF7ED
+                    MaxCapturesValueBorder.BorderBrush = new SolidColorBrush(Color.FromRgb(249, 115, 22)); // #F97316
+                    MaxCapturesValue.Foreground = new SolidColorBrush(Color.FromRgb(234, 88, 12)); // #EA580C
+                    
+                    // +/- 버튼도 주황색으로 변경
+                    if (DecreaseCaptureButton != null)
+                    {
+                        DecreaseCaptureButton.Background = new SolidColorBrush(Color.FromRgb(255, 247, 237)); // #FFF7ED
+                        DecreaseCaptureButton.Foreground = new SolidColorBrush(Color.FromRgb(234, 88, 12)); // #EA580C
+                        DecreaseCaptureButton.BorderBrush = new SolidColorBrush(Color.FromRgb(249, 115, 22)); // #F97316
+                    }
+                    if (IncreaseCaptureButton != null)
+                    {
+                        IncreaseCaptureButton.Background = new SolidColorBrush(Color.FromRgb(255, 247, 237)); // #FFF7ED
+                        IncreaseCaptureButton.Foreground = new SolidColorBrush(Color.FromRgb(234, 88, 12)); // #EA580C
+                        IncreaseCaptureButton.BorderBrush = new SolidColorBrush(Color.FromRgb(249, 115, 22)); // #F97316
+                    }
+                }
+                else if (value >= 31)
+                {
+                    // 노란색: 중간 장수 (31-60)
+                    MaxCapturesValueBorder.Background = new SolidColorBrush(Color.FromRgb(254, 252, 232)); // #FEFCE8
+                    MaxCapturesValueBorder.BorderBrush = new SolidColorBrush(Color.FromRgb(234, 179, 8)); // #EAB308
+                    MaxCapturesValue.Foreground = new SolidColorBrush(Color.FromRgb(202, 138, 4)); // #CA8A04
+                    
+                    // +/- 버튼도 노란색으로 변경
+                    if (DecreaseCaptureButton != null)
+                    {
+                        DecreaseCaptureButton.Background = new SolidColorBrush(Color.FromRgb(254, 252, 232)); // #FEFCE8
+                        DecreaseCaptureButton.Foreground = new SolidColorBrush(Color.FromRgb(202, 138, 4)); // #CA8A04
+                        DecreaseCaptureButton.BorderBrush = new SolidColorBrush(Color.FromRgb(234, 179, 8)); // #EAB308
+                    }
+                    if (IncreaseCaptureButton != null)
+                    {
+                        IncreaseCaptureButton.Background = new SolidColorBrush(Color.FromRgb(254, 252, 232)); // #FEFCE8
+                        IncreaseCaptureButton.Foreground = new SolidColorBrush(Color.FromRgb(202, 138, 4)); // #CA8A04
+                        IncreaseCaptureButton.BorderBrush = new SolidColorBrush(Color.FromRgb(234, 179, 8)); // #EAB308
+                    }
+                }
+                else
+                {
+                    // 녹색: 낮은 장수 (0-30)
+                    MaxCapturesValueBorder.Background = new SolidColorBrush(Color.FromRgb(240, 253, 244)); // #F0FDF4
+                    MaxCapturesValueBorder.BorderBrush = new SolidColorBrush(Color.FromRgb(134, 239, 172)); // #86EFAC
+                    MaxCapturesValue.Foreground = new SolidColorBrush(Color.FromRgb(5, 150, 105)); // #059669
+                    
+                    // +/- 버튼도 녹색으로 변경
+                    if (DecreaseCaptureButton != null)
+                    {
+                        DecreaseCaptureButton.Background = new SolidColorBrush(Color.FromRgb(240, 253, 244)); // #F0FDF4
+                        DecreaseCaptureButton.Foreground = new SolidColorBrush(Color.FromRgb(5, 150, 105)); // #059669
+                        DecreaseCaptureButton.BorderBrush = new SolidColorBrush(Color.FromRgb(134, 239, 172)); // #86EFAC
+                    }
+                    if (IncreaseCaptureButton != null)
+                    {
+                        IncreaseCaptureButton.Background = new SolidColorBrush(Color.FromRgb(240, 253, 244)); // #F0FDF4
+                        IncreaseCaptureButton.Foreground = new SolidColorBrush(Color.FromRgb(5, 150, 105)); // #059669
+                        IncreaseCaptureButton.BorderBrush = new SolidColorBrush(Color.FromRgb(134, 239, 172)); // #86EFAC
+                    }
+                }
+            }
+            
+            // +/- 버튼 활성화 상태 업데이트
+            if (DecreaseCaptureButton != null)
+            {
+                DecreaseCaptureButton.IsEnabled = value > 0;
+            }
+            if (IncreaseCaptureButton != null)
+            {
+                IncreaseCaptureButton.IsEnabled = value < 100;
+            }
+        }
+        
+        /// <summary>
+        /// 슬라이더의 Thumb 색상을 업데이트합니다
+        /// </summary>
+        private void UpdateSliderThumbColor(Color fillColor, Color strokeColor)
+        {
+            try
+            {
+                if (MaxCapturesSlider == null) return;
+                
+                // Slider의 Template을 적용해야 FindName이 작동함
+                MaxCapturesSlider.ApplyTemplate();
+                
+                // Track 찾기
+                var track = MaxCapturesSlider.Template?.FindName("PART_Track", MaxCapturesSlider) as System.Windows.Controls.Primitives.Track;
+                if (track?.Thumb != null)
+                {
+                    // Thumb의 Template 적용
+                    track.Thumb.ApplyTemplate();
+                    
+                    // Ellipse 찾기
+                    var ellipse = track.Thumb.Template?.FindName("ThumbEllipse", track.Thumb) as System.Windows.Shapes.Ellipse;
+                    if (ellipse != null)
+                    {
+                        ellipse.Fill = new SolidColorBrush(fillColor);
+                        ellipse.Stroke = new SolidColorBrush(strokeColor);
+                        
+                        // DropShadowEffect도 색상에 맞게 업데이트
+                        if (ellipse.Effect is System.Windows.Media.Effects.DropShadowEffect shadow)
+                        {
+                            shadow.Color = fillColor;
+                        }
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"⚠️ Failed to update slider thumb color: {ex.Message}");
+            }
+        }
+        
+        private void DecreaseCaptureButton_Click(object sender, RoutedEventArgs e)
+        {
+            if (MaxCapturesSlider == null) return;
+            
+            int currentValue = (int)MaxCapturesSlider.Value;
+            if (currentValue > 0)
+            {
+                MaxCapturesSlider.Value = currentValue - 1;
+                // 메인 윈도우의 카운팅 즉시 업데이트
+                UpdateMainWindowCaptureCount();
+            }
+        }
+        
+        private void IncreaseCaptureButton_Click(object sender, RoutedEventArgs e)
+        {
+            if (MaxCapturesSlider == null) return;
+            
+            int currentValue = (int)MaxCapturesSlider.Value;
+            if (currentValue < 100)
+            {
+                MaxCapturesSlider.Value = currentValue + 1;
+                // 메인 윈도우의 카운팅 즉시 업데이트
+                UpdateMainWindowCaptureCount();
+            }
+        }
+        
+        /// <summary>
+        /// 메인 윈도우의 캡처 카운팅을 즉시 업데이트합니다
+        /// </summary>
+        private void UpdateMainWindowCaptureCount()
+        {
+            try
+            {
+                // Application.Current.Windows를 통해 MainWindow 찾기
+                foreach (Window window in Application.Current.Windows)
+                {
+                    if (window is MainWindow mainWindow)
+                    {
+                        // MainWindow의 UpdateCaptureCountDisplay 메서드 직접 호출
+                        mainWindow.UpdateCaptureCountDisplay();
+                        System.Diagnostics.Debug.WriteLine($"✅ Main window capture count updated immediately");
+                        break;
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"⚠️ Failed to update main window capture count: {ex.Message}");
+            }
         }
 
 
@@ -324,15 +561,14 @@ namespace ScreenshotDrag.Windows
                 if (ConfirmEditorCloseCheckBox != null)
                     ConfirmEditorClose = ConfirmEditorCloseCheckBox.IsChecked ?? true;
                 
-                // Get selected resolution
-                if (ResolutionComboBox.SelectedItem is System.Windows.Controls.ComboBoxItem selectedItem)
+                // Resolution is always "original"
+                StandardResolution = "original";
+                
+                // 캡처 리미트 저장 (Pro 버전인 경우)
+                if (MaxCapturesSlider != null && LicenseManager.GetLicenseType() == LicenseType.Pro)
                 {
-                    StandardResolution = selectedItem.Tag?.ToString() ?? "1920x1080";
-                }
-                else
-                {
-                    // Fallback if no item selected
-                    StandardResolution = "1920x1080";
+                    var currentValue = (int)MaxCapturesSlider.Value;
+                    LicenseManager.SetProMaxThumbnails(currentValue);
                 }
 
                 // Save to registry
@@ -884,32 +1120,8 @@ namespace ScreenshotDrag.Windows
                 if (CaptureWarningText == null)
                     return;
 
-                if (captureCount >= 120)
-                {
-                    // 🚨 위험 (빨간색) - 120장 이상
-                    CaptureWarningText.Text = "🚨 High Load! May cause crashes.";
-                    CaptureWarningText.Foreground = new SolidColorBrush(Color.FromRgb(220, 38, 38)); // #DC2626 (빨간색)
-                    CaptureWarningText.Visibility = Visibility.Visible;
-                }
-                else if (captureCount >= 80)
-                {
-                    // ⚠️ 경고 (주황색) - 80장 이상
-                    CaptureWarningText.Text = "⚠️ Warning: High capture count";
-                    CaptureWarningText.Foreground = new SolidColorBrush(Color.FromRgb(234, 88, 12)); // #EA580C (주황색)
-                    CaptureWarningText.Visibility = Visibility.Visible;
-                }
-                else if (captureCount >= 50)
-                {
-                    // ℹ️ 정보 (회색) - 50장 이상
-                    CaptureWarningText.Text = "ℹ️ Moderate load";
-                    CaptureWarningText.Foreground = new SolidColorBrush(Color.FromRgb(107, 114, 128)); // #6B7280 (회색)
-                    CaptureWarningText.Visibility = Visibility.Visible;
-                }
-                else
-                {
-                    // 50장 미만: 경고 없음
-                    CaptureWarningText.Visibility = Visibility.Collapsed;
-                }
+                // 경고 메시지 비활성화 - 항상 숨김
+                CaptureWarningText.Visibility = Visibility.Collapsed;
             }
             catch (Exception ex)
             {
@@ -1039,7 +1251,7 @@ namespace ScreenshotDrag.Windows
         {
             try
             {
-                System.Windows.Controls.StackPanel targetSection = null;
+                System.Windows.Controls.StackPanel? targetSection = null;
                 switch (sectionName)
                 {
                     case "General":

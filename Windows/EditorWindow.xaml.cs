@@ -48,8 +48,6 @@ namespace ScreenshotDrag.Windows
         private System.Windows.Media.Brush _currentBrush = new SolidColorBrush(Colors.Red);
         private Color _currentColor = Colors.Red;
         private double _strokeWidth = 3;
-        private bool _isFilled = false;
-        private string _arrowStyle = "Simple";
         private double _fontSize = 16;
         private bool _isBold = false;
         private bool _isItalic = false;
@@ -69,10 +67,6 @@ namespace ScreenshotDrag.Windows
         private Point _panOffset = new Point(0, 0);
         private Point _zoomCenter = new Point(0, 0);
         
-        // 핀치 제스처 관련 필드
-        private double _initialPinchDistance = 0;
-        private double _initialPinchZoom = 1.0;
-        private bool _isPinching = false;
         
         private List<Point> _penPoints = new List<Point>();
         private UIElement? _currentPenPath = null;

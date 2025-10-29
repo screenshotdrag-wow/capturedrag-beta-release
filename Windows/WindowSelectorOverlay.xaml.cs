@@ -143,7 +143,7 @@ namespace ScreenshotDrag.Windows
             // Setup overlay window properties for multi-monitor support
             this.WindowStyle = WindowStyle.None;
             this.AllowsTransparency = true;
-            this.Background = new SolidColorBrush(Color.FromArgb(80, 0, 0, 0)); // 30% transparent black
+            this.Background = new SolidColorBrush(Color.FromArgb(102, 0, 0, 0)); // 40% opaque black
             this.Topmost = true;
             this.ShowInTaskbar = false;
             this.Cursor = Cursors.Arrow;
@@ -811,14 +811,7 @@ namespace ScreenshotDrag.Windows
                 HighlightCanvas.Children.Clear();
                 HighlightCanvas.Children.Add(highlightBorder);
                 
-                // 화면에 디버그 정보 표시
-                if (DebugInfoBorder != null && DebugInfoText != null)
-                {
-                    DebugInfoBorder.Visibility = Visibility.Visible;
-                    var width = window.Rect.Right - window.Rect.Left;
-                    var height = window.Rect.Bottom - window.Rect.Top;
-                    DebugInfoText.Text = $"제목: {window.Title}\n클래스: {classNameStr}\n핸들: {window.Handle}\n위치: ({window.Rect.Left}, {window.Rect.Top})\n크기: {width}x{height}";
-                }
+                // 디버그 정보는 상용화를 위해 제거
                 
                 var msg = $"🪟 ✅ 하이라이트 중인 창: 제목='{window.Title}', 클래스={classNameStr}, 핸들={window.Handle}, 위치=({window.Rect.Left},{window.Rect.Top}), 크기={window.Rect.Right - window.Rect.Left}x{window.Rect.Bottom - window.Rect.Top}";
                 System.Diagnostics.Debug.WriteLine(msg);
@@ -833,12 +826,6 @@ namespace ScreenshotDrag.Windows
         private void ClearHighlight()
         {
             HighlightCanvas.Children.Clear();
-            
-            // 디버그 정보도 숨기기
-            if (DebugInfoBorder != null)
-            {
-                DebugInfoBorder.Visibility = Visibility.Collapsed;
-            }
         }
         
         #endregion

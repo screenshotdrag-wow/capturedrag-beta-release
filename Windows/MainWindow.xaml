@@ -2,8 +2,8 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="Capture Drag v1.5.5" 
-        Width="500" Height="750" 
-        MinWidth="550" MinHeight="550"
+        Width="500" Height="300" 
+        MinWidth="550" MinHeight="300"
         WindowStyle="ThreeDBorderWindow"
         ResizeMode="CanResize"
         WindowStartupLocation="Manual"
@@ -399,10 +399,14 @@
         </Border>
 
         <!-- Main Content -->
-        <StackPanel Grid.Row="1" Margin="20,0,20,20">
+        <Grid Name="ThumbnailContentArea" Grid.Row="1" Margin="20,0,20,20" Visibility="Collapsed">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="*"/>
+            </Grid.RowDefinitions>
 
             <!-- Header -->
-            <Border Background="#F9FAFB" CornerRadius="12" Padding="16,8" Margin="0,10,0,5">
+            <Border Grid.Row="0" Background="#F9FAFB" CornerRadius="12" Padding="16,8" Margin="0,10,0,5">
                 <Grid>
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*"/>
@@ -411,7 +415,7 @@
                     
                     <!-- Title on the left with capture count -->
                     <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
-                        <TextBlock Text="🖼️ Capture History" 
+                        <TextBlock Text="🖼️ Recent Capture" 
                                    FontSize="17" 
                                    FontWeight="SemiBold" 
                                    Foreground="#374151"
@@ -458,39 +462,51 @@
             <!-- Captured Images Area -->
             <!-- Images Panel -->
             <ScrollViewer Name="CapturesScrollViewer"
+                          Grid.Row="1"
                           HorizontalScrollBarVisibility="Disabled"
-                          VerticalScrollBarVisibility="Visible"
+                          VerticalScrollBarVisibility="Auto"
                           CanContentScroll="False"
                           PanningMode="VerticalOnly"
                           Background="#FAFBFC"
                           HorizontalAlignment="Stretch"
-                          Height="400"
-                          Margin="0,5,0,15">
+                          VerticalAlignment="Stretch"
+                          Margin="0,5,0,0">
                         <Canvas Name="CapturedImagesPanel" 
                                HorizontalAlignment="Left"
                                VerticalAlignment="Top"
-                               MinHeight="500"
                                AllowDrop="True"
                                Drop="CapturedImagesPanel_Drop"
                                DragOver="CapturedImagesPanel_DragOver"
                                ClipToBounds="False">
-                            <Canvas.Background>
-                                <!-- Drag-selectable area background with subtle pattern -->
-                                <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
-                                    <GradientStop Color="#F0F4F8" Offset="0.0"/>
-                                    <GradientStop Color="#E8EDF3" Offset="1.0"/>
-                                </LinearGradientBrush>
-                            </Canvas.Background>
+        <Canvas.Background>
+            <!-- Enhanced drag-drop area background with deep blue gradient -->
+            <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                <GradientStop Color="#1E3A8A" Offset="0.0"/>
+                <GradientStop Color="#1E40AF" Offset="1.0"/>
+            </LinearGradientBrush>
+        </Canvas.Background>
                             <!-- Selection rectangle for drag-selection -->
                             <Rectangle Name="DragSelectionRectangle"
-                                       Stroke="#3B82F6"
+                                       Stroke="#DC2626"
                                        StrokeThickness="2"
-                                       Fill="#333B82F6"
+                                       Fill="#33DC2626"
                                        Visibility="Collapsed"/>
+                            
+                            
+        <!-- Drag area hint text -->
+        <TextBlock Name="DragAreaHint"
+                   Text="💡 Drag thumbnails here to organize"
+                   FontSize="16"
+                   FontWeight="Bold"
+                   Foreground="#60A5FA"
+                   HorizontalAlignment="Center"
+                   VerticalAlignment="Center"
+                   Opacity="0.9"
+                   Visibility="Collapsed"/>
                         </Canvas>
             </ScrollViewer>
 
-        </StackPanel>
+        </Grid>
 
     </Grid>
 </Window>
