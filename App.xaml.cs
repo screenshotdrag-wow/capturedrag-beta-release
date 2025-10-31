@@ -109,6 +109,7 @@ namespace ScreenshotDrag
                 if (MainWindow != null)
                 {
                     MainWindow.Show();
+                    MainWindow.ShowInTaskbar = true; // 작업 표시줄에 다시 표시
                     MainWindow.WindowState = WindowState.Normal;
                     MainWindow.Activate();
                     
@@ -150,6 +151,24 @@ namespace ScreenshotDrag
             {
                 switch (arg.ToLower())
                 {
+                    case "--open":
+                        Dispatcher.BeginInvoke(new Action(() =>
+                        {
+                            if (MainWindow != null)
+                            {
+                                MainWindow.Show();
+                                MainWindow.ShowInTaskbar = true;
+                                MainWindow.WindowState = WindowState.Normal;
+                                MainWindow.Activate();
+                                
+                                if (MainWindow is Windows.MainWindow mainWindow)
+                                {
+                                    mainWindow.RestoreEditorWindow();
+                                }
+                            }
+                        }), System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+                        break;
+                        
                     case "--new-capture":
                         Dispatcher.BeginInvoke(new Action(() =>
                         {
@@ -167,9 +186,14 @@ namespace ScreenshotDrag
                         {
                             try
                             {
-                                var folder = System.IO.Path.Combine(
-                                    Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),
-                                    "ScreenshotDrag");
+                                // GetScreenshotFolder()를 사용하여 현재 저장 폴더 열기
+                                var folder = ScreenshotDrag.Windows.SettingsWindow.GetScreenshotFolder();
+                                if (string.IsNullOrEmpty(folder))
+                                {
+                                    // 기본 폴더 사용
+                                    var picturesFolder = Environment.GetFolderPath(Environment.SpecialFolder.MyPictures);
+                                    folder = System.IO.Path.Combine(picturesFolder, "CaptureDrag");
+                                }
                                 if (!System.IO.Directory.Exists(folder))
                                     System.IO.Directory.CreateDirectory(folder);
                                 System.Diagnostics.Process.Start("explorer.exe", folder);

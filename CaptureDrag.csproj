@@ -4,7 +4,7 @@
     <OutputType>WinExe</OutputType>
     <TargetFramework>net8.0-windows</TargetFramework>
     <UseWPF>true</UseWPF>
-    <ApplicationIcon>appicon.ico</ApplicationIcon>
+    <ApplicationIcon>appicon1.ico</ApplicationIcon>
     <Nullable>enable</Nullable>
     <UseWindowsForms>true</UseWindowsForms>
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
@@ -24,8 +24,11 @@
     <PackageReference Include="System.Management" Version="8.0.0" />
   </ItemGroup>
 
-  <!-- <ItemGroup>
-    <Resource Include="appicon10.png" />
-  </ItemGroup> -->
+  <ItemGroup>
+    <Content Include="appicon1.ico">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
+    <Resource Include="appicon1.ico" />
+  </ItemGroup>
 
 </Project>

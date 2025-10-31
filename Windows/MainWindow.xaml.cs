@@ -30,6 +30,9 @@ namespace ScreenshotDrag.Windows
         // Continuous capture mode
         private bool _isContinuousCaptureMode = false;
         
+        // Thumbnail count when multi-capture mode started (to preserve existing thumbnails on cancel)
+        private int _thumbnailCountWhenMultiCaptureStarted = 0;
+        
         // Current capture mode
         private CaptureMode _currentCaptureMode = CaptureMode.Area;
         
@@ -81,12 +84,21 @@ namespace ScreenshotDrag.Windows
         private readonly List<System.Windows.Controls.Button> _thumbnailEditButtons = new List<System.Windows.Controls.Button>(8);
         private readonly List<System.Windows.Controls.Button> _thumbnailDeleteButtons = new List<System.Windows.Controls.Button>(8);
         
+        // 타이머 관리: 썸네일 호버 지연 표시/숨김을 위한 딕셔너리
+        private readonly Dictionary<int, System.Windows.Threading.DispatcherTimer> _thumbnailHoverShowTimers = new Dictionary<int, System.Windows.Threading.DispatcherTimer>(); // 호버 버튼 표시 타이머
+        private readonly Dictionary<int, System.Windows.Threading.DispatcherTimer> _thumbnailHoverHideTimers = new Dictionary<int, System.Windows.Threading.DispatcherTimer>(); // 호버 버튼 숨김 타이머
+        private const int HOVER_SHOW_DELAY_MS = 200; // 호버 후 200ms 후에 표시
+        private const int HOVER_HIDE_DELAY_MS = 50; // 마우스 벗어난 후 50ms 후에 숨김
+        
         // Track selection order (click order)
         private readonly List<int> _selectionOrder = new List<int>(8);
         
         // Range selection
         private bool _isRangeSelecting = false;
         private System.Windows.Point _rangeSelectionStart;
+        
+        // 드래그 상태 추적 (전역): 드래그 중일 때 호버 기능 비활성화
+        private bool _isDraggingThumbnail = false;
         private System.Windows.Shapes.Rectangle? _selectionRectangle;
         
         // Performance optimization for drag operations
@@ -330,7 +342,68 @@ namespace ScreenshotDrag.Windows
                     var warmup = new SelectionOverlayWindow();
                     Dispatcher.Invoke(() => warmup.Close());
                 });
+                
+                // Windows 시작 시 설정 확인: StartWithWindows와 MinimizeToTray가 모두 체크되어 있으면
+                // 메인창을 트레이에만 표시 (작업 표시줄에는 표시하지 않음)
+                CheckStartupSettingsAndHideIfNeeded();
             };
+        }
+        
+        private void CheckStartupSettingsAndHideIfNeeded()
+        {
+            try
+            {
+                // 설정 로드 (SettingsWindow와 동일한 방식)
+                bool startWithWindows = true;
+                bool minimizeToTray = true;
+                
+                using (var key = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(Utils.Constants.REGISTRY_KEY))
+                {
+                    if (key != null)
+                    {
+                        var startWithWindowsValue = key.GetValue(Utils.Constants.REGISTRY_VALUE_START_WITH_WINDOWS);
+                        if (startWithWindowsValue != null)
+                        {
+                            startWithWindows = (bool)startWithWindowsValue;
+                        }
+                        
+                        var minimizeToTrayValue = key.GetValue(Utils.Constants.REGISTRY_VALUE_MINIMIZE_TO_TRAY);
+                        if (minimizeToTrayValue != null)
+                        {
+                            if (minimizeToTrayValue is int intValue)
+                            {
+                                minimizeToTray = intValue != 0;
+                            }
+                            else if (minimizeToTrayValue is bool boolValue)
+                            {
+                                minimizeToTray = boolValue;
+                            }
+                            else
+                            {
+                                minimizeToTray = (bool)minimizeToTrayValue;
+                            }
+                        }
+                    }
+                }
+                
+                // Windows 시작 시 자동 시작되고, 트레이로 최소화 설정이 켜져 있으면
+                // 메인창을 숨기고 작업 표시줄에서도 숨김 (트레이에만 표시)
+                if (startWithWindows && minimizeToTray)
+                {
+                    // 이미 숨겨져 있지 않은 경우에만 숨기기 (중복 방지)
+                    if (this.Visibility == System.Windows.Visibility.Visible && this.ShowInTaskbar)
+                    {
+                        System.Diagnostics.Debug.WriteLine("🚀 Windows startup detected - hiding main window to tray only");
+                        this.Hide();
+                        this.ShowInTaskbar = false;
+                        this.WindowState = System.Windows.WindowState.Minimized;
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"⚠️ Error checking startup settings in MainWindow: {ex.Message}");
+            }
         }
 
         private void MainWindow_SizeChanged(object sender, SizeChangedEventArgs e)
@@ -365,7 +438,8 @@ namespace ScreenshotDrag.Windows
                         DisableNoActivateMode();
                         
                         // Bring to front with thread input attachment
-                        uint foregroundThreadId = GetWindowThreadProcessId(foregroundHwnd, IntPtr.Zero);
+                        uint processId = 0;
+                        uint foregroundThreadId = GetWindowThreadProcessId(foregroundHwnd, out processId);
                         uint currentThreadId = GetCurrentThreadId();
                         bool attached = false;
                         
@@ -542,7 +616,7 @@ namespace ScreenshotDrag.Windows
         private static extern IntPtr GetForegroundWindow();
         
         [DllImport("user32.dll")]
-        private static extern uint GetWindowThreadProcessId(IntPtr hWnd, IntPtr ProcessId);
+        private static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint ProcessId);
         
         [DllImport("user32.dll")]
         private static extern bool AttachThreadInput(uint idAttach, uint idAttachTo, bool fAttach);
@@ -602,6 +676,7 @@ namespace ScreenshotDrag.Windows
         private const ushort VK_CONTROL = 0x11;
         private const ushort VK_A = 0x41;
         private const ushort VK_TAB = 0x09;
+        private const ushort VK_RETURN = 0x0D;
         
         [DllImport("kernel32.dll")]
         private static extern uint GetCurrentThreadId();
@@ -684,7 +759,8 @@ namespace ScreenshotDrag.Windows
             {
                 // Get current foreground window thread
                 IntPtr foregroundWindow = GetForegroundWindow();
-                uint foregroundThreadId = GetWindowThreadProcessId(foregroundWindow, IntPtr.Zero);
+                uint processId = 0;
+                uint foregroundThreadId = GetWindowThreadProcessId(foregroundWindow, out processId);
                 uint currentThreadId = GetCurrentThreadId();
                 
                 // Attach input threads to allow SetForegroundWindow to work
@@ -816,35 +892,25 @@ namespace ScreenshotDrag.Windows
             // Get executable path (compatible with single-file deployment)
             var exePath = System.Environment.ProcessPath ?? System.AppContext.BaseDirectory;
             
-            // New capture task
+            // Open task (match system tray menu)
+            var openTask = new JumpTask
+            {
+                Title = "Open",
+                Arguments = "--open",
+                IconResourcePath = exePath,
+                IconResourceIndex = 0
+            };
+            jumpList.JumpItems.Add(openTask);
+
+            // New capture task (match system tray menu)
             var newCaptureTask = new JumpTask
             {
                 Title = "New capture",
                 Arguments = "--new-capture",
                 IconResourcePath = exePath,
-                IconResourceIndex = 0
-            };
-            jumpList.JumpItems.Add(newCaptureTask);
-
-            // Open captures folder task
-            var openFolderTask = new JumpTask
-            {
-                Title = "Open captures folder",
-                Arguments = "--open-folder",
-                IconResourcePath = exePath,
                 IconResourceIndex = 1
             };
-            jumpList.JumpItems.Add(openFolderTask);
-
-            // Settings task
-            var settingsTask = new JumpTask
-            {
-                Title = "Settings",
-                Arguments = "--settings",
-                IconResourcePath = exePath,
-                IconResourceIndex = 2
-            };
-            jumpList.JumpItems.Add(settingsTask);
+            jumpList.JumpItems.Add(newCaptureTask);
 
             jumpList.ShowFrequentCategory = false;
             jumpList.ShowRecentCategory = false;
@@ -911,7 +977,9 @@ namespace ScreenshotDrag.Windows
         {
             // Switch to continuous capture mode
             _isContinuousCaptureMode = true;
-            WriteDebugLog("🔄🔄🔄 CONTINUOUS CAPTURE MODE ENABLED");
+            // 멀티 캡쳐 모드 시작 시점의 썸네일 개수 저장 (취소 시 기존 썸네일 보존)
+            _thumbnailCountWhenMultiCaptureStarted = _thumbnailBorders.Count;
+            WriteDebugLog($"🔄🔄🔄 CONTINUOUS CAPTURE MODE ENABLED - Starting with {_thumbnailCountWhenMultiCaptureStarted} existing thumbnails");
             
             // ✅ 에디터 모드 체크박스 제거됨 - 편집 버튼(🎨)만 사용
             
@@ -964,10 +1032,10 @@ namespace ScreenshotDrag.Windows
             UpdateCaptureModeFromRadioButtons();
             Console.WriteLine($"🔧 Multi-Capture starting with mode: {_currentCaptureMode}");
             
-            // Show toolbar (forced to render synchronously inside ShowCaptureToolbar)
-            ShowCaptureToolbar();
+            // Don't show toolbar yet - wait for first capture to complete
+            // This prevents toolbar flickering when multi-capture button is clicked
             
-            // Start continuous capture immediately - toolbar is now fully rendered
+            // Start continuous capture immediately - toolbar will show after first capture
             StartContinuousCapture();
         }
 
@@ -1173,17 +1241,15 @@ namespace ScreenshotDrag.Windows
                 _captureToolbar = null;
             }
             
-            // Auto-select the newest image if was in continuous mode and nothing is selected
-            // BUT only if continuous capture has actually ended (not during continuous capture)
-            if (wasContinuousMode && _selectedThumbnailIndices.Count == 0 && _thumbnailBorders.Count > 0 && !_isContinuousCaptureMode)
-            {
-                // Execute synchronously to avoid timing issues
-                ClearAllSelections();
-                SelectThumbnail(0); // Select the newest image - will automatically open editor via SelectThumbnail logic
-                System.Diagnostics.Debug.WriteLine("🎯 Auto-selected newest image after continuous capture ended (editor will be opened by SelectThumbnail)");
-            }
+            // 자동 선택 해제: 호버에서 드래그가 가능하므로 자동 선택 불필요
+            // if (wasContinuousMode && _selectedThumbnailIndices.Count == 0 && _thumbnailBorders.Count > 0 && !_isContinuousCaptureMode)
+            // {
+            //     ClearAllSelections();
+            //     SelectThumbnail(0);
+            //     System.Diagnostics.Debug.WriteLine("🎯 Auto-selected newest image after continuous capture ended");
+            // }
             // ✅ 에디터는 이제 편집 버튼(🎨)으로만 수동으로 열림
-            else if (false && _selectedThumbnailIndices.Count > 0 && !wasContinuousMode) // 비활성화됨
+            if (false && _selectedThumbnailIndices.Count > 0 && !wasContinuousMode) // 비활성화됨
             {
                 // Execute immediately without delay
                 if (_editorWindow != null)
@@ -1251,7 +1317,9 @@ namespace ScreenshotDrag.Windows
         public void SwitchToMultiCaptureMode()
         {
             _isContinuousCaptureMode = true;
-            Console.WriteLine("🔄🔄🔄 SWITCHED TO MULTI CAPTURE MODE - _isContinuousCaptureMode = true");
+            // 멀티 캡쳐 모드 시작 시점의 썸네일 개수 저장 (취소 시 기존 썸네일 보존)
+            _thumbnailCountWhenMultiCaptureStarted = _thumbnailBorders.Count;
+            Console.WriteLine($"🔄🔄🔄 SWITCHED TO MULTI CAPTURE MODE - _isContinuousCaptureMode = true - Starting with {_thumbnailCountWhenMultiCaptureStarted} existing thumbnails");
             
             // Update current selection window if it exists
             if (_currentSelectionWindow != null)
@@ -1264,6 +1332,239 @@ namespace ScreenshotDrag.Windows
                 // No active capture - start new multi capture
                 System.Diagnostics.Debug.WriteLine("🚀 Starting new multi capture");
                 StartContinuousCapture();
+            }
+        }
+
+        /// <summary>
+        /// Done 버튼 클릭 시: 모든 썸네일 저장 후 멀티캡쳐 모드 종료
+        /// </summary>
+        public void FinishMultiCaptureMode()
+        {
+            System.Diagnostics.Debug.WriteLine("✓ FinishMultiCaptureMode: Saving all thumbnails and exiting multi-capture mode");
+            
+            try
+            {
+                // 멀티캡쳐 모드에서 생성된 모든 썸네일 저장
+                if (SettingsWindow.SaveToLocalFolder)
+                {
+                    for (int i = 0; i < _thumbnailBitmaps.Count; i++)
+                    {
+                        // _thumbnailFilePaths에 저장된 경로가 없거나 빈 문자열인 경우에만 저장
+                        if (i >= _thumbnailFilePaths.Count || string.IsNullOrEmpty(_thumbnailFilePaths[i]))
+                        {
+                            if (_thumbnailBitmaps[i] != null)
+                            {
+                                string? savedFilePath = SaveScreenshotToFolder(_thumbnailBitmaps[i]);
+                                if (savedFilePath != null)
+                                {
+                                    // 파일 경로 업데이트
+                                    if (i >= _thumbnailFilePaths.Count)
+                                    {
+                                        // 리스트 확장
+                                        while (_thumbnailFilePaths.Count <= i)
+                                        {
+                                            _thumbnailFilePaths.Add("");
+                                        }
+                                    }
+                                    _thumbnailFilePaths[i] = savedFilePath;
+                                    System.Diagnostics.Debug.WriteLine($"✅ Saved thumbnail {i} to: {savedFilePath}");
+                                }
+                            }
+                        }
+                    }
+                }
+                
+                // 멀티캡쳐 모드 종료
+                _isContinuousCaptureMode = false;
+                System.Diagnostics.Debug.WriteLine("🔄 Multi-capture mode ended (Done button clicked)");
+                
+                // 툴바 숨기기 및 메인 윈도우 복귀
+                HideCaptureToolbar();
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"❌ Error in FinishMultiCaptureMode: {ex.Message}");
+                // 에러가 발생해도 멀티캡쳐 모드는 종료
+                _isContinuousCaptureMode = false;
+                HideCaptureToolbar();
+            }
+        }
+
+        /// <summary>
+        /// X 버튼 클릭 시: 멀티캡쳐 모드 취소 및 멀티 캡쳐에서 추가된 썸네일만 삭제 (기존 썸네일 보존)
+        /// </summary>
+        public void CancelMultiCaptureMode()
+        {
+            System.Diagnostics.Debug.WriteLine($"✕ CancelMultiCaptureMode: Canceling multi-capture mode and removing only multi-capture thumbnails (preserving {_thumbnailCountWhenMultiCaptureStarted} existing thumbnails)");
+            
+            try
+            {
+                // 멀티캡쳐 모드에서 생성된 썸네일만 삭제 (기존 썸네일은 보존)
+                int currentThumbnailCount = _thumbnailBorders.Count;
+                int startingCount = _thumbnailCountWhenMultiCaptureStarted;
+                int multiCaptureThumbnailCount = currentThumbnailCount - startingCount;
+                
+                System.Diagnostics.Debug.WriteLine($"📊 Thumbnail counts - Existing: {startingCount}, Current: {currentThumbnailCount}, To remove: {multiCaptureThumbnailCount}");
+                
+                if (multiCaptureThumbnailCount <= 0)
+                {
+                    System.Diagnostics.Debug.WriteLine("ℹ️ No multi-capture thumbnails to remove");
+                }
+                else
+                {
+                    // 멀티 캡쳐 모드에서 추가된 썸네일만 역순으로 삭제 (기존 썸네일 보존)
+                    for (int i = currentThumbnailCount - 1; i >= startingCount; i--)
+                    {
+                        try
+                        {
+                            // Bitmap dispose
+                            if (i < _thumbnailBitmaps.Count && _thumbnailBitmaps[i] != null)
+                            {
+                                _thumbnailBitmaps[i].Dispose();
+                            }
+                            
+                            // Border 제거
+                            if (i < _thumbnailBorders.Count && _thumbnailBorders[i] != null)
+                            {
+                                CapturedImagesPanel.Children.Remove(_thumbnailBorders[i]);
+                            }
+                            
+                            // Edit/Delete 버튼 제거
+                            if (i < _thumbnailEditButtons.Count && _thumbnailEditButtons[i] != null)
+                            {
+                                CapturedImagesPanel.Children.Remove(_thumbnailEditButtons[i]);
+                            }
+                            if (i < _thumbnailDeleteButtons.Count && _thumbnailDeleteButtons[i] != null)
+                            {
+                                CapturedImagesPanel.Children.Remove(_thumbnailDeleteButtons[i]);
+                            }
+                        }
+                        catch (Exception ex)
+                        {
+                            System.Diagnostics.Debug.WriteLine($"⚠️ Error removing thumbnail {i}: {ex.Message}");
+                        }
+                    }
+                    
+                    // 호버 타이머 정리 (멀티 캡쳐에서 추가된 썸네일의 타이머만)
+                    if (_thumbnailHoverShowTimers != null)
+                    {
+                        var timersToRemove = new List<int>();
+                        foreach (var kvp in _thumbnailHoverShowTimers)
+                        {
+                            if (kvp.Key >= startingCount)
+                            {
+                                kvp.Value?.Stop();
+                                timersToRemove.Add(kvp.Key);
+                            }
+                        }
+                        foreach (var key in timersToRemove)
+                        {
+                            _thumbnailHoverShowTimers.Remove(key);
+                        }
+                    }
+                    if (_thumbnailHoverHideTimers != null)
+                    {
+                        var timersToRemove = new List<int>();
+                        foreach (var kvp in _thumbnailHoverHideTimers)
+                        {
+                            if (kvp.Key >= startingCount)
+                            {
+                                kvp.Value?.Stop();
+                                timersToRemove.Add(kvp.Key);
+                            }
+                        }
+                        foreach (var key in timersToRemove)
+                        {
+                            _thumbnailHoverHideTimers.Remove(key);
+                        }
+                    }
+                    
+                    // 멀티 캡쳐에서 추가된 썸네일만 리스트에서 제거 (역순으로 제거해야 인덱스 변경 문제 없음)
+                    for (int i = currentThumbnailCount - 1; i >= startingCount; i--)
+                    {
+                        // 리스트에서 제거
+                        if (i < _thumbnailBorders.Count)
+                            _thumbnailBorders.RemoveAt(i);
+                        if (i < _thumbnailFilePaths.Count)
+                            _thumbnailFilePaths.RemoveAt(i);
+                        if (i < _thumbnailBitmaps.Count)
+                            _thumbnailBitmaps.RemoveAt(i);
+                        if (i < _thumbnailEditButtons.Count)
+                            _thumbnailEditButtons.RemoveAt(i);
+                        if (i < _thumbnailDeleteButtons.Count)
+                            _thumbnailDeleteButtons.RemoveAt(i);
+                        if (i < _selectionNumberBackgrounds.Count)
+                            _selectionNumberBackgrounds.RemoveAt(i);
+                        if (i < _selectionNumbers.Count)
+                            _selectionNumbers.RemoveAt(i);
+                    }
+                    
+                    // 선택 상태 정리 (멀티 캡쳐 썸네일 인덱스만 제거)
+                    var indicesToRemove = _selectedThumbnailIndices.Where(idx => idx >= startingCount).ToList();
+                    foreach (var idx in indicesToRemove)
+                    {
+                        _selectedThumbnailIndices.Remove(idx);
+                        _selectionOrder.RemoveAll(i => i == idx);
+                    }
+                    
+                    // 선택 인덱스 재조정 (멀티 캡쳐 썸네일이 삭제되면 이후 인덱스가 변경됨)
+                    // 기존 썸네일의 선택 상태는 그대로 유지
+                    var adjustedSelectedIndices = new HashSet<int>();
+                    var adjustedSelectionOrder = new List<int>();
+                    foreach (var idx in _selectedThumbnailIndices)
+                    {
+                        if (idx < startingCount)
+                        {
+                            adjustedSelectedIndices.Add(idx);
+                        }
+                    }
+                    foreach (var idx in _selectionOrder)
+                    {
+                        if (idx < startingCount)
+                        {
+                            adjustedSelectionOrder.Add(idx);
+                        }
+                    }
+                    _selectedThumbnailIndices.Clear();
+                    foreach (var idx in adjustedSelectedIndices)
+                    {
+                        _selectedThumbnailIndices.Add(idx);
+                    }
+                    _selectionOrder.Clear();
+                    foreach (var idx in adjustedSelectionOrder)
+                    {
+                        _selectionOrder.Add(idx);
+                    }
+                    
+                    System.Diagnostics.Debug.WriteLine($"✅ Removed {multiCaptureThumbnailCount} multi-capture thumbnails, preserved {startingCount} existing thumbnails");
+                }
+                
+                // 썸네일 위치 업데이트 (삭제 후 재정렬)
+                UpdateThumbnailPositions();
+                
+                // 썸네일 영역 처리 (기존 썸네일이 없으면 숨김)
+                if (_thumbnailBorders.Count == 0)
+                {
+                    ThumbnailContentArea.Visibility = Visibility.Collapsed;
+                    this.Height = 300;
+                }
+                
+                // 선택 번호 업데이트
+                UpdateSelectionNumbers();
+                
+                // 멀티캡쳐 모드 종료
+                _isContinuousCaptureMode = false;
+                System.Diagnostics.Debug.WriteLine("🔄 Multi-capture mode canceled (X button or ESC pressed)");
+                
+                // 툴바 숨기기 및 메인 윈도우 복귀
+                HideCaptureToolbar();
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"❌ Error in CancelMultiCaptureMode: {ex.Message}");
+                // 에러가 발생해도 멀티캡쳐 모드는 종료
+                _isContinuousCaptureMode = false;
+                HideCaptureToolbar();
             }
         }
 
@@ -1373,7 +1674,9 @@ namespace ScreenshotDrag.Windows
         {
             // Enable continuous capture mode FIRST
             _isContinuousCaptureMode = true;
-            Console.WriteLine("🔄🔄🔄 CONTINUOUS CAPTURE MODE ENABLED - _isContinuousCaptureMode = true");
+            // 멀티 캡쳐 모드 시작 시점의 썸네일 개수 저장 (취소 시 기존 썸네일 보존)
+            _thumbnailCountWhenMultiCaptureStarted = _thumbnailBorders.Count;
+            Console.WriteLine($"🔄🔄🔄 CONTINUOUS CAPTURE MODE ENABLED - _isContinuousCaptureMode = true - Starting with {_thumbnailCountWhenMultiCaptureStarted} existing thumbnails");
             
             // ✅ 에디터 모드 체크박스 제거됨
             
@@ -1580,24 +1883,32 @@ namespace ScreenshotDrag.Windows
                     }
                     
                     // 폴더에 자동 저장 (설정이 활성화된 경우)
+                    // 멀티캡쳐 모드에서는 저장하지 않음 (Done 버튼 클릭 시 저장)
                     string? savedFilePath = null;
-                    System.Diagnostics.Debug.WriteLine($"💾 SaveToLocalFolder setting: {SettingsWindow.SaveToLocalFolder}");
-                    if (SettingsWindow.SaveToLocalFolder)
+                    if (!_isContinuousCaptureMode)
                     {
-                        System.Diagnostics.Debug.WriteLine("💾 Attempting to save screenshot to folder...");
-                        savedFilePath = SaveScreenshotToFolder(finalBitmap);
-                        if (savedFilePath != null)
+                        System.Diagnostics.Debug.WriteLine($"💾 SaveToLocalFolder setting: {SettingsWindow.SaveToLocalFolder}");
+                        if (SettingsWindow.SaveToLocalFolder)
                         {
-                            System.Diagnostics.Debug.WriteLine($"✅ Screenshot saved successfully to: {savedFilePath}");
+                            System.Diagnostics.Debug.WriteLine("💾 Attempting to save screenshot to folder...");
+                            savedFilePath = SaveScreenshotToFolder(finalBitmap);
+                            if (savedFilePath != null)
+                            {
+                                System.Diagnostics.Debug.WriteLine($"✅ Screenshot saved successfully to: {savedFilePath}");
+                            }
+                            else
+                            {
+                                System.Diagnostics.Debug.WriteLine("❌ Failed to save screenshot to folder");
+                            }
                         }
                         else
                         {
-                            System.Diagnostics.Debug.WriteLine("❌ Failed to save screenshot to folder");
+                            System.Diagnostics.Debug.WriteLine("⏭️ Auto-save is disabled, skipping folder save");
                         }
                     }
                     else
                     {
-                        System.Diagnostics.Debug.WriteLine("⏭️ Auto-save is disabled, skipping folder save");
+                        System.Diagnostics.Debug.WriteLine("🔄 Multi-capture mode: Skipping auto-save (will save when Done button is clicked)");
                     }
                     
                     ShowCapturedImage(finalBitmap, savedFilePath);
@@ -1612,11 +1923,11 @@ namespace ScreenshotDrag.Windows
                     {
                         System.Diagnostics.Debug.WriteLine("🔄 Continuous capture: Starting next capture");
                         
-                        // Add image preview to toolbar (use watermarked image if Free)
-                        if (_captureToolbar != null)
-                        {
-                            _captureToolbar.AddImagePreview(finalBitmap);
-                        }
+                        // Thumbnail preview removed - using counter display instead
+                        // if (_captureToolbar != null)
+                        // {
+                        //     _captureToolbar.AddImagePreview(finalBitmap);
+                        // }
                         
                         // Hide editor window immediately before showing toolbar
                         if (_editorWindow != null && _editorWindow.IsVisible)
@@ -1631,8 +1942,21 @@ namespace ScreenshotDrag.Windows
                             System.Diagnostics.Debug.WriteLine("🎨 Editor window completely hidden before next continuous capture");
                         }
                         
-                        // Show toolbar and wait for user action (Alt+D or toolbar button click)
-                        ShowCaptureToolbar();
+                        // Show toolbar after first capture (check if toolbar is not visible yet)
+                        // This prevents toolbar from flickering when multi-capture button is clicked
+                        if (_captureToolbar == null || !_captureToolbar.IsVisible)
+                        {
+                            System.Diagnostics.Debug.WriteLine("🔄 Showing toolbar after first capture");
+                            ShowCaptureToolbar();
+                        }
+                        else
+                        {
+                            // Toolbar already visible, just update capture count
+                            if (_captureToolbar != null)
+                            {
+                                _captureToolbar.UpdateCaptureCount();
+                            }
+                        }
                         
                         // Close previous selection window if exists
                         if (_currentSelectionWindow != null)
@@ -1880,13 +2204,20 @@ namespace ScreenshotDrag.Windows
 
                 // Create selection number display - subtitle style with white text and black outline
                 // Using Grid with multiple TextBlocks to create proper stroke effect
+                // 무료 버전: 배경 없음, Pro 버전: 배경 있음
+                var currentLicenseType = LicenseManager.GetLicenseType();
                 var numberGrid = new Grid
                 {
                     HorizontalAlignment = System.Windows.HorizontalAlignment.Right,
                     VerticalAlignment = System.Windows.VerticalAlignment.Bottom,
                     Margin = new System.Windows.Thickness(0, 0, 8, 8),
                     Visibility = System.Windows.Visibility.Collapsed,
-                    IsHitTestVisible = false // 마우스 이벤트를 차단하지 않도록 설정
+                    IsHitTestVisible = false, // 마우스 이벤트를 차단하지 않도록 설정
+                    Width = 32,
+                    Height = 32,
+                    Background = currentLicenseType == LicenseType.Free 
+                        ? System.Windows.Media.Brushes.Transparent  // 무료 버전: 배경 없음
+                        : new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromArgb(200, 16, 185, 129)) // Pro 버전: 초기 배경색: 초록색 (반투명)
                 };
 
                 // Create black stroke TextBlocks in 8 directions (to simulate outline)
@@ -2115,13 +2446,69 @@ namespace ScreenshotDrag.Windows
                 editBtn.Visibility = System.Windows.Visibility.Collapsed;
                 deleteBtn.Visibility = System.Windows.Visibility.Collapsed;
                 
-                // 썸네일 호버 시 버튼 표시/숨김
+                // 썸네일 호버 시 버튼 표시/숨김 (지연 표시)
                 borderContainer.MouseEnter += (s, e) => {
                     var idx = _thumbnailBorders.IndexOf(borderContainer);
                     if (idx >= 0 && idx < _thumbnailEditButtons.Count && idx < _thumbnailDeleteButtons.Count)
                     {
-                        _thumbnailEditButtons[idx].Visibility = System.Windows.Visibility.Visible;
-                        _thumbnailDeleteButtons[idx].Visibility = System.Windows.Visibility.Visible;
+                        // 선택된 썸네일이거나 드래그 중이면 호버 버튼 표시하지 않음
+                        if (_selectedThumbnailIndices.Contains(idx) || _isDraggingThumbnail)
+                        {
+                            System.Diagnostics.Debug.WriteLine($"🚫 Hover disabled - Selected: {_selectedThumbnailIndices.Contains(idx)}, Dragging: {_isDraggingThumbnail}");
+                            return;
+                        }
+                        
+                        // 숨김 타이머 취소 (호버 중이면 숨김 취소)
+                        if (_thumbnailHoverHideTimers.ContainsKey(idx))
+                        {
+                            _thumbnailHoverHideTimers[idx].Stop();
+                            _thumbnailHoverHideTimers[idx].Tick -= (timerSender, timerArgs) => { };
+                            _thumbnailHoverHideTimers.Remove(idx);
+                        }
+                        
+                        // 이미 버튼이 표시되어 있으면 추가 작업 불필요
+                        if (_thumbnailEditButtons[idx].Visibility == System.Windows.Visibility.Visible &&
+                            _thumbnailDeleteButtons[idx].Visibility == System.Windows.Visibility.Visible)
+                        {
+                            return;
+                        }
+                        
+                        // 기존 표시 타이머가 있으면 취소
+                        if (_thumbnailHoverShowTimers.ContainsKey(idx))
+                        {
+                            _thumbnailHoverShowTimers[idx].Stop();
+                            _thumbnailHoverShowTimers[idx].Tick -= (timerSender, timerArgs) => { };
+                            _thumbnailHoverShowTimers.Remove(idx);
+                        }
+                        
+                        // 새로운 표시 타이머 시작 (일정 시간 후 표시)
+                        var showTimer = new System.Windows.Threading.DispatcherTimer
+                        {
+                            Interval = System.TimeSpan.FromMilliseconds(HOVER_SHOW_DELAY_MS)
+                        };
+                        
+                        int timerIdx = idx; // 클로저를 위한 로컬 변수
+                        showTimer.Tick += (timerSender, timerArgs) => {
+                            showTimer.Stop();
+                            showTimer.Tick -= (sender, args) => { };
+                            
+                            // 타이머 완료 시 버튼 표시 (다시 호버되지 않았거나 선택되지 않았으면)
+                            if (timerIdx >= 0 && timerIdx < _thumbnailEditButtons.Count && timerIdx < _thumbnailDeleteButtons.Count)
+                            {
+                                // 다시 확인: 선택되지 않았고 드래그 중이 아니면 표시
+                                if (!_selectedThumbnailIndices.Contains(timerIdx) && !_isDraggingThumbnail)
+                                {
+                                    _thumbnailEditButtons[timerIdx].Visibility = System.Windows.Visibility.Visible;
+                                    _thumbnailDeleteButtons[timerIdx].Visibility = System.Windows.Visibility.Visible;
+                                    System.Diagnostics.Debug.WriteLine($"✅ Hover buttons shown after {HOVER_SHOW_DELAY_MS}ms delay for thumbnail {timerIdx}");
+                                }
+                            }
+                            
+                            _thumbnailHoverShowTimers.Remove(timerIdx);
+                        };
+                        
+                        _thumbnailHoverShowTimers[idx] = showTimer;
+                        showTimer.Start();
                     }
                 };
                 
@@ -2152,10 +2539,90 @@ namespace ScreenshotDrag.Windows
                             deleteBtn.ActualHeight
                         );
                         
+                        // 버튼 위에 있으면 즉시 숨기지 않음
                         if (!editBtnBounds.Contains(mousePos) && !deleteBtnBounds.Contains(mousePos))
                         {
-                            editBtn.Visibility = System.Windows.Visibility.Collapsed;
-                            deleteBtn.Visibility = System.Windows.Visibility.Collapsed;
+                            // 표시 타이머 취소 (마우스가 떠났으므로 더 이상 표시하지 않음)
+                            if (_thumbnailHoverShowTimers.ContainsKey(idx))
+                            {
+                                _thumbnailHoverShowTimers[idx].Stop();
+                                _thumbnailHoverShowTimers[idx].Tick -= (timerSender, timerArgs) => { };
+                                _thumbnailHoverShowTimers.Remove(idx);
+                            }
+                            
+                            // 버튼이 표시되어 있지 않으면 숨김 타이머 시작 불필요
+                            if (_thumbnailEditButtons[idx].Visibility != System.Windows.Visibility.Visible &&
+                                _thumbnailDeleteButtons[idx].Visibility != System.Windows.Visibility.Visible)
+                            {
+                                return; // 이미 숨겨져 있음
+                            }
+                            
+                            // 기존 숨김 타이머가 있으면 취소
+                            if (_thumbnailHoverHideTimers.ContainsKey(idx))
+                            {
+                                _thumbnailHoverHideTimers[idx].Stop();
+                                _thumbnailHoverHideTimers[idx].Tick -= (timerSender, timerArgs) => { };
+                                _thumbnailHoverHideTimers.Remove(idx);
+                            }
+                            
+                            // 새로운 숨김 타이머 시작 (지연 후 숨김)
+                            var hideTimer = new System.Windows.Threading.DispatcherTimer
+                            {
+                                Interval = System.TimeSpan.FromMilliseconds(HOVER_HIDE_DELAY_MS)
+                            };
+                            
+                            int timerIdx = idx; // 클로저를 위한 로컬 변수
+                            hideTimer.Tick += (timerSender, timerArgs) => {
+                                hideTimer.Stop();
+                                hideTimer.Tick -= (sender, args) => { };
+                                
+                                // 타이머 완료 시 버튼 숨김 (다시 호버되지 않았으면)
+                                if (timerIdx >= 0 && timerIdx < _thumbnailEditButtons.Count && timerIdx < _thumbnailDeleteButtons.Count)
+                                {
+                                    // 다시 마우스 위치 확인 (타이머 진행 중 다시 호버되었을 수 있음)
+                                    var currentMousePos = System.Windows.Input.Mouse.GetPosition(CapturedImagesPanel);
+                                    var currentEditLeft = System.Windows.Controls.Canvas.GetLeft(_thumbnailEditButtons[timerIdx]);
+                                    var currentEditTop = System.Windows.Controls.Canvas.GetTop(_thumbnailEditButtons[timerIdx]);
+                                    var currentDeleteLeft = System.Windows.Controls.Canvas.GetLeft(_thumbnailDeleteButtons[timerIdx]);
+                                    var currentDeleteTop = System.Windows.Controls.Canvas.GetTop(_thumbnailDeleteButtons[timerIdx]);
+                                    
+                                    var currentEditBtnBounds = new System.Windows.Rect(
+                                        !double.IsNaN(currentEditLeft) ? currentEditLeft : 0,
+                                        !double.IsNaN(currentEditTop) ? currentEditTop : 0,
+                                        _thumbnailEditButtons[timerIdx].ActualWidth,
+                                        _thumbnailEditButtons[timerIdx].ActualHeight
+                                    );
+                                    var currentDeleteBtnBounds = new System.Windows.Rect(
+                                        !double.IsNaN(currentDeleteLeft) ? currentDeleteLeft : 0,
+                                        !double.IsNaN(currentDeleteTop) ? currentDeleteTop : 0,
+                                        _thumbnailDeleteButtons[timerIdx].ActualWidth,
+                                        _thumbnailDeleteButtons[timerIdx].ActualHeight
+                                    );
+                                    
+                                    var borderLeft = System.Windows.Controls.Canvas.GetLeft(_thumbnailBorders[timerIdx]);
+                                    var borderTop = System.Windows.Controls.Canvas.GetTop(_thumbnailBorders[timerIdx]);
+                                    var borderContainerBounds = new System.Windows.Rect(
+                                        !double.IsNaN(borderLeft) ? borderLeft : 0,
+                                        !double.IsNaN(borderTop) ? borderTop : 0,
+                                        _thumbnailBorders[timerIdx].ActualWidth,
+                                        _thumbnailBorders[timerIdx].ActualHeight
+                                    );
+                                    
+                                    // 썸네일이나 버튼 위에 마우스가 없으면 숨김
+                                    if (!borderContainerBounds.Contains(currentMousePos) && 
+                                        !currentEditBtnBounds.Contains(currentMousePos) && 
+                                        !currentDeleteBtnBounds.Contains(currentMousePos))
+                                    {
+                                        _thumbnailEditButtons[timerIdx].Visibility = System.Windows.Visibility.Collapsed;
+                                        _thumbnailDeleteButtons[timerIdx].Visibility = System.Windows.Visibility.Collapsed;
+                                    }
+                                }
+                                
+                                _thumbnailHoverHideTimers.Remove(timerIdx);
+                            };
+                            
+                            _thumbnailHoverHideTimers[idx] = hideTimer;
+                            hideTimer.Start();
                         }
                     }
                 };
@@ -2165,6 +2632,29 @@ namespace ScreenshotDrag.Windows
                     var idx = _thumbnailEditButtons.IndexOf(editBtn);
                     if (idx >= 0 && idx < _thumbnailDeleteButtons.Count)
                     {
+                        // 선택된 썸네일이거나 드래그 중이면 호버 버튼 표시하지 않음
+                        if (_selectedThumbnailIndices.Contains(idx) || _isDraggingThumbnail)
+                        {
+                            System.Diagnostics.Debug.WriteLine($"🚫 Edit button hover disabled - Selected: {_selectedThumbnailIndices.Contains(idx)}, Dragging: {_isDraggingThumbnail}");
+                            return;
+                        }
+                        
+                        // 숨김 타이머 취소 (버튼 위에 마우스가 있으면 숨김 취소)
+                        if (_thumbnailHoverHideTimers.ContainsKey(idx))
+                        {
+                            _thumbnailHoverHideTimers[idx].Stop();
+                            _thumbnailHoverHideTimers[idx].Tick -= (timerSender, timerArgs) => { };
+                            _thumbnailHoverHideTimers.Remove(idx);
+                        }
+                        
+                        // 표시 타이머 취소 (이미 버튼 위에 있으므로)
+                        if (_thumbnailHoverShowTimers.ContainsKey(idx))
+                        {
+                            _thumbnailHoverShowTimers[idx].Stop();
+                            _thumbnailHoverShowTimers[idx].Tick -= (timerSender, timerArgs) => { };
+                            _thumbnailHoverShowTimers.Remove(idx);
+                        }
+                        
                         _thumbnailEditButtons[idx].Visibility = System.Windows.Visibility.Visible;
                         _thumbnailDeleteButtons[idx].Visibility = System.Windows.Visibility.Visible;
                     }
@@ -2174,12 +2664,35 @@ namespace ScreenshotDrag.Windows
                     var idx = _thumbnailDeleteButtons.IndexOf(deleteBtn);
                     if (idx >= 0 && idx < _thumbnailEditButtons.Count)
                     {
+                        // 선택된 썸네일이거나 드래그 중이면 호버 버튼 표시하지 않음
+                        if (_selectedThumbnailIndices.Contains(idx) || _isDraggingThumbnail)
+                        {
+                            System.Diagnostics.Debug.WriteLine($"🚫 Delete button hover disabled - Selected: {_selectedThumbnailIndices.Contains(idx)}, Dragging: {_isDraggingThumbnail}");
+                            return;
+                        }
+                        
+                        // 숨김 타이머 취소 (버튼 위에 마우스가 있으면 숨김 취소)
+                        if (_thumbnailHoverHideTimers.ContainsKey(idx))
+                        {
+                            _thumbnailHoverHideTimers[idx].Stop();
+                            _thumbnailHoverHideTimers[idx].Tick -= (timerSender, timerArgs) => { };
+                            _thumbnailHoverHideTimers.Remove(idx);
+                        }
+                        
+                        // 표시 타이머 취소 (이미 버튼 위에 있으므로)
+                        if (_thumbnailHoverShowTimers.ContainsKey(idx))
+                        {
+                            _thumbnailHoverShowTimers[idx].Stop();
+                            _thumbnailHoverShowTimers[idx].Tick -= (timerSender, timerArgs) => { };
+                            _thumbnailHoverShowTimers.Remove(idx);
+                        }
+                        
                         _thumbnailEditButtons[idx].Visibility = System.Windows.Visibility.Visible;
                         _thumbnailDeleteButtons[idx].Visibility = System.Windows.Visibility.Visible;
                     }
                 };
                 
-                // 버튼에서 마우스가 떠날 때 숨김 (썸네일 위에 있지 않으면)
+                // 버튼에서 마우스가 떠날 때 숨김 (썸네일 위에 있지 않으면 지연 후)
                 editBtn.MouseLeave += (s, e) => {
                     var idx = _thumbnailEditButtons.IndexOf(editBtn);
                     if (idx >= 0 && idx < _thumbnailBorders.Count)
@@ -2194,13 +2707,68 @@ namespace ScreenshotDrag.Windows
                             _thumbnailBorders[idx].ActualHeight
                         );
                         
+                        // 썸네일 위에 없으면 지연 후 숨김
                         if (!borderContainerBounds.Contains(mousePos))
                         {
-                            if (idx < _thumbnailDeleteButtons.Count)
+                            // 표시 타이머 취소 (마우스가 떠났으므로 더 이상 표시하지 않음)
+                            if (_thumbnailHoverShowTimers.ContainsKey(idx))
                             {
-                                _thumbnailEditButtons[idx].Visibility = System.Windows.Visibility.Collapsed;
-                                _thumbnailDeleteButtons[idx].Visibility = System.Windows.Visibility.Collapsed;
+                                _thumbnailHoverShowTimers[idx].Stop();
+                                _thumbnailHoverShowTimers[idx].Tick -= (timerSender, timerArgs) => { };
+                                _thumbnailHoverShowTimers.Remove(idx);
                             }
+                            
+                            // 버튼이 표시되어 있지 않으면 숨김 타이머 시작 불필요
+                            if (_thumbnailEditButtons[idx].Visibility != System.Windows.Visibility.Visible &&
+                                _thumbnailDeleteButtons[idx].Visibility != System.Windows.Visibility.Visible)
+                            {
+                                return; // 이미 숨겨져 있음
+                            }
+                            
+                            // 기존 숨김 타이머가 있으면 취소
+                            if (_thumbnailHoverHideTimers.ContainsKey(idx))
+                            {
+                                _thumbnailHoverHideTimers[idx].Stop();
+                                _thumbnailHoverHideTimers[idx].Tick -= (timerSender, timerArgs) => { };
+                                _thumbnailHoverHideTimers.Remove(idx);
+                            }
+                            
+                            // 새로운 숨김 타이머 시작 (지연 후 숨김)
+                            var hideTimer = new System.Windows.Threading.DispatcherTimer
+                            {
+                                Interval = System.TimeSpan.FromMilliseconds(HOVER_HIDE_DELAY_MS)
+                            };
+                            
+                            int timerIdx = idx; // 클로저를 위한 로컬 변수
+                            hideTimer.Tick += (timerSender, timerArgs) => {
+                                hideTimer.Stop();
+                                hideTimer.Tick -= (sender, args) => { };
+                                
+                                if (timerIdx >= 0 && timerIdx < _thumbnailEditButtons.Count && timerIdx < _thumbnailDeleteButtons.Count)
+                                {
+                                    // 다시 마우스 위치 확인
+                                    var currentMousePos = System.Windows.Input.Mouse.GetPosition(CapturedImagesPanel);
+                                    var currentBorderLeft = System.Windows.Controls.Canvas.GetLeft(_thumbnailBorders[timerIdx]);
+                                    var currentBorderTop = System.Windows.Controls.Canvas.GetTop(_thumbnailBorders[timerIdx]);
+                                    var currentBorderBounds = new System.Windows.Rect(
+                                        !double.IsNaN(currentBorderLeft) ? currentBorderLeft : 0,
+                                        !double.IsNaN(currentBorderTop) ? currentBorderTop : 0,
+                                        _thumbnailBorders[timerIdx].ActualWidth,
+                                        _thumbnailBorders[timerIdx].ActualHeight
+                                    );
+                                    
+                                    if (!currentBorderBounds.Contains(currentMousePos))
+                                    {
+                                        _thumbnailEditButtons[timerIdx].Visibility = System.Windows.Visibility.Collapsed;
+                                        _thumbnailDeleteButtons[timerIdx].Visibility = System.Windows.Visibility.Collapsed;
+                                    }
+                                }
+                                
+                                _thumbnailHoverHideTimers.Remove(timerIdx);
+                            };
+                            
+                            _thumbnailHoverHideTimers[idx] = hideTimer;
+                            hideTimer.Start();
                         }
                     }
                 };
@@ -2219,13 +2787,68 @@ namespace ScreenshotDrag.Windows
                             _thumbnailBorders[idx].ActualHeight
                         );
                         
+                        // 썸네일 위에 없으면 지연 후 숨김
                         if (!borderContainerBounds.Contains(mousePos))
                         {
-                            if (idx < _thumbnailEditButtons.Count)
+                            // 표시 타이머 취소 (마우스가 떠났으므로 더 이상 표시하지 않음)
+                            if (_thumbnailHoverShowTimers.ContainsKey(idx))
                             {
-                                _thumbnailEditButtons[idx].Visibility = System.Windows.Visibility.Collapsed;
-                                _thumbnailDeleteButtons[idx].Visibility = System.Windows.Visibility.Collapsed;
+                                _thumbnailHoverShowTimers[idx].Stop();
+                                _thumbnailHoverShowTimers[idx].Tick -= (timerSender, timerArgs) => { };
+                                _thumbnailHoverShowTimers.Remove(idx);
                             }
+                            
+                            // 버튼이 표시되어 있지 않으면 숨김 타이머 시작 불필요
+                            if (_thumbnailEditButtons[idx].Visibility != System.Windows.Visibility.Visible &&
+                                _thumbnailDeleteButtons[idx].Visibility != System.Windows.Visibility.Visible)
+                            {
+                                return; // 이미 숨겨져 있음
+                            }
+                            
+                            // 기존 숨김 타이머가 있으면 취소
+                            if (_thumbnailHoverHideTimers.ContainsKey(idx))
+                            {
+                                _thumbnailHoverHideTimers[idx].Stop();
+                                _thumbnailHoverHideTimers[idx].Tick -= (timerSender, timerArgs) => { };
+                                _thumbnailHoverHideTimers.Remove(idx);
+                            }
+                            
+                            // 새로운 숨김 타이머 시작 (지연 후 숨김)
+                            var hideTimer = new System.Windows.Threading.DispatcherTimer
+                            {
+                                Interval = System.TimeSpan.FromMilliseconds(HOVER_HIDE_DELAY_MS)
+                            };
+                            
+                            int timerIdx = idx; // 클로저를 위한 로컬 변수
+                            hideTimer.Tick += (timerSender, timerArgs) => {
+                                hideTimer.Stop();
+                                hideTimer.Tick -= (sender, args) => { };
+                                
+                                if (timerIdx >= 0 && timerIdx < _thumbnailEditButtons.Count && timerIdx < _thumbnailDeleteButtons.Count)
+                                {
+                                    // 다시 마우스 위치 확인
+                                    var currentMousePos = System.Windows.Input.Mouse.GetPosition(CapturedImagesPanel);
+                                    var currentBorderLeft = System.Windows.Controls.Canvas.GetLeft(_thumbnailBorders[timerIdx]);
+                                    var currentBorderTop = System.Windows.Controls.Canvas.GetTop(_thumbnailBorders[timerIdx]);
+                                    var currentBorderBounds = new System.Windows.Rect(
+                                        !double.IsNaN(currentBorderLeft) ? currentBorderLeft : 0,
+                                        !double.IsNaN(currentBorderTop) ? currentBorderTop : 0,
+                                        _thumbnailBorders[timerIdx].ActualWidth,
+                                        _thumbnailBorders[timerIdx].ActualHeight
+                                    );
+                                    
+                                    if (!currentBorderBounds.Contains(currentMousePos))
+                                    {
+                                        _thumbnailEditButtons[timerIdx].Visibility = System.Windows.Visibility.Collapsed;
+                                        _thumbnailDeleteButtons[timerIdx].Visibility = System.Windows.Visibility.Collapsed;
+                                    }
+                                }
+                                
+                                _thumbnailHoverHideTimers.Remove(timerIdx);
+                            };
+                            
+                            _thumbnailHoverHideTimers[idx] = hideTimer;
+                            hideTimer.Start();
                         }
                     }
                 };
@@ -2286,6 +2909,38 @@ namespace ScreenshotDrag.Windows
                 
                 borderContainer.MouseLeave += (s, e) => {
                     var idx = _thumbnailBorders.IndexOf(borderContainer);
+                    
+                    // 버튼 위에 마우스가 있는지 확인 (버튼 위에 있으면 호버 테두리 유지)
+                    if (idx >= 0 && idx < _thumbnailEditButtons.Count && idx < _thumbnailDeleteButtons.Count)
+                    {
+                        var editBtn = _thumbnailEditButtons[idx];
+                        var deleteBtn = _thumbnailDeleteButtons[idx];
+                        
+                        var mousePos = System.Windows.Input.Mouse.GetPosition(CapturedImagesPanel);
+                        var editLeft = System.Windows.Controls.Canvas.GetLeft(editBtn);
+                        var editTop = System.Windows.Controls.Canvas.GetTop(editBtn);
+                        var deleteLeft = System.Windows.Controls.Canvas.GetLeft(deleteBtn);
+                        var deleteTop = System.Windows.Controls.Canvas.GetTop(deleteBtn);
+                        
+                        var editBtnBounds = new System.Windows.Rect(
+                            !double.IsNaN(editLeft) ? editLeft : 0,
+                            !double.IsNaN(editTop) ? editTop : 0,
+                            editBtn.ActualWidth,
+                            editBtn.ActualHeight
+                        );
+                        var deleteBtnBounds = new System.Windows.Rect(
+                            !double.IsNaN(deleteLeft) ? deleteLeft : 0,
+                            !double.IsNaN(deleteTop) ? deleteTop : 0,
+                            deleteBtn.ActualWidth,
+                            deleteBtn.ActualHeight
+                        );
+                        
+                        // 버튼 위에 마우스가 있으면 호버 테두리 유지
+                        if (editBtnBounds.Contains(mousePos) || deleteBtnBounds.Contains(mousePos))
+                        {
+                            return; // 테두리 유지
+                        }
+                    }
                     
                     // ✅ 선택된 썸네일은 호버 시에도 변화 없었으므로 MouseLeave에서도 변화 없음
                     if (!_selectedThumbnailIndices.Contains(idx))
@@ -2371,32 +3026,18 @@ namespace ScreenshotDrag.Windows
                         return;
                     }
                     
-                    // Check if Ctrl key is held down for multi-selection
+                    // PreviewMouseLeftButtonDown에서는 드래그를 위한 위치/시간 추적만 하고
+                    // 실제 선택은 MouseLeftButtonUp에서 처리 (드래그와 구분하기 위해)
+                    // Ctrl 키를 누른 경우에만 즉시 처리 (멀티 선택)
                     if (System.Windows.Input.Keyboard.Modifiers == System.Windows.Input.ModifierKeys.Control)
                     {
-                        // Multi-selection mode
+                        // Multi-selection mode - 즉시 토글
                         ToggleThumbnailSelection(index);
                         mouseDownTime = null; // Don't track time for multi-selection
                         // Don't set e.Handled - allow MouseMove for drag to work
                     }
-                    else
-                    {
-                        // Single selection mode
-                        if (_selectedThumbnailIndices.Contains(index))
-                        {
-                            // Selected item clicked - keep time tracking for short/long click detection
-                            // Short click will deselect, long click will prepare for drag
-                            System.Diagnostics.Debug.WriteLine($"✅ Clicking on selected item - tracking time for short/long click");
-                        }
-                        else
-                        {
-                            // Clicking on unselected item - clear others and select this one immediately
-                            ClearAllSelections();
-                            SelectThumbnail(index);
-                            mouseDownTime = null; // Don't track time for new selection
-                            System.Diagnostics.Debug.WriteLine($"✅ Clicking on unselected item - selecting index {index}");
-                        }
-                    }
+                    // Single selection mode는 MouseLeftButtonUp에서 처리
+                    // (드래그와 클릭을 구분하기 위해)
                     
                     // Always set current bitmap for selected thumbnails - ALWAYS get latest from array
                     if (_selectedThumbnailIndices.Contains(index))
@@ -2421,7 +3062,7 @@ namespace ScreenshotDrag.Windows
                         return;
                     
                     int index = _thumbnailBorders.IndexOf(borderContainer);
-                    if (index < 0 || !_selectedThumbnailIndices.Contains(index))
+                    if (index < 0)
                         return;
                     
                     var currentPosition = e.GetPosition(this);
@@ -2431,12 +3072,30 @@ namespace ScreenshotDrag.Windows
                     // Use squared distance to avoid expensive Sqrt calculation
                     var distanceSquared = deltaX * deltaX + deltaY * deltaY;
 
-                    // Drag threshold: 2 pixels (4 squared) for more sensitive and responsive drag start
-                    if (distanceSquared > 4)
+                    // Calculate time since mouse down (only if tracked)
+                    var timeSinceMouseDown = mouseDownTime.HasValue 
+                        ? (System.DateTime.Now - mouseDownTime.Value).TotalMilliseconds 
+                        : 0;
+
+                    // Drag threshold: 5 pixels (25 squared) and minimum 20ms hold time for lighter, more responsive drag
+                    // Reduced thresholds for smoother drag experience
+                    const double DRAG_DISTANCE_THRESHOLD_SQUARED = 25.0; // 5 pixels squared (reduced from 10 pixels)
+                    const double DRAG_TIME_THRESHOLD_MS = 20.0; // Minimum 20ms before allowing drag (reduced from 50ms)
+                    
+                    if (distanceSquared > DRAG_DISTANCE_THRESHOLD_SQUARED && 
+                        timeSinceMouseDown >= DRAG_TIME_THRESHOLD_MS)
                     {
                         if (!dragStarted)
                         {
                             dragStarted = true;
+                            
+                            // 썸네일이 선택되지 않았으면 자동으로 선택 (드래그 시작 전)
+                            if (!_selectedThumbnailIndices.Contains(index))
+                            {
+                                ClearAllSelections();
+                                SelectThumbnail(index);
+                                System.Diagnostics.Debug.WriteLine($"✅ Auto-selected thumbnail {index} before drag start");
+                            }
                             
                             // Pre-cache bitmap to avoid repeated lookups
                             _currentBitmap = (index < _thumbnailBitmaps.Count) ? _thumbnailBitmaps[index] : bitmap;
@@ -2488,37 +3147,57 @@ namespace ScreenshotDrag.Windows
                     
                     System.Diagnostics.Debug.WriteLine($"🖱️ MouseUp - Index: {index}, Duration: {clickDuration}ms, TimedClick: {isTimedClick}, dragStarted: {dragStarted}, isDoubleClick: {isDoubleClick}, Selected: {_selectedThumbnailIndices.Contains(index)}");
                     
-                    // Only handle deselection for SELECTED items with timed clicks:
-                    // 1. Time was tracked (selected item was clicked)
-                    // 2. Ctrl is not pressed (to avoid conflict with multi-selection)
-                    // 3. Drag was not started
-                    // 4. This is not a double-click
-                    // 5. Click duration is SHORT (less than 300ms = quick click for deselection)
-                    if (isTimedClick &&
-                        System.Windows.Input.Keyboard.Modifiers != System.Windows.Input.ModifierKeys.Control && 
-                        !dragStarted &&
-                        !isDoubleClick &&
-                        clickDuration < 300)
+                    // 드래그가 시작되지 않았고 더블클릭이 아닐 때만 처리
+                    if (!dragStarted && !isDoubleClick)
                     {
-                        if (_selectedThumbnailIndices.Contains(index))
+                        // 선택된 썸네일을 다시 클릭하면 선택 해제 (호버 기능으로 복귀)
+                        if (System.Windows.Input.Keyboard.Modifiers != System.Windows.Input.ModifierKeys.Control && 
+                            _selectedThumbnailIndices.Contains(index))
                         {
-                            // Quick short click on selected item - deselect it
+                            // 선택된 썸네일을 다시 클릭 - 선택 해제 (호버 기능 복귀)
                             ToggleThumbnailSelection(index);
-                            System.Diagnostics.Debug.WriteLine($"✅ Quick click ({clickDuration}ms) on selected item - deselecting index {index}");
+                            System.Diagnostics.Debug.WriteLine($"✅ Click on selected item - deselecting index {index} (hover mode restored)");
+                            e.Handled = true;
+                            
+                            // 선택 해제 후 호버 상태로 복귀하기 위해 타이머 정리 및 버튼 표시
+                            if (_thumbnailHoverShowTimers.ContainsKey(index))
+                            {
+                                _thumbnailHoverShowTimers[index].Stop();
+                                _thumbnailHoverShowTimers[index].Tick -= (timerSender, timerArgs) => { };
+                                _thumbnailHoverShowTimers.Remove(index);
+                            }
+                            if (_thumbnailHoverHideTimers.ContainsKey(index))
+                            {
+                                _thumbnailHoverHideTimers[index].Stop();
+                                _thumbnailHoverHideTimers[index].Tick -= (timerSender, timerArgs) => { };
+                                _thumbnailHoverHideTimers.Remove(index);
+                            }
+                            
+                            // 선택 해제 후 즉시 호버 버튼 표시 (호버 기능 활성화)
+                            if (index >= 0 && index < _thumbnailEditButtons.Count && index < _thumbnailDeleteButtons.Count)
+                            {
+                                _thumbnailEditButtons[index].Visibility = System.Windows.Visibility.Visible;
+                                _thumbnailDeleteButtons[index].Visibility = System.Windows.Visibility.Visible;
+                            }
+                        }
+                        // 선택되지 않은 썸네일을 클릭하면 선택
+                        else if (System.Windows.Input.Keyboard.Modifiers != System.Windows.Input.ModifierKeys.Control && 
+                                 !_selectedThumbnailIndices.Contains(index))
+                        {
+                            // 선택되지 않은 항목 클릭 - 선택
+                            ClearAllSelections();
+                            SelectThumbnail(index);
+                            System.Diagnostics.Debug.WriteLine($"✅ Click on unselected item - selecting index {index}");
                             e.Handled = true;
                         }
-                        else
+                        // Ctrl 키가 눌린 경우 멀티 선택 토글
+                        else if (System.Windows.Input.Keyboard.Modifiers == System.Windows.Input.ModifierKeys.Control)
                         {
-                            System.Diagnostics.Debug.WriteLine($"⚠️ TimedClick but item not selected - Index: {index}");
+                            // Ctrl + 클릭 - 멀티 선택 토글
+                            ToggleThumbnailSelection(index);
+                            System.Diagnostics.Debug.WriteLine($"✅ Ctrl + Click - toggling selection for index {index}");
+                            e.Handled = true;
                         }
-                    }
-                    else if (isTimedClick && clickDuration >= 300)
-                    {
-                        System.Diagnostics.Debug.WriteLine($"⏱️ Long click ({clickDuration}ms) on selected item - drag mode, no deselection");
-                    }
-                    else if (!isTimedClick)
-                    {
-                        System.Diagnostics.Debug.WriteLine($"⚠️ No time tracked - probably clicked unselected item or Ctrl+click");
                     }
                     
                     // Reset for next click
@@ -2674,19 +3353,13 @@ namespace ScreenshotDrag.Windows
                 // Store current bitmap for drag operation
                 _currentBitmap = bitmap;
                 
-                // Auto-select the newly captured image (index 0 is the newest)
-                // BUT NOT in continuous capture mode (to prevent editor window from opening)
-                if (!_isContinuousCaptureMode)
+                // 자동 선택 해제: 호버에서 드래그가 가능하므로 자동 선택 불필요
+                System.Diagnostics.Debug.WriteLine("📸 Capture completed - auto-selection disabled (hover drag enabled)");
+                
+                // 연속 캡처 모드 체크
+                if (_isContinuousCaptureMode)
                 {
-                    this.Dispatcher.BeginInvoke(new Action(() => {
-                        ClearAllSelections();
-                        SelectThumbnail(0); // Select the newest image (index 0)
-                        System.Diagnostics.Debug.WriteLine("🎯 Auto-selected newest captured image");
-                    }), System.Windows.Threading.DispatcherPriority.Loaded);
-                }
-                else
-                {
-                    System.Diagnostics.Debug.WriteLine("🔄 Continuous mode: skipping auto-selection to prevent editor window");
+                    System.Diagnostics.Debug.WriteLine("🔄 Continuous mode: skipping auto-selection");
                     
                     // 연속 캡처 모드에서는 편집창이 열려있으면 강제로 닫기
                     if (_editorWindow != null && _editorWindow.IsVisible)
@@ -2836,8 +3509,7 @@ namespace ScreenshotDrag.Windows
                 if (!string.IsNullOrEmpty(screenshotFolder))
                 {
                     var now = DateTime.Now;
-                    var reverseTimestamp = (DateTime.MaxValue.Ticks - now.Ticks).ToString("D19");
-                    var fileName = $"Screenshot_{reverseTimestamp}_{now:yyyyMMdd_HHmmss}.png";
+                    var fileName = $"Screenshot_{now:yyyyMMdd_HHmmss}.png";
                     var fullPath = Path.Combine(screenshotFolder, fileName);
                     
                     // Save original bitmap without padding for better compatibility
@@ -2876,6 +3548,10 @@ namespace ScreenshotDrag.Windows
 
             try
             {
+                // 드래그 시작 - 호버 기능 비활성화
+                _isDraggingThumbnail = true;
+                System.Diagnostics.Debug.WriteLine("🖱️ Drag started - hover disabled");
+                
                 // 이전 드롭에서 예약된 SelectTextInTargetWindow 작업 취소 (새로운 드래그 시작 시)
                 if (_selectTextCancellationTokenSource != null)
                 {
@@ -2978,6 +3654,10 @@ namespace ScreenshotDrag.Windows
         {
             try
             {
+                // 드래그 시작 - 호버 기능 비활성화
+                _isDraggingThumbnail = true;
+                System.Diagnostics.Debug.WriteLine("🖱️ Multi drag started - hover disabled");
+                
                 // 이전 드롭에서 예약된 SelectTextInTargetWindow 작업 취소 (새로운 드래그 시작 시)
                 if (_selectTextCancellationTokenSource != null)
                 {
@@ -3231,15 +3911,15 @@ namespace ScreenshotDrag.Windows
                     System.Diagnostics.Debug.WriteLine("📂 Folder Manager window closed");
                 }
                 else
+            {
+                // Open the folder manager window
+                var folderManagerWindow = new FolderManagerWindow
                 {
-                    // Open the folder manager window
-                    var folderManagerWindow = new FolderManagerWindow
-                    {
-                        Owner = this
-                    };
-                    folderManagerWindow.Show();
-                    
-                    System.Diagnostics.Debug.WriteLine("📂 Folder Manager window opened");
+                    Owner = this
+                };
+                folderManagerWindow.Show();
+                
+                System.Diagnostics.Debug.WriteLine("📂 Folder Manager window opened");
                 }
             }
             catch (Exception ex)
@@ -3434,10 +4114,11 @@ namespace ScreenshotDrag.Windows
         {
             System.Diagnostics.Debug.WriteLine($"🪟 Window state changed to: {this.WindowState}");
             
-            // Handle minimize to tray
-            if (this.WindowState == System.Windows.WindowState.Minimized && SettingsWindow.MinimizeToTray)
+            // 최소화 시에도 작업 표시줄에 남아있음 (일반적인 Windows 앱 동작)
+            // Windows 시작 시에만 CheckStartupSettingsAndHideIfNeeded에서 트레이에만 표시됨
+            if (this.WindowState == System.Windows.WindowState.Minimized)
             {
-                System.Diagnostics.Debug.WriteLine("📦 Minimizing to tray");
+                System.Diagnostics.Debug.WriteLine("📦 Window minimized - remains in taskbar");
                 
                 // EditorWindow도 함께 숨기기
                 if (_editorWindow != null)
@@ -3445,7 +4126,9 @@ namespace ScreenshotDrag.Windows
                     _editorWindow.Hide();
                 }
                 
-                this.Hide();
+                // 작업 표시줄에는 유지 (ShowInTaskbar = true, 기본값)
+                // 창만 최소화하고 작업 표시줄에는 표시
+                // this.ShowInTaskbar는 기본값인 true로 유지됨
                 return;
             }
             
@@ -3532,7 +4215,7 @@ namespace ScreenshotDrag.Windows
                 app._trayIcon.ShowNotification("ScreenshotDrag", "앱이 트레이로 최소화되었습니다. 트레이 아이콘을 더블클릭하여 다시 열 수 있습니다.");
             }
         }
-        
+
         /// <summary>
         /// Cleanup temporary files created for drag and drop operations
         /// </summary>
@@ -3541,9 +4224,9 @@ namespace ScreenshotDrag.Windows
             lock (_tempFilesToCleanup)
             {
                 foreach (var tempFile in _tempFilesToCleanup.ToList()) // ToList to avoid modification during iteration
-                {
-                    try
-                    {
+        {
+            try
+            {
                         if (File.Exists(tempFile))
                         {
                             File.Delete(tempFile);
@@ -3561,6 +4244,7 @@ namespace ScreenshotDrag.Windows
             }
         }
 
+        
         private void SelectTextInTargetWindow(IntPtr targetWindow)
         {
             try
@@ -3574,54 +4258,57 @@ namespace ScreenshotDrag.Windows
                 
                 IntPtr mainWindowHandle = GetMainWindowHandle();
                 
-                // 우리 앱이 포그라운드면 탭키 전송하지 않음
+                // 우리 앱이 포그라운드면 키 전송하지 않음
                 if (targetWindow == IntPtr.Zero || targetWindow == mainWindowHandle)
                 {
-                    System.Diagnostics.Debug.WriteLine("⚠️ No valid target window to send Tab key (main window or invalid)");
+                    System.Diagnostics.Debug.WriteLine("⚠️ No valid target window to send key (main window or invalid)");
                     return;
                 }
                 
-                // 재시도 로직: 드롭된 앱이 포그라운드가 될 때까지 대기 후 탭키 전송
+                // 재시도 로직: 드롭된 앱이 포그라운드가 될 때까지 대기 후 키 전송
                 System.Threading.Tasks.Task.Run(async () =>
                 {
-                    bool tabKeySent = false;
-                    for (int attempt = 0; attempt < 10 && !tabKeySent; attempt++)
+                    bool keySent = false;
+                    for (int attempt = 0; attempt < 10 && !keySent; attempt++)
                     {
                         // 각 시도마다 지연 (총 최대 500ms 대기)
                         await System.Threading.Tasks.Task.Delay(50);
                         
-                        if (tabKeySent) break; // 이미 성공하면 종료
+                        if (keySent) break; // 이미 성공하면 종료
                         
                         // 포그라운드 창 확인 (GetForegroundWindow는 스레드 안전하므로 Dispatcher 불필요)
                         try
                         {
                             IntPtr currentForeground = GetForegroundWindow();
                             
-                            // 포그라운드 창이 타겟 창과 일치하고, 우리 앱이 아니면 탭키를 여러 번 전송 (텍스트 필드까지 도달)
+                            // 포그라운드 창이 타겟 창과 일치하고, 우리 앱이 아니면 키 전송
                             if (currentForeground != IntPtr.Zero && 
                                 currentForeground != mainWindowHandle &&
                                 currentForeground == targetWindow)
                             {
-                                // 탭키를 여러 번 전송 (앱마다 텍스트 필드까지 탭 횟수가 다름, 최대 10번)
-                                // SendMultipleTabKeys 내부에서 필요한 경우 Dispatcher를 사용하므로 비동기 호출
-                                _ = this.Dispatcher.BeginInvoke(new Action(() => SendMultipleTabKeys(targetWindow, 10)), 
-                                    System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+                                // 모든 앱에 대해 Tab 키만 전송 (웹사이트와 슬랙은 자동 포커스 지원하지 않음)
+                                _ = this.Dispatcher.BeginInvoke(new Action(() =>
+                                {
+                                    // 일반 앱: Tab 키만 전송
+                                    SendMultipleTabKeys(targetWindow, 10);
 #if DEBUG
-                                System.Diagnostics.Debug.WriteLine($"✅ Sent multiple Tab keys to foreground window (drop target) on attempt {attempt + 1}");
+                                    System.Diagnostics.Debug.WriteLine($"✅ Sent multiple Tab keys to foreground window (drop target) on attempt {attempt + 1}");
 #endif
-                                tabKeySent = true;
+                                }), System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+                                
+                                keySent = true;
                             }
 #if DEBUG
                             else if (attempt == 9) // 마지막 시도
                             {
-                                System.Diagnostics.Debug.WriteLine($"⚠️ Failed to send Tab key after 10 attempts (current: {currentForeground}, target: {targetWindow}, main: {mainWindowHandle})");
+                                System.Diagnostics.Debug.WriteLine($"⚠️ Failed to send key after 10 attempts (current: {currentForeground}, target: {targetWindow}, main: {mainWindowHandle})");
                             }
 #endif
                         }
                         catch (Exception ex)
                         {
 #if DEBUG
-                            System.Diagnostics.Debug.WriteLine($"❌ Failed to send Tab key on attempt {attempt + 1}: {ex.Message}");
+                            System.Diagnostics.Debug.WriteLine($"❌ Failed to send key on attempt {attempt + 1}: {ex.Message}");
 #endif
                         }
                     }
@@ -3629,7 +4316,7 @@ namespace ScreenshotDrag.Windows
             }
             catch (Exception ex)
             {
-                System.Diagnostics.Debug.WriteLine($"❌ Failed to send Tab key: {ex.Message}");
+                System.Diagnostics.Debug.WriteLine($"❌ Failed to send key: {ex.Message}");
             }
         }
         
@@ -3655,7 +4342,7 @@ namespace ScreenshotDrag.Windows
             try
             {
                 // 현재 포그라운드 창 확인 - 타겟 창과 다르면 탭키 전송하지 않음
-                IntPtr currentForeground = GetForegroundWindow();
+                    IntPtr currentForeground = GetForegroundWindow();
                 if (currentForeground != IntPtr.Zero && currentForeground != targetWindow)
                 {
 #if DEBUG
@@ -3685,40 +4372,40 @@ namespace ScreenshotDrag.Windows
                             break;
                         }
                         
-                        var tabInput = new INPUT[]
+                var tabInput = new INPUT[]
+                {
+                    new INPUT
+                    {
+                        type = INPUT_KEYBOARD,
+                        union = new INPUTUNION
                         {
-                            new INPUT
+                            ki = new KEYBDINPUT
                             {
-                                type = INPUT_KEYBOARD,
-                                union = new INPUTUNION
-                                {
-                                    ki = new KEYBDINPUT
-                                    {
-                                        wVk = VK_TAB,
-                                        wScan = 0,
-                                        dwFlags = 0,
-                                        time = 0,
-                                        dwExtraInfo = IntPtr.Zero
-                                    }
-                                }
-                            },
-                            new INPUT
-                            {
-                                type = INPUT_KEYBOARD,
-                                union = new INPUTUNION
-                                {
-                                    ki = new KEYBDINPUT
-                                    {
-                                        wVk = VK_TAB,
-                                        wScan = 0,
-                                        dwFlags = KEYEVENTF_KEYUP,
-                                        time = 0,
-                                        dwExtraInfo = IntPtr.Zero
-                                    }
-                                }
+                                wVk = VK_TAB,
+                                wScan = 0,
+                                dwFlags = 0,
+                                time = 0,
+                                dwExtraInfo = IntPtr.Zero
                             }
-                        };
-                        SendInput(2, tabInput, Marshal.SizeOf(typeof(INPUT)));
+                        }
+                    },
+                    new INPUT
+                    {
+                        type = INPUT_KEYBOARD,
+                        union = new INPUTUNION
+                        {
+                            ki = new KEYBDINPUT
+                            {
+                                wVk = VK_TAB,
+                                wScan = 0,
+                                dwFlags = KEYEVENTF_KEYUP,
+                                time = 0,
+                                dwExtraInfo = IntPtr.Zero
+                            }
+                        }
+                    }
+                };
+                SendInput(2, tabInput, Marshal.SizeOf(typeof(INPUT)));
                         System.Diagnostics.Debug.WriteLine($"✅ Sent Tab key {i + 1}/{count} to foreground window");
                     }
                 });
@@ -3905,6 +4592,27 @@ namespace ScreenshotDrag.Windows
             {
                 _selectionOrder.Add(index);
             }
+            
+            // 선택된 썸네일에서 호버 버튼 숨김 (선택 상태 강화)
+            if (index >= 0 && index < _thumbnailEditButtons.Count && index < _thumbnailDeleteButtons.Count)
+            {
+                _thumbnailEditButtons[index].Visibility = System.Windows.Visibility.Collapsed;
+                _thumbnailDeleteButtons[index].Visibility = System.Windows.Visibility.Collapsed;
+                
+                // 호버 타이머도 정리
+                if (_thumbnailHoverShowTimers.ContainsKey(index))
+                {
+                    _thumbnailHoverShowTimers[index].Stop();
+                    _thumbnailHoverShowTimers[index].Tick -= (timerSender, timerArgs) => { };
+                    _thumbnailHoverShowTimers.Remove(index);
+                }
+                if (_thumbnailHoverHideTimers.ContainsKey(index))
+                {
+                    _thumbnailHoverHideTimers[index].Stop();
+                    _thumbnailHoverHideTimers[index].Tick -= (timerSender, timerArgs) => { };
+                    _thumbnailHoverHideTimers.Remove(index);
+                }
+            }
 
             // Update selection numbers
             UpdateSelectionNumbers();
@@ -3935,6 +4643,28 @@ namespace ScreenshotDrag.Windows
                 {
                     _selectedThumbnailIndex = _selectedThumbnailIndices.Count > 0 ? _selectedThumbnailIndices.First() : -1;
                 }
+                
+                // 선택 해제 후 버튼 즉시 숨김
+                if (index >= 0 && index < _thumbnailEditButtons.Count && index < _thumbnailDeleteButtons.Count)
+                {
+                    // 선택 해제 시 버튼 즉시 숨김 (호버 타이머도 정리)
+                    _thumbnailEditButtons[index].Visibility = System.Windows.Visibility.Collapsed;
+                    _thumbnailDeleteButtons[index].Visibility = System.Windows.Visibility.Collapsed;
+                    
+                    // 호버 타이머도 정리
+                    if (_thumbnailHoverShowTimers.ContainsKey(index))
+                    {
+                        _thumbnailHoverShowTimers[index].Stop();
+                        _thumbnailHoverShowTimers[index].Tick -= (timerSender, timerArgs) => { };
+                        _thumbnailHoverShowTimers.Remove(index);
+                    }
+                    if (_thumbnailHoverHideTimers.ContainsKey(index))
+                    {
+                        _thumbnailHoverHideTimers[index].Stop();
+                        _thumbnailHoverHideTimers[index].Tick -= (timerSender, timerArgs) => { };
+                        _thumbnailHoverHideTimers.Remove(index);
+                    }
+                }
             }
             else
             {
@@ -3954,6 +4684,27 @@ namespace ScreenshotDrag.Windows
                 
                 // Update single selection index
                 _selectedThumbnailIndex = index;
+                
+                // 선택된 썸네일에서 호버 버튼 숨김 (선택 상태 강화)
+                if (index >= 0 && index < _thumbnailEditButtons.Count && index < _thumbnailDeleteButtons.Count)
+                {
+                    _thumbnailEditButtons[index].Visibility = System.Windows.Visibility.Collapsed;
+                    _thumbnailDeleteButtons[index].Visibility = System.Windows.Visibility.Collapsed;
+                    
+                    // 호버 타이머도 정리
+                    if (_thumbnailHoverShowTimers.ContainsKey(index))
+                    {
+                        _thumbnailHoverShowTimers[index].Stop();
+                        _thumbnailHoverShowTimers[index].Tick -= (timerSender, timerArgs) => { };
+                        _thumbnailHoverShowTimers.Remove(index);
+                    }
+                    if (_thumbnailHoverHideTimers.ContainsKey(index))
+                    {
+                        _thumbnailHoverHideTimers[index].Stop();
+                        _thumbnailHoverHideTimers[index].Tick -= (timerSender, timerArgs) => { };
+                        _thumbnailHoverHideTimers.Remove(index);
+                    }
+                }
             }
 
             // Update selection numbers
@@ -3980,6 +4731,28 @@ namespace ScreenshotDrag.Windows
                     _thumbnailBorders[index].BorderBrush = System.Windows.Media.Brushes.Transparent;
                     _thumbnailBorders[index].BorderThickness = new System.Windows.Thickness(1);
                     _thumbnailBorders[index].Style = _cachedThumbnailBorderStyle;
+                    
+                    // 선택 해제 후 버튼 즉시 숨김
+                    if (index >= 0 && index < _thumbnailEditButtons.Count && index < _thumbnailDeleteButtons.Count)
+                    {
+                        // 선택 해제 시 버튼 즉시 숨김 (호버 타이머도 정리)
+                        _thumbnailEditButtons[index].Visibility = System.Windows.Visibility.Collapsed;
+                        _thumbnailDeleteButtons[index].Visibility = System.Windows.Visibility.Collapsed;
+                        
+                        // 호버 타이머도 정리
+                        if (_thumbnailHoverShowTimers.ContainsKey(index))
+                        {
+                            _thumbnailHoverShowTimers[index].Stop();
+                            _thumbnailHoverShowTimers[index].Tick -= (timerSender, timerArgs) => { };
+                            _thumbnailHoverShowTimers.Remove(index);
+                        }
+                        if (_thumbnailHoverHideTimers.ContainsKey(index))
+                        {
+                            _thumbnailHoverHideTimers[index].Stop();
+                            _thumbnailHoverHideTimers[index].Tick -= (timerSender, timerArgs) => { };
+                            _thumbnailHoverHideTimers.Remove(index);
+                        }
+                    }
                 }
             }
             _selectedThumbnailIndices.Clear();
@@ -4018,9 +4791,101 @@ namespace ScreenshotDrag.Windows
             System.Diagnostics.Debug.WriteLine($"✅ Selected all {_thumbnailBorders.Count} thumbnails");
         }
 
+        /// <summary>
+        /// 두 색상 사이를 보간합니다 (설정창과 동일한 로직)
+        /// </summary>
+        private System.Windows.Media.Color InterpolateColor(System.Windows.Media.Color color1, System.Windows.Media.Color color2, double ratio)
+        {
+            // Clamp ratio between 0 and 1
+            ratio = Math.Max(0, Math.Min(1, ratio));
+            
+            byte r = (byte)(color1.R + (color2.R - color1.R) * ratio);
+            byte g = (byte)(color1.G + (color2.G - color1.G) * ratio);
+            byte b = (byte)(color1.B + (color2.B - color1.B) * ratio);
+            
+            return System.Windows.Media.Color.FromRgb(r, g, b);
+        }
+        
+        /// <summary>
+        /// 현재 썸네일 개수에 따른 카운터 색상을 계산합니다 (설정창 리미트 색상과 동일한 로직)
+        /// </summary>
+        private System.Windows.Media.Color GetCounterColorForCount(int currentCount)
+        {
+            var licenseType = LicenseManager.GetLicenseType();
+            int maxCount;
+            
+            if (licenseType == LicenseType.Free)
+            {
+                maxCount = LicenseManager.GetMaxThumbnails(); // 8
+            }
+            else
+            {
+                maxCount = LicenseManager.GetProMaxThumbnails(); // 10~150
+            }
+            
+            // 값 범위를 10~150으로 정규화 (설정창과 동일한 범위 사용)
+            // 실제 리미트 값을 설정창 리미트 범위로 매핑
+            // 예: maxCount가 30이면, currentCount가 30일 때 100% = 빨간색
+            double normalizedValue = maxCount <= 10 ? 10 : 
+                                     maxCount >= 150 ? Math.Min(150, currentCount) :
+                                     10 + (currentCount * 140.0 / maxCount); // 10~150 범위로 매핑
+            
+            // 설정창 색상 로직과 동일하게 적용
+            System.Windows.Media.Color currentColor;
+            
+            if (normalizedValue <= 10)
+            {
+                // 초록색
+                currentColor = System.Windows.Media.Color.FromRgb(16, 185, 129); // #10B981
+            }
+            else if (normalizedValue >= 150)
+            {
+                // 빨간색
+                currentColor = System.Windows.Media.Color.FromRgb(239, 68, 68); // #EF4444
+            }
+            else
+            {
+                // 중간값: 보간 계산
+                // 10 ~ 80: 초록 -> 노란
+                // 80 ~ 150: 노란 -> 빨강 (설정창은 100까지지만 여기서는 150까지)
+                double ratio;
+                if (normalizedValue <= 80)
+                {
+                    // 초록 -> 노란 (10~80)
+                    ratio = (normalizedValue - 10.0) / 70.0; // 0.0 (value=10) ~ 1.0 (value=80)
+                    currentColor = InterpolateColor(
+                        System.Windows.Media.Color.FromRgb(16, 185, 129), // 초록
+                        System.Windows.Media.Color.FromRgb(245, 158, 11), // 노란
+                        ratio);
+                }
+                else
+                {
+                    // 노란 -> 빨강 (80~150)
+                    ratio = (normalizedValue - 80.0) / 70.0; // 0.0 (value=80) ~ 1.0 (value=150)
+                    currentColor = InterpolateColor(
+                        System.Windows.Media.Color.FromRgb(245, 158, 11), // 노란
+                        System.Windows.Media.Color.FromRgb(239, 68, 68), // 빨강
+                        ratio);
+                }
+            }
+            
+            return currentColor;
+        }
+        
         private void UpdateSelectionNumbers()
         {
             System.Diagnostics.Debug.WriteLine($"🔢 UpdateSelectionNumbers called - SelectionOrder: [{string.Join(", ", _selectionOrder)}], SelectedIndices: [{string.Join(", ", _selectedThumbnailIndices)}], Backgrounds: {_selectionNumberBackgrounds.Count}, Numbers: {_selectionNumbers.Count}");
+            
+            // 무료 버전: 배경 없음, Pro 버전: 배경 있음
+            var currentLicenseType = LicenseManager.GetLicenseType();
+            
+            // 현재 썸네일 개수에 따른 카운터 배경색 계산 (Pro 버전만)
+            int currentThumbnailCount = _thumbnailBorders.Count;
+            var counterColor = GetCounterColorForCount(currentThumbnailCount);
+            var counterBrush = currentLicenseType == LicenseType.Free
+                ? System.Windows.Media.Brushes.Transparent  // 무료 버전: 배경 없음
+                : new System.Windows.Media.SolidColorBrush(
+                    System.Windows.Media.Color.FromArgb(200, counterColor.R, counterColor.G, counterColor.B)); // Pro 버전: 반투명 배경
             
             // Hide all selection numbers first
             for (int i = 0; i < _selectionNumberBackgrounds.Count; i++)
@@ -4035,6 +4900,9 @@ namespace ScreenshotDrag.Windows
                     var backgroundElement = _selectionNumberBackgrounds[i];
                     if (backgroundElement is Grid numberGrid)
                     {
+                        // 배경색 업데이트
+                        numberGrid.Background = counterBrush;
+                        
                         foreach (var child in numberGrid.Children)
                         {
                             if (child is System.Windows.Controls.TextBlock textBlock)
@@ -4066,6 +4934,9 @@ namespace ScreenshotDrag.Windows
                     var backgroundElement = _selectionNumberBackgrounds[index];
                     if (backgroundElement is Grid numberGrid)
                     {
+                        // 배경색 업데이트
+                        numberGrid.Background = counterBrush;
+                        
                         foreach (var child in numberGrid.Children)
                         {
                             if (child is System.Windows.Controls.TextBlock textBlock)
@@ -4101,6 +4972,20 @@ namespace ScreenshotDrag.Windows
             // Delete immediately without confirmation dialog
             System.Diagnostics.Debug.WriteLine($"🗑️ Deleting thumbnail at index {index}");
 
+            // 호버 타이머 정리
+            if (_thumbnailHoverShowTimers.ContainsKey(index))
+            {
+                _thumbnailHoverShowTimers[index].Stop();
+                _thumbnailHoverShowTimers[index].Tick -= (timerSender, timerArgs) => { };
+                _thumbnailHoverShowTimers.Remove(index);
+            }
+            if (_thumbnailHoverHideTimers.ContainsKey(index))
+            {
+                _thumbnailHoverHideTimers[index].Stop();
+                _thumbnailHoverHideTimers[index].Tick -= (timerSender, timerArgs) => { };
+                _thumbnailHoverHideTimers.Remove(index);
+            }
+
             // Remove from selection if selected
             if (_selectedThumbnailIndices.Contains(index))
             {
@@ -4132,6 +5017,37 @@ namespace ScreenshotDrag.Windows
             // Rename button removed - no longer needed
             _thumbnailEditButtons.RemoveAt(index);
             _thumbnailDeleteButtons.RemoveAt(index);
+
+            // 호버 타이머 인덱스 업데이트 (삭제된 인덱스보다 큰 타이머들의 키를 1씩 감소)
+            // 표시 타이머 업데이트
+            var showTimersToUpdate = new List<(int oldIdx, System.Windows.Threading.DispatcherTimer timer)>();
+            foreach (var kvp in _thumbnailHoverShowTimers.ToList())
+            {
+                if (kvp.Key > index)
+                {
+                    showTimersToUpdate.Add((kvp.Key, kvp.Value));
+                    _thumbnailHoverShowTimers.Remove(kvp.Key);
+                }
+            }
+            foreach (var (oldIdx, timer) in showTimersToUpdate)
+            {
+                _thumbnailHoverShowTimers[oldIdx - 1] = timer;
+            }
+            
+            // 숨김 타이머 업데이트
+            var hideTimersToUpdate = new List<(int oldIdx, System.Windows.Threading.DispatcherTimer timer)>();
+            foreach (var kvp in _thumbnailHoverHideTimers.ToList())
+            {
+                if (kvp.Key > index)
+                {
+                    hideTimersToUpdate.Add((kvp.Key, kvp.Value));
+                    _thumbnailHoverHideTimers.Remove(kvp.Key);
+                }
+            }
+            foreach (var (oldIdx, timer) in hideTimersToUpdate)
+            {
+                _thumbnailHoverHideTimers[oldIdx - 1] = timer;
+            }
 
             // Update indices for remaining thumbnails
             for (int i = index; i < _thumbnailBorders.Count; i++)
@@ -4278,33 +5194,36 @@ namespace ScreenshotDrag.Windows
                     // editBtn.Visibility와 deleteBtn.Visibility는 CreateThumbnail과 hover 이벤트에서만 변경됨
                     
                     const int BUTTON_SIZE = 26;
+                    const double BUTTON_MARGIN = 5.0; // 썸네일 내부 여백
+                    const double EDIT_BUTTON_OFFSET_Y = -5.0; // 연필 버튼을 위로 더 올림
+                    const double DELETE_BUTTON_OFFSET_X = 5.0; // X 버튼을 오른쪽으로 더 이동
                     
                     // borderContainer의 실제 구조 계산
                     // borderContainer.Margin = (5, 8, 5, 8) - 좌우 5px, 상하 8px
                     // x, y는 borderContainer의 왼쪽 상단 모서리 위치 (Canvas 좌표)
                     const double CONTAINER_MARGIN_LEFT = 5.0;
+                    const double CONTAINER_MARGIN_TOP = 8.0;
                     
                     // 썸네일 이미지 영역의 실제 좌표 계산
                     // 썸네일 이미지 영역의 왼쪽 상단 = (x + Margin.Left, y + Margin.Top)
                     double imageAreaLeft = x + CONTAINER_MARGIN_LEFT;
+                    double imageAreaTop = y + CONTAINER_MARGIN_TOP;
                     double imageAreaRight = imageAreaLeft + THUMBNAIL_WIDTH;
                     
-                    // 버튼 Y 위치: borderContainer 위쪽 중앙
-                    double buttonY = y - (BUTTON_SIZE / 2.0);
-                    
-                    // 에디터 버튼: 썸네일 이미지 영역의 왼쪽 끝에 정확히 배치 (더 위로)
-                    double editBtnX = imageAreaLeft;
-                    double editBtnY = buttonY - 10; // 10px 위로 (미세 조정)
+                    // 버튼 위치: 썸네일 내부 상단 모서리
+                    // 에디터 버튼: 왼쪽 상단 (썸네일 내부) - 위로 조금 더 올림
+                    double editBtnX = imageAreaLeft + BUTTON_MARGIN;
+                    double editBtnY = imageAreaTop + BUTTON_MARGIN + EDIT_BUTTON_OFFSET_Y;
                     System.Windows.Controls.Canvas.SetLeft(editBtn, editBtnX);
                     System.Windows.Controls.Canvas.SetTop(editBtn, editBtnY);
                     
-                    // 삭제 버튼: 썸네일 이미지 영역의 오른쪽 끝에 정확히 배치 (버튼 오른쪽 끝이 이미지 오른쪽 끝에 맞춤)
-                    double deleteBtnX = imageAreaRight - BUTTON_SIZE + 3; // 3px 오른쪽으로 이동
-                    double deleteBtnY = buttonY - 5; // 5px 위로 (미세 조정)
+                    // 삭제 버튼: 우측 상단 (썸네일 내부) - 오른쪽으로 조금 더 이동
+                    double deleteBtnX = imageAreaRight - BUTTON_SIZE - BUTTON_MARGIN + DELETE_BUTTON_OFFSET_X;
+                    double deleteBtnY = imageAreaTop + BUTTON_MARGIN;
                     System.Windows.Controls.Canvas.SetLeft(deleteBtn, deleteBtnX);
                     System.Windows.Controls.Canvas.SetTop(deleteBtn, deleteBtnY);
                     
-                    System.Diagnostics.Debug.WriteLine($"✅ Updated button positions for thumbnail {i}: Edit({editBtnX}, {buttonY}), Delete({deleteBtnX}, {buttonY})");
+                    System.Diagnostics.Debug.WriteLine($"✅ Updated button positions for thumbnail {i}: Edit({editBtnX}, {editBtnY}), Delete({deleteBtnX}, {deleteBtnY})");
                 }
                 else
                 {
@@ -5462,11 +6381,11 @@ namespace ScreenshotDrag.Windows
                 else
                 {
                     // Open settings window
-                    var settingsWindow = new SettingsWindow
-                    {
-                        Owner = this
-                    };
-                    settingsWindow.Show();
+                var settingsWindow = new SettingsWindow
+                {
+                    Owner = this
+                };
+                settingsWindow.Show();
                     System.Diagnostics.Debug.WriteLine("⚙️ Settings window opened");
                 }
             }
@@ -5500,35 +6419,35 @@ namespace ScreenshotDrag.Windows
                 else
                 {
                     // Open feedback window
-                    var feedbackWindow = new FeedbackWindow
-                    {
-                        Owner = this,
-                        WindowStartupLocation = WindowStartupLocation.Manual
-                    };
-                    
-                    // Position feedback window to the right of main window
-                    var mainWindowRight = this.Left + this.Width;
-                    var screenWidth = SystemParameters.WorkArea.Width;
-                    var feedbackWidth = 600; // Feedback window width
-                    
-                    // If there's not enough space on the right, position it to the left
-                    if (mainWindowRight + feedbackWidth > screenWidth)
-                    {
-                        feedbackWindow.Left = this.Left - feedbackWidth - 10; // 10px gap
-                    }
-                    else
-                    {
-                        feedbackWindow.Left = mainWindowRight + 10; // 10px gap
-                    }
-                    
-                    // Position feedback window higher than main window
-                    var screenTop = SystemParameters.WorkArea.Top;
-                    var mainWindowTop = this.Top;
-                    var mainWindowHeight = this.Height;
-                    // Position feedback window above main window
-                    feedbackWindow.Top = mainWindowTop - 100; // 100px higher than main window
-                    
-                    feedbackWindow.Show();
+                var feedbackWindow = new FeedbackWindow
+                {
+                    Owner = this,
+                    WindowStartupLocation = WindowStartupLocation.Manual
+                };
+                
+                // Position feedback window to the right of main window
+                var mainWindowRight = this.Left + this.Width;
+                var screenWidth = SystemParameters.WorkArea.Width;
+                var feedbackWidth = 600; // Feedback window width
+                
+                // If there's not enough space on the right, position it to the left
+                if (mainWindowRight + feedbackWidth > screenWidth)
+                {
+                    feedbackWindow.Left = this.Left - feedbackWidth - 10; // 10px gap
+                }
+                else
+                {
+                    feedbackWindow.Left = mainWindowRight + 10; // 10px gap
+                }
+                
+                // Position feedback window higher than main window
+                var screenTop = SystemParameters.WorkArea.Top;
+                var mainWindowTop = this.Top;
+                var mainWindowHeight = this.Height;
+                // Position feedback window above main window
+                feedbackWindow.Top = mainWindowTop - 100; // 100px higher than main window
+                
+                feedbackWindow.Show();
                     System.Diagnostics.Debug.WriteLine("💡 Feedback window opened");
                 }
             }
@@ -5654,7 +6573,9 @@ namespace ScreenshotDrag.Windows
         {
             try
             {
-                System.Diagnostics.Debug.WriteLine("👀 Showing all windows after drag operation");
+                // 드래그 종료 - 호버 기능 활성화
+                _isDraggingThumbnail = false;
+                System.Diagnostics.Debug.WriteLine("👀 Showing all windows after drag operation (hover enabled)");
                 
                 // Check if FeedbackWindow is still open
                 var feedbackWindow = Application.Current.Windows.OfType<ScreenshotDrag.Windows.FeedbackWindow>().FirstOrDefault(w => w.IsVisible);

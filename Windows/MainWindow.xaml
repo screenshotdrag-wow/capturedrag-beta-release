@@ -7,7 +7,8 @@
         WindowStyle="ThreeDBorderWindow"
         ResizeMode="CanResize"
         WindowStartupLocation="Manual"
-        Closing="MainWindow_Closing">
+        Closing="MainWindow_Closing"
+        Icon="pack://application:,,,/appicon1.ico">
     
     <!-- Window Resources for Modern Styling -->
     <Window.Resources>

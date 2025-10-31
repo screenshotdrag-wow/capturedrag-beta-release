@@ -6,7 +6,8 @@
         WindowStartupLocation="CenterScreen"
         ResizeMode="NoResize"
         Background="#F9FAFB"
-        KeyDown="Window_KeyDown">
+        KeyDown="Window_KeyDown"
+        Icon="pack://application:,,,/appicon1.ico">
     
     <Window.Resources>
         <!-- Unified Button Style (matching FeedbackWindow) -->

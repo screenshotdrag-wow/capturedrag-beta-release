@@ -87,24 +87,85 @@ namespace ScreenshotDrag.Windows
             
             if (isContinuousMode)
             {
-                // Continuous Capture mode - show next capture button
+                // Continuous Capture mode - show next capture and done buttons
                 NextCaptureButton.Visibility = Visibility.Visible;
+                DoneButton.Visibility = Visibility.Visible;
+                // Update capture count when entering multi-capture mode
+                UpdateCaptureCount();
             }
             else
             {
-                // Single mode - hide next capture button
+                // Single mode - hide next capture and done buttons
                 NextCaptureButton.Visibility = Visibility.Collapsed;
+                DoneButton.Visibility = Visibility.Collapsed;
             }
         }
         
         /// <summary>
         /// Updates the capture count display in the toolbar.
-        /// Currently disabled per user request - no count display shown.
+        /// Shows current capture count / max limit below the Next Capture button.
         /// </summary>
         public void UpdateCaptureCount()
         {
-            // Count display functionality removed per user request
-            // This method is kept for API compatibility
+            try
+            {
+                if (CaptureCountText == null) return;
+                
+                // Get current capture count from MainWindow
+                int currentCount = 0;
+                int maxCount = 8; // Default
+                
+                if (_mainWindow != null)
+                {
+                    // Get current count from MainWindow's thumbnail list
+                    _mainWindow.Dispatcher.Invoke(() =>
+                    {
+                        try
+                        {
+                            // Use reflection or public method to get count
+                            var thumbnailBordersField = _mainWindow.GetType().GetField("_thumbnailBorders", 
+                                System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+                            if (thumbnailBordersField != null)
+                            {
+                                var thumbnailBorders = thumbnailBordersField.GetValue(_mainWindow) as System.Collections.ICollection;
+                                if (thumbnailBorders != null)
+                                {
+                                    currentCount = thumbnailBorders.Count;
+                                }
+                            }
+                            
+                            // Get max count from LicenseManager
+                            var licenseType = ScreenshotDrag.Utils.LicenseManager.GetLicenseType();
+                            if (licenseType == ScreenshotDrag.Utils.LicenseType.Free)
+                            {
+                                maxCount = ScreenshotDrag.Utils.LicenseManager.GetMaxThumbnails(); // 8
+                            }
+                            else if (licenseType == ScreenshotDrag.Utils.LicenseType.Pro)
+                            {
+                                maxCount = ScreenshotDrag.Utils.LicenseManager.GetProMaxThumbnails(); // 10-150
+                            }
+                        }
+                        catch (Exception ex)
+                        {
+                            System.Diagnostics.Debug.WriteLine($"⚠️ Error getting capture count: {ex.Message}");
+                        }
+                    });
+                }
+                else
+                {
+                    // No main window reference - count will remain 0
+                    currentCount = 0;
+                }
+                
+                // Update text
+                CaptureCountText.Text = $"({currentCount}/{maxCount})";
+                
+                System.Diagnostics.Debug.WriteLine($"📊 Updated capture count display: {currentCount}/{maxCount}");
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"⚠️ Error updating capture count: {ex.Message}");
+            }
         }
 
         public void PositionToolbar()
@@ -114,7 +175,7 @@ namespace ScreenshotDrag.Windows
             var workingArea = primaryScreen.WorkingArea;
             
             // 툴바 크기를 먼저 설정 (XAML에서 정의된 크기 사용)
-            this.Width = 600; // XAML에서 설정한 Width
+            this.Width = 750; // XAML에서 설정한 Width
             this.Height = 70; // 기본 높이
             
             // 실제 툴바 컨텐츠 크기 계산
@@ -193,42 +254,65 @@ namespace ScreenshotDrag.Windows
         {
             System.Diagnostics.Debug.WriteLine("🖱️ Next Capture button clicked in toolbar!");
             
-            // Add simple "click" feedback - lightweight and fast
+            // Add click animation feedback
             var button = sender as Border;
             if (button != null)
             {
-                // Simple scale transform for quick feedback
+                // Create scale transform for animation
                 var scaleTransform = new ScaleTransform(1.0, 1.0);
+                button.RenderTransformOrigin = new System.Windows.Point(0.5, 0.5);
                 button.RenderTransform = scaleTransform;
                 
-                // Quick scale down and up for "click" feel
-                var scaleDownAnimation = new DoubleAnimation
+                // Scale down animation
+                var scaleDownX = new DoubleAnimation
                 {
-                    To = 0.95,
-                    Duration = TimeSpan.FromMilliseconds(50),
+                    To = 0.92,
+                    Duration = TimeSpan.FromMilliseconds(100),
                     EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
                 };
                 
-                var scaleUpAnimation = new DoubleAnimation
+                var scaleDownY = new DoubleAnimation
+                {
+                    To = 0.92,
+                    Duration = TimeSpan.FromMilliseconds(100),
+                    EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
+                };
+                
+                // Scale up animation
+                var scaleUpX = new DoubleAnimation
                 {
                     To = 1.0,
-                    Duration = TimeSpan.FromMilliseconds(50),
+                    Duration = TimeSpan.FromMilliseconds(100),
+                    EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
+                };
+                
+                var scaleUpY = new DoubleAnimation
+                {
+                    To = 1.0,
+                    Duration = TimeSpan.FromMilliseconds(100),
                     EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
                 };
                 
                 // Set targets
-                Storyboard.SetTarget(scaleDownAnimation, scaleTransform);
-                Storyboard.SetTargetProperty(scaleDownAnimation, new PropertyPath("ScaleX"));
-                Storyboard.SetTarget(scaleUpAnimation, scaleTransform);
-                Storyboard.SetTargetProperty(scaleUpAnimation, new PropertyPath("ScaleX"));
+                Storyboard.SetTarget(scaleDownX, scaleTransform);
+                Storyboard.SetTargetProperty(scaleDownX, new PropertyPath("ScaleX"));
+                Storyboard.SetTarget(scaleDownY, scaleTransform);
+                Storyboard.SetTargetProperty(scaleDownY, new PropertyPath("ScaleY"));
+                Storyboard.SetTarget(scaleUpX, scaleTransform);
+                Storyboard.SetTargetProperty(scaleUpX, new PropertyPath("ScaleX"));
+                Storyboard.SetTarget(scaleUpY, scaleTransform);
+                Storyboard.SetTargetProperty(scaleUpY, new PropertyPath("ScaleY"));
                 
                 // Set timing
-                scaleUpAnimation.BeginTime = TimeSpan.FromMilliseconds(50);
+                scaleUpX.BeginTime = TimeSpan.FromMilliseconds(100);
+                scaleUpY.BeginTime = TimeSpan.FromMilliseconds(100);
                 
-                // Create and start simple storyboard
+                // Create and start storyboard
                 var storyboard = new Storyboard();
-                storyboard.Children.Add(scaleDownAnimation);
-                storyboard.Children.Add(scaleUpAnimation);
+                storyboard.Children.Add(scaleDownX);
+                storyboard.Children.Add(scaleDownY);
+                storyboard.Children.Add(scaleUpX);
+                storyboard.Children.Add(scaleUpY);
                 storyboard.Begin();
             }
             
@@ -236,26 +320,181 @@ namespace ScreenshotDrag.Windows
             e.Handled = true;
         }
 
-        private void CloseButton_Click(object sender, MouseButtonEventArgs e)
+        private void DoneButton_Click(object sender, MouseButtonEventArgs e)
         {
+            System.Diagnostics.Debug.WriteLine("✓ Done button clicked - saving all thumbnails and exiting multi-capture mode");
+            
+            // Add click animation feedback
+            var button = sender as Border;
+            if (button != null)
+            {
+                // Create scale transform for animation
+                var scaleTransform = new ScaleTransform(1.0, 1.0);
+                button.RenderTransformOrigin = new System.Windows.Point(0.5, 0.5);
+                button.RenderTransform = scaleTransform;
+                
+                // Scale down animation
+                var scaleDownX = new DoubleAnimation
+                {
+                    To = 0.92,
+                    Duration = TimeSpan.FromMilliseconds(100),
+                    EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
+                };
+                
+                var scaleDownY = new DoubleAnimation
+                {
+                    To = 0.92,
+                    Duration = TimeSpan.FromMilliseconds(100),
+                    EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
+                };
+                
+                // Scale up animation
+                var scaleUpX = new DoubleAnimation
+                {
+                    To = 1.0,
+                    Duration = TimeSpan.FromMilliseconds(100),
+                    EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
+                };
+                
+                var scaleUpY = new DoubleAnimation
+                {
+                    To = 1.0,
+                    Duration = TimeSpan.FromMilliseconds(100),
+                    EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
+                };
+                
+                // Set targets
+                Storyboard.SetTarget(scaleDownX, scaleTransform);
+                Storyboard.SetTargetProperty(scaleDownX, new PropertyPath("ScaleX"));
+                Storyboard.SetTarget(scaleDownY, scaleTransform);
+                Storyboard.SetTargetProperty(scaleDownY, new PropertyPath("ScaleY"));
+                Storyboard.SetTarget(scaleUpX, scaleTransform);
+                Storyboard.SetTargetProperty(scaleUpX, new PropertyPath("ScaleX"));
+                Storyboard.SetTarget(scaleUpY, scaleTransform);
+                Storyboard.SetTargetProperty(scaleUpY, new PropertyPath("ScaleY"));
+                
+                // Set timing
+                scaleUpX.BeginTime = TimeSpan.FromMilliseconds(100);
+                scaleUpY.BeginTime = TimeSpan.FromMilliseconds(100);
+                
+                // Create and start storyboard
+                var storyboard = new Storyboard();
+                storyboard.Children.Add(scaleDownX);
+                storyboard.Children.Add(scaleDownY);
+                storyboard.Children.Add(scaleUpX);
+                storyboard.Children.Add(scaleUpY);
+                storyboard.Begin();
+            }
+            
             if (_mainWindow != null)
             {
-                _mainWindow.HideCaptureToolbar();
+                // Done 버튼 클릭 시: 모든 썸네일 저장 후 멀티캡쳐 모드 종료
+                _mainWindow.FinishMultiCaptureMode();
             }
             
             this.Close();
+            e.Handled = true;
+        }
+
+        private void CloseButton_Click(object sender, MouseButtonEventArgs e)
+        {
+            System.Diagnostics.Debug.WriteLine("✕ Close button clicked - canceling multi-capture mode");
+            
+            // Add click animation feedback
+            var button = sender as Border;
+            if (button != null)
+            {
+                // Create scale transform for animation
+                var scaleTransform = new ScaleTransform(1.0, 1.0);
+                button.RenderTransformOrigin = new System.Windows.Point(0.5, 0.5);
+                button.RenderTransform = scaleTransform;
+                
+                // Scale down animation
+                var scaleDownX = new DoubleAnimation
+                {
+                    To = 0.90,
+                    Duration = TimeSpan.FromMilliseconds(80),
+                    EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
+                };
+                
+                var scaleDownY = new DoubleAnimation
+                {
+                    To = 0.90,
+                    Duration = TimeSpan.FromMilliseconds(80),
+                    EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
+                };
+                
+                // Scale up animation
+                var scaleUpX = new DoubleAnimation
+                {
+                    To = 1.0,
+                    Duration = TimeSpan.FromMilliseconds(80),
+                    EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
+                };
+                
+                var scaleUpY = new DoubleAnimation
+                {
+                    To = 1.0,
+                    Duration = TimeSpan.FromMilliseconds(80),
+                    EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
+                };
+                
+                // Set targets
+                Storyboard.SetTarget(scaleDownX, scaleTransform);
+                Storyboard.SetTargetProperty(scaleDownX, new PropertyPath("ScaleX"));
+                Storyboard.SetTarget(scaleDownY, scaleTransform);
+                Storyboard.SetTargetProperty(scaleDownY, new PropertyPath("ScaleY"));
+                Storyboard.SetTarget(scaleUpX, scaleTransform);
+                Storyboard.SetTargetProperty(scaleUpX, new PropertyPath("ScaleX"));
+                Storyboard.SetTarget(scaleUpY, scaleTransform);
+                Storyboard.SetTargetProperty(scaleUpY, new PropertyPath("ScaleY"));
+                
+                // Set timing
+                scaleUpX.BeginTime = TimeSpan.FromMilliseconds(80);
+                scaleUpY.BeginTime = TimeSpan.FromMilliseconds(80);
+                
+                // Create and start storyboard
+                var storyboard = new Storyboard();
+                storyboard.Children.Add(scaleDownX);
+                storyboard.Children.Add(scaleDownY);
+                storyboard.Children.Add(scaleUpX);
+                storyboard.Children.Add(scaleUpY);
+                storyboard.Begin();
+            }
+            
+            if (_mainWindow != null)
+            {
+                // X 버튼 클릭 시: 멀티캡쳐 모드 취소 (썸네일 저장 안 함)
+                _mainWindow.CancelMultiCaptureMode();
+            }
+            
+            this.Close();
+            e.Handled = true;
         }
 
         private void Window_KeyDown(object sender, KeyEventArgs e)
         {
             if (e.Key == Key.Escape)
             {
-                // ESC 키를 누르면 멀티캡쳐 모드 종료
+                // ESC 키를 누르면 멀티캡쳐 모드 취소
+                System.Diagnostics.Debug.WriteLine("⌨️ ESC key pressed - canceling multi-capture mode");
                 if (_mainWindow != null)
                 {
-                    _mainWindow.HideCaptureToolbar();
+                    _mainWindow.CancelMultiCaptureMode();
                 }
                 
+                this.Close();
+                e.Handled = true;
+            }
+            else if (e.Key == Key.Enter)
+            {
+                // Enter 키를 누르면 Done 버튼과 동일한 동작
+                System.Diagnostics.Debug.WriteLine("⌨️ Enter key pressed - finishing multi-capture mode");
+                if (_mainWindow != null)
+                {
+                    // Done 버튼 클릭 시: 모든 썸네일 저장 후 멀티캡쳐 모드 종료
+                    _mainWindow.FinishMultiCaptureMode();
+                }
                 this.Close();
                 e.Handled = true;
             }
@@ -303,101 +542,13 @@ namespace ScreenshotDrag.Windows
             }
         }
 
-        private int _totalCaptureCount = 0;
-        
-        public void AddImagePreview(System.Drawing.Bitmap bitmap)
-        {
-            try
-            {
-                // Increment count FIRST (so first capture shows 1, second shows 2, etc.)
-                _totalCaptureCount++;
-                
-                ImagePreviewPanel.Visibility = Visibility.Visible;
-                
-                // Convert bitmap to BitmapImage
-                var bitmapImage = new System.Windows.Media.Imaging.BitmapImage();
-                using (var ms = new System.IO.MemoryStream())
-                {
-                    bitmap.Save(ms, System.Drawing.Imaging.ImageFormat.Png);
-                    ms.Position = 0;
-                    bitmapImage.BeginInit();
-                    bitmapImage.CacheOption = System.Windows.Media.Imaging.BitmapCacheOption.OnLoad;
-                    bitmapImage.StreamSource = ms;
-                    bitmapImage.EndInit();
-                    bitmapImage.Freeze();
-                }
-                
-                // Create image container with overlay number
-                var imageBorder = new Border
-                {
-                    Width = 50,
-                    Height = 40,
-                    Margin = new Thickness(2),
-                    CornerRadius = new CornerRadius(4),
-                    BorderBrush = System.Windows.Media.Brushes.LightGray,
-                    BorderThickness = new Thickness(1)
-                };
-                
-                // Create grid to hold image and overlay number
-                var grid = new Grid();
-                
-                var image = new System.Windows.Controls.Image
-                {
-                    Source = bitmapImage,
-                    Stretch = System.Windows.Media.Stretch.UniformToFill
-                };
-                
-                // Create overlay number background
-                var numberBackground = new Border
-                {
-                    Background = new System.Windows.Media.SolidColorBrush(
-                        System.Windows.Media.Color.FromArgb(200, 59, 130, 246)), // Semi-transparent blue
-                    CornerRadius = new CornerRadius(8),
-                    HorizontalAlignment = HorizontalAlignment.Center,
-                    VerticalAlignment = VerticalAlignment.Center,
-                    Padding = new Thickness(6, 3, 6, 3),
-                    MinWidth = 20
-                };
-                
-                // Create overlay number text (show count after incrementing)
-                var numberText = new TextBlock
-                {
-                    Text = _totalCaptureCount.ToString(),
-                    Foreground = System.Windows.Media.Brushes.White,
-                    FontSize = 14,
-                    FontWeight = FontWeights.Bold,
-                    HorizontalAlignment = HorizontalAlignment.Center,
-                    VerticalAlignment = VerticalAlignment.Center
-                };
-                
-                numberBackground.Child = numberText;
-                
-                grid.Children.Add(image);
-                grid.Children.Add(numberBackground);
-                
-                imageBorder.Child = grid;
-                
-                PreviewImagesContainer.Children.Insert(0, imageBorder);
-                
-                // Update the count display in toolbar
-                UpdateCaptureCount();
-                
-                // Dynamically adjust toolbar size based on thumbnail count
-                AdjustToolbarSize();
-                
-                PositionToolbar();
-            }
-            catch (Exception ex)
-            {
-                System.Diagnostics.Debug.WriteLine($"⚠️ Error in AddImagePreview: {ex.Message}");
-            }
-        }
+        // Thumbnail preview functionality removed - using counter display instead
+        // public void AddImagePreview(System.Drawing.Bitmap bitmap) { ... }
         
         public void ClearImagePreviews()
         {
-            PreviewImagesContainer.Children.Clear();
-            ImagePreviewPanel.Visibility = Visibility.Collapsed;
-            _totalCaptureCount = 0;
+            // Thumbnail preview removed - only update counter
+            UpdateCaptureCount(); // Update count display after clearing
             PositionToolbar();
         }
 
@@ -410,28 +561,9 @@ namespace ScreenshotDrag.Windows
         {
             try
             {
-                var thumbnailCount = PreviewImagesContainer.Children.Count;
-                if (thumbnailCount == 0)
-                {
-                    // No thumbnails - use default size
-                    this.Width = 450;
-                    return;
-                }
-
-                // Calculate required width based on thumbnail count
-                var thumbnailWidth = 60; // Each thumbnail width
-                var thumbnailSpacing = 4; // Spacing between thumbnails
-                var toolbarPadding = 20; // Toolbar padding
-                var buttonsWidth = 200; // Width for buttons (Multi + Next Capture + Close)
-                
-                var thumbnailsWidth = (thumbnailCount * thumbnailWidth) + ((thumbnailCount - 1) * thumbnailSpacing);
-                var totalWidth = Math.Max(450, buttonsWidth + thumbnailsWidth + toolbarPadding);
-                
-                // Limit maximum width to prevent toolbar from becoming too wide
-                var maxWidth = SystemParameters.WorkArea.Width * 0.8; // Max 80% of screen width
-                this.Width = Math.Min(totalWidth, maxWidth);
-                
-                System.Diagnostics.Debug.WriteLine($"🔧 Adjusted toolbar width: {this.Width}px for {thumbnailCount} thumbnails");
+                // Thumbnail preview removed - use fixed width
+                this.Width = 750;
+                System.Diagnostics.Debug.WriteLine($"🔧 Toolbar width set to default: {this.Width}px");
             }
             catch (Exception ex)
             {

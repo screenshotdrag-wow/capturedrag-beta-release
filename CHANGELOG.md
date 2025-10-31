@@ -1,5 +1,45 @@
 # Changelog
 
+## 1.7.0 (2025-01-XX)
+
+### 핵심 변경사항
+
+#### 멀티 캡쳐 모드 개선
+- **기존 썸네일 보존 기능**: 멀티 캡쳐 모드 취소 시(ESC/X 버튼) 기존에 있던 썸네일은 유지하고, 멀티 캡쳐 모드에서 새로 추가된 썸네일만 삭제
+- 멀티 캡쳐 시작 시점의 썸네일 개수를 기록하여 취소 시 정확히 해당 개수 이후의 썸네일만 제거
+
+#### UI/UX 개선
+- **피드백 성공 팝업**: "Your feedback helps us..." 텍스트 제거 및 전체 텍스트 스타일 정리
+- **리미트 팝업 수정**: 
+  - 무료 버전 한도 안내 "8 screenshots" → "3 captures"로 변경
+  - Pro 혜택에 "Continuous updates (Pro user feedback integration)" 추가
+  - Settings 창 Pro Features 섹션에도 동일 내용 반영
+- **작업 표시줄 JumpList**: 시스템 트레이 메뉴와 일치하도록 "Open", "New capture"만 표시
+
+#### 파일 관리 개선
+- **파일명 규칙 단순화**: `Screenshot_{reverseTimestamp}_{yyyyMMdd_HHmmss}.png` → `Screenshot_{yyyyMMdd_HHmmss}.png`
+  - 예시: `Screenshot_20241021_153042.png`
+- **기본 저장 폴더 변경**: 
+  - 이전: `LocalApplicationData\CaptureDrag`
+  - 변경: `Pictures\CaptureDrag`
+  - 국제화 대응: `Environment.GetFolderPath(Environment.SpecialFolder.MyPictures)` 사용
+  - 한국어(내 사진), 독일어(Bilder) 등 모든 언어 설정에서 정상 작동
+
+#### 기술적 개선
+- **국제화 지원 강화**: 하드코딩된 경로 제거, Windows API 기반 경로 사용
+- **안정성 향상**: 예외 처리 및 에러 핸들링 개선
+
+### 버그 수정
+- 멀티 캡쳐 취소 시 모든 썸네일이 삭제되던 문제 해결
+- 호버 타이머 정리 로직 개선
+- 선택 상태 관리 개선
+
+### 코드 품질
+- 불필요한 reverseTimestamp 계산 제거
+- 폴더 경로 처리 코드 중복 제거 및 통합
+
+---
+
 ## 1.5.0 (2025-10-30)
 
 ### 핵심 변경사항

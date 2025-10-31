@@ -23,7 +23,7 @@
                    TextWrapping="Wrap"
                    Foreground="#333333"
                    Margin="0,0,0,8">
-            <Run Text="You've reached the free limit (8 screenshots). "/>
+            <Run Text="You've reached the free limit (3 captures). "/>
             <Run Text="Unlock Pro with a one-time purchase (lifetime license)."/>
         </TextBlock>
 
@@ -32,6 +32,7 @@
             <StackPanel Margin="8,6,0,0">
                 <TextBlock Text="• Unlimited screenshots"/>
                 <TextBlock Text="• No watermark on new captures"/>
+                <TextBlock Text="• Continuous updates (Pro user feedback integration)"/>
             </StackPanel>
             <Border Background="#F5F7FB" CornerRadius="6" Padding="8" Margin="0,12,0,0">
                 <TextBlock TextWrapping="Wrap" Foreground="#555555"

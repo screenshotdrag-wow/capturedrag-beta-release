@@ -140,8 +140,8 @@ namespace ScreenshotDrag.Windows
 
         private string GetDefaultScreenshotFolder()
         {
-            var localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-            return Path.Combine(localAppData, "CaptureDrag");
+            var picturesFolder = Environment.GetFolderPath(Environment.SpecialFolder.MyPictures);
+            return Path.Combine(picturesFolder, "CaptureDrag");
         }
 
         private void UpdateFolderInfoFromActualPath()

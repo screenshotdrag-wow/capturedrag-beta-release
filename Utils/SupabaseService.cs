@@ -64,7 +64,8 @@ namespace ScreenshotDrag.Utils
                     license_type = feedback.LicenseType,
                     screenshot_url = feedback.ScreenshotUrl,
                     country = feedback.Country,
-                    country_code = feedback.CountryCode
+                    country_code = feedback.CountryCode,
+                    display_info = feedback.DisplayInfo // 디스플레이 정보
                 };
                 
                 string json = JsonSerializer.Serialize(payload);
@@ -207,6 +208,7 @@ namespace ScreenshotDrag.Utils
         public string? ScreenshotUrl { get; set; }
         public string? Country { get; set; }
         public string? CountryCode { get; set; }
+        public string? DisplayInfo { get; set; } // 디스플레이 정보 (모니터 개수, 해상도, DPI 등)
     }
 }
 

@@ -183,6 +183,10 @@ namespace ScreenshotDrag.Windows
                     }
                 }
 
+                // 디스플레이 정보 수집
+                var systemInfo = Utils.SystemInfoCollector.CollectSystemInfo();
+                string displayInfo = systemInfo.DisplayInfo ?? "Unknown display configuration";
+                
                 // Prepare feedback data
                 var feedbackData = new FeedbackData
                 {
@@ -195,7 +199,8 @@ namespace ScreenshotDrag.Windows
                     LicenseType = LicenseManager.GetLicenseType().ToString(),
                     Country = null, // 국가 정보 수집하지 않음 (Windows Store 정책 준수)
                     CountryCode = null, // 국가 정보 수집하지 않음 (Windows Store 정책 준수)
-                    ScreenshotUrl = screenshotUrl // Set the uploaded screenshot URL
+                    ScreenshotUrl = screenshotUrl, // Set the uploaded screenshot URL
+                    DisplayInfo = displayInfo // 디스플레이 정보 추가
                 };
                 
                 // Submit to Supabase
@@ -206,13 +211,12 @@ namespace ScreenshotDrag.Windows
                     // Record successful feedback submission
                     Utils.RateLimiter.RecordFeedbackSent();
                     
-                    // Show success message in center of feedback window
-                    MessageBox.Show(
-                        this,
-                        "Feedback sent successfully!\n\nThank you for your valuable input. 🙏",
-                        "Success",
-                        MessageBoxButton.OK,
-                        MessageBoxImage.Information);
+                    // Show success window with same design as limit popup
+                    var successWindow = new FeedbackSuccessWindow
+                    {
+                        Owner = this
+                    };
+                    successWindow.ShowDialog();
                     
                     this.Close();
                 }

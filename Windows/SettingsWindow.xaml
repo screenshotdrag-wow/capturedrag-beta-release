@@ -5,17 +5,21 @@
         Width="820" Height="720"
         WindowStartupLocation="CenterScreen"
         ResizeMode="CanResize"
-        KeyDown="Window_KeyDown">
+        KeyDown="Window_KeyDown"
+        Icon="pack://application:,,,/appicon1.ico">
     
     <Window.Resources>
-        <!-- Unified Button Style (matching FeedbackWindow) -->
+        <!-- Unified Button Style (matching Single Capture Button) -->
         <Style x:Key="UnifiedButtonStyle" TargetType="Button">
             <Setter Property="Foreground" Value="White"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="FontFamily" Value="Segoe UI"/>
+            <Setter Property="Cursor" Value="Hand"/>
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
-                        <Border CornerRadius="10" Background="{TemplateBinding Background}">
-                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center">
+                        <Border CornerRadius="10" Background="{TemplateBinding Background}" BorderThickness="{TemplateBinding BorderThickness}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" Margin="{TemplateBinding Padding}">
                                 <ContentPresenter.Resources>
                                     <Style TargetType="TextBlock">
                                         <Setter Property="Foreground" Value="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
@@ -29,28 +33,24 @@
             <Setter Property="Background">
                 <Setter.Value>
                     <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
-                        <GradientStop Color="#3B82F6" Offset="0"/>
-                        <GradientStop Color="#2563EB" Offset="1"/>
+                        <GradientStop Color="#4682B4" Offset="0"/>
+                        <GradientStop Color="#2E5A88" Offset="1"/>
                     </LinearGradientBrush>
                 </Setter.Value>
             </Setter>
+            <Setter Property="Effect">
+                <Setter.Value>
+                    <DropShadowEffect Color="#3B82F6" Opacity="0.35" ShadowDepth="3" BlurRadius="15"/>
+                </Setter.Value>
+            </Setter>
             <Style.Triggers>
-                <Trigger Property="IsMouseOver" Value="True">
+                <!-- 호버 효과 제거 -->
+                <Trigger Property="IsPressed" Value="True">
                     <Setter Property="Background">
                         <Setter.Value>
                             <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
                                 <GradientStop Color="#2563EB" Offset="0"/>
                                 <GradientStop Color="#1D4ED8" Offset="1"/>
-                            </LinearGradientBrush>
-                        </Setter.Value>
-                    </Setter>
-                </Trigger>
-                <Trigger Property="IsPressed" Value="True">
-                    <Setter Property="Background">
-                        <Setter.Value>
-                            <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
-                                <GradientStop Color="#1D4ED8" Offset="0"/>
-                                <GradientStop Color="#1E40AF" Offset="1"/>
                             </LinearGradientBrush>
                         </Setter.Value>
                     </Setter>
@@ -63,8 +63,8 @@
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
-                        <Border CornerRadius="8" Background="{TemplateBinding Background}">
-                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center">
+                        <Border CornerRadius="8" Background="{TemplateBinding Background}" BorderThickness="{TemplateBinding BorderThickness}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" Margin="{TemplateBinding Padding}">
                                 <ContentPresenter.Resources>
                                     <Style TargetType="TextBlock">
                                         <Setter Property="Foreground" Value="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
@@ -75,6 +75,20 @@
                     </ControlTemplate>
                 </Setter.Value>
             </Setter>
+            <Setter Property="Effect">
+                <Setter.Value>
+                    <DropShadowEffect Color="#3B82F6" Opacity="0.3" ShadowDepth="2" BlurRadius="12"/>
+                </Setter.Value>
+            </Setter>
+            <Style.Triggers>
+                <Trigger Property="IsMouseOver" Value="True">
+                    <Setter Property="Effect">
+                        <Setter.Value>
+                            <DropShadowEffect Color="#3B82F6" Opacity="0.45" ShadowDepth="3" BlurRadius="16"/>
+                        </Setter.Value>
+                    </Setter>
+                </Trigger>
+            </Style.Triggers>
         </Style>
         
         <!-- Custom Slider Style with rounded track and thumb -->
@@ -82,6 +96,7 @@
             <Setter Property="Height" Value="36"/>
             <Setter Property="Foreground" Value="#3B82F6"/>
             <Setter Property="Background" Value="#E5E7EB"/>
+            <Setter Property="ToolTipService.ShowOnDisabled" Value="True"/>
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Slider">
@@ -91,6 +106,36 @@
                                 <RowDefinition Height="Auto" MinHeight="36"/>
                                 <RowDefinition Height="Auto"/>
                             </Grid.RowDefinitions>
+                            
+                            <!-- Track Background (Full) -->
+                            <Border Grid.Row="1" 
+                                    Name="TrackBackground"
+                                    Background="#E5E7EB" 
+                                    Height="10"
+                                    CornerRadius="5"
+                                    Margin="0,13,0,13"
+                                    HorizontalAlignment="Stretch">
+                                <Border.Effect>
+                                    <DropShadowEffect Color="#000000" Opacity="0.08" BlurRadius="3" ShadowDepth="1"/>
+                                </Border.Effect>
+                            </Border>
+                            
+                            <!-- Active Track (Filled portion) - 동적으로 색상 변경 -->
+                            <Border Grid.Row="1" 
+                                    Name="ActiveTrack"
+                                    Background="#10B981" 
+                                    Height="10"
+                                    CornerRadius="5"
+                                    Margin="0,13,0,13"
+                                    HorizontalAlignment="Left">
+                                <Border.Effect>
+                                    <DropShadowEffect Color="#10B981" Opacity="0.2" BlurRadius="4" ShadowDepth="0"/>
+                                </Border.Effect>
+                                <Border.Clip>
+                                    <RectangleGeometry x:Name="ActiveTrackClip"/>
+                                </Border.Clip>
+                            </Border>
+                            
                             <Track Grid.Row="1" Name="PART_Track">
                                 <Track.DecreaseRepeatButton>
                                     <RepeatButton Style="{StaticResource {x:Type RepeatButton}}" 
@@ -98,19 +143,78 @@
                                                   Cursor="Hand"/>
                                 </Track.DecreaseRepeatButton>
                                 <Track.Thumb>
-                                    <Thumb Width="24" Height="24">
+                                    <Thumb Width="24" Height="24" Name="SliderThumb" Cursor="Hand">
+                                        <Thumb.RenderTransform>
+                                            <ScaleTransform x:Name="ThumbScale" ScaleX="1" ScaleY="1"/>
+                                        </Thumb.RenderTransform>
                                         <Thumb.Template>
                                             <ControlTemplate TargetType="Thumb">
                                                 <Ellipse Name="ThumbEllipse"
-                                                         Fill="#86EFAC"
-                                                         Stroke="#059669"
+                                                         Fill="#1E3A8A"
+                                                         Stroke="#1E40AF"
                                                          StrokeThickness="2">
                                                     <Ellipse.Effect>
-                                                        <DropShadowEffect Color="#86EFAC" Opacity="0.4" BlurRadius="8" ShadowDepth="3"/>
+                                                        <DropShadowEffect Color="#1E3A8A" Opacity="0.4" BlurRadius="8" ShadowDepth="3"/>
                                                     </Ellipse.Effect>
+                                                    <Ellipse.RenderTransform>
+                                                        <ScaleTransform x:Name="EllipseScale" ScaleX="1" ScaleY="1"/>
+                                                    </Ellipse.RenderTransform>
                                                 </Ellipse>
+                                                <ControlTemplate.Triggers>
+                                                    <Trigger Property="IsMouseOver" Value="True">
+                                                        <Trigger.EnterActions>
+                                                            <BeginStoryboard>
+                                                                <Storyboard>
+                                                                    <DoubleAnimation Storyboard.TargetName="EllipseScale"
+                                                                                     Storyboard.TargetProperty="ScaleX"
+                                                                                     To="1.25" Duration="0:0:0.2">
+                                                                        <DoubleAnimation.EasingFunction>
+                                                                            <CubicEase EasingMode="EaseOut"/>
+                                                                        </DoubleAnimation.EasingFunction>
+                                                                    </DoubleAnimation>
+                                                                    <DoubleAnimation Storyboard.TargetName="EllipseScale"
+                                                                                     Storyboard.TargetProperty="ScaleY"
+                                                                                     To="1.25" Duration="0:0:0.2">
+                                                                        <DoubleAnimation.EasingFunction>
+                                                                            <CubicEase EasingMode="EaseOut"/>
+                                                                        </DoubleAnimation.EasingFunction>
+                                                                    </DoubleAnimation>
+                                                                </Storyboard>
+                                                            </BeginStoryboard>
+                                                        </Trigger.EnterActions>
+                                                        <Trigger.ExitActions>
+                                                            <BeginStoryboard>
+                                                                <Storyboard>
+                                                                    <DoubleAnimation Storyboard.TargetName="EllipseScale"
+                                                                                     Storyboard.TargetProperty="ScaleX"
+                                                                                     To="1" Duration="0:0:0.2">
+                                                                        <DoubleAnimation.EasingFunction>
+                                                                            <CubicEase EasingMode="EaseOut"/>
+                                                                        </DoubleAnimation.EasingFunction>
+                                                                    </DoubleAnimation>
+                                                                    <DoubleAnimation Storyboard.TargetName="EllipseScale"
+                                                                                     Storyboard.TargetProperty="ScaleY"
+                                                                                     To="1" Duration="0:0:0.2">
+                                                                        <DoubleAnimation.EasingFunction>
+                                                                            <CubicEase EasingMode="EaseOut"/>
+                                                                        </DoubleAnimation.EasingFunction>
+                                                                    </DoubleAnimation>
+                                                                </Storyboard>
+                                                            </BeginStoryboard>
+                                                        </Trigger.ExitActions>
+                                                    </Trigger>
+                                                </ControlTemplate.Triggers>
                                             </ControlTemplate>
                                         </Thumb.Template>
+                                        <Thumb.Style>
+                                            <Style TargetType="Thumb">
+                                                <Style.Triggers>
+                                                    <Trigger Property="IsDragging" Value="True">
+                                                        <Setter Property="Cursor" Value="SizeWE"/>
+                                                    </Trigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </Thumb.Style>
                                     </Thumb>
                                 </Track.Thumb>
                                 <Track.IncreaseRepeatButton>
@@ -120,6 +224,31 @@
                                 </Track.IncreaseRepeatButton>
                             </Track>
                         </Grid>
+                        
+                        <!-- Template Triggers for Active Track Color Animation -->
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Trigger.EnterActions>
+                                    <BeginStoryboard>
+                                        <Storyboard>
+                                            <!-- TrackBackground hover effect -->
+                                            <DoubleAnimation Storyboard.TargetName="TrackBackground"
+                                                             Storyboard.TargetProperty="Opacity"
+                                                             To="0.8" Duration="0:0:0.15"/>
+                                        </Storyboard>
+                                    </BeginStoryboard>
+                                </Trigger.EnterActions>
+                                <Trigger.ExitActions>
+                                    <BeginStoryboard>
+                                        <Storyboard>
+                                            <DoubleAnimation Storyboard.TargetName="TrackBackground"
+                                                             Storyboard.TargetProperty="Opacity"
+                                                             To="1" Duration="0:0:0.15"/>
+                                        </Storyboard>
+                                    </BeginStoryboard>
+                                </Trigger.ExitActions>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
                     </ControlTemplate>
                 </Setter.Value>
             </Setter>
@@ -128,14 +257,10 @@
                     <Setter Property="Template">
                         <Setter.Value>
                             <ControlTemplate TargetType="RepeatButton">
-                                <Border Background="#E5E7EB" 
+                                <Border Background="Transparent" 
                                         Height="10"
                                         CornerRadius="5"
-                                        Margin="0,13,0,13">
-                                    <Border.Effect>
-                                        <DropShadowEffect Color="#000000" Opacity="0.08" BlurRadius="3" ShadowDepth="1"/>
-                                    </Border.Effect>
-                                </Border>
+                                        Margin="0,13,0,13"/>
                             </ControlTemplate>
                         </Setter.Value>
                     </Setter>
@@ -171,7 +296,14 @@
                         Click="NavGeneralButton_Click">
                     <Button.Style>
                         <Style TargetType="Button">
-                            <Setter Property="Background" Value="#3B82F6"/>
+                            <Setter Property="Background">
+                                <Setter.Value>
+                                    <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
+                                        <GradientStop Color="#1E3A8A" Offset="0"/>
+                                        <GradientStop Color="#1E40AF" Offset="1"/>
+                                    </LinearGradientBrush>
+                                </Setter.Value>
+                            </Setter>
                             <Setter Property="Foreground" Value="White"/>
                             <Setter Property="Template">
                                 <Setter.Value>
@@ -188,10 +320,7 @@
                                 </Setter.Value>
                             </Setter>
                             <Style.Triggers>
-                                <Trigger Property="IsMouseOver" Value="True">
-                                    <Setter Property="Background" Value="#2563EB"/>
-                                    <Setter Property="Foreground" Value="White"/>
-                                </Trigger>
+                                <!-- 호버 효과 제거 -->
                             </Style.Triggers>
                         </Style>
                     </Button.Style>
@@ -209,8 +338,8 @@
                         Click="NavCaptureButton_Click">
                     <Button.Style>
                         <Style TargetType="Button">
-                            <Setter Property="Background" Value="#3B82F6"/>
-                            <Setter Property="Foreground" Value="White"/>
+                            <Setter Property="Background" Value="Transparent"/>
+                            <Setter Property="Foreground" Value="#1F2937"/>
                             <Setter Property="Template">
                                 <Setter.Value>
                                     <ControlTemplate TargetType="Button">
@@ -226,10 +355,7 @@
                                 </Setter.Value>
                             </Setter>
                             <Style.Triggers>
-                                <Trigger Property="IsMouseOver" Value="True">
-                                    <Setter Property="Background" Value="#2563EB"/>
-                                    <Setter Property="Foreground" Value="White"/>
-                                </Trigger>
+                                <!-- 호버 효과 제거 -->
                             </Style.Triggers>
                         </Style>
                     </Button.Style>
@@ -247,8 +373,8 @@
                         Click="NavLicenseButton_Click">
                     <Button.Style>
                         <Style TargetType="Button">
-                            <Setter Property="Background" Value="#3B82F6"/>
-                            <Setter Property="Foreground" Value="White"/>
+                            <Setter Property="Background" Value="Transparent"/>
+                            <Setter Property="Foreground" Value="#1F2937"/>
                             <Setter Property="Template">
                                 <Setter.Value>
                                     <ControlTemplate TargetType="Button">
@@ -264,10 +390,7 @@
                                 </Setter.Value>
                             </Setter>
                             <Style.Triggers>
-                                <Trigger Property="IsMouseOver" Value="True">
-                                    <Setter Property="Background" Value="#2563EB"/>
-                                    <Setter Property="Foreground" Value="White"/>
-                                </Trigger>
+                                <!-- 호버 효과 제거 -->
                             </Style.Triggers>
                         </Style>
                     </Button.Style>
@@ -286,8 +409,8 @@
                         Click="NavSystem4Button_Click">
                     <Button.Style>
                         <Style TargetType="Button">
-                            <Setter Property="Background" Value="#3B82F6"/>
-                            <Setter Property="Foreground" Value="White"/>
+                            <Setter Property="Background" Value="Transparent"/>
+                            <Setter Property="Foreground" Value="#1F2937"/>
                             <Setter Property="Template">
                                 <Setter.Value>
                                     <ControlTemplate TargetType="Button">
@@ -303,10 +426,7 @@
                                 </Setter.Value>
                             </Setter>
                             <Style.Triggers>
-                                <Trigger Property="IsMouseOver" Value="True">
-                                    <Setter Property="Background" Value="#2563EB"/>
-                                    <Setter Property="Foreground" Value="White"/>
-                                </Trigger>
+                                <!-- 호버 효과 제거 -->
                             </Style.Triggers>
                         </Style>
                     </Button.Style>
@@ -374,7 +494,7 @@
                             Height="36"
                             FontSize="13"
                             FontWeight="SemiBold"
-                            Click="OKButton_Click"
+                            Click="GeneralSaveButton_Click"
                             HorizontalAlignment="Center"
                             Margin="0,15,0,0"
                             Style="{StaticResource UnifiedButtonStyle}"/>
@@ -485,8 +605,8 @@
                             
                             <!-- Value Display -->
                             <Border Name="MaxCapturesValueBorder"
-                                    Background="#F0FDF4"
-                                    BorderBrush="#86EFAC"
+                                    Background="#EFF6FF"
+                                    BorderBrush="#1E3A8A"
                                     BorderThickness="1"
                                     CornerRadius="6"
                                     Padding="16,8"
@@ -495,7 +615,7 @@
                                            Text="10"
                                            FontSize="18"
                                            FontWeight="Bold"
-                                           Foreground="#059669"
+                                           Foreground="#1E3A8A"
                                            HorizontalAlignment="Center"
                                            VerticalAlignment="Center"/>
                             </Border>
@@ -562,22 +682,17 @@
             </StackPanel>
         </GroupBox>
 
-                    <!-- Capture Image Quality -->
-                    <GroupBox Header="🎨 Capture Image Quality" Margin="0,10,0,10">
-                        <StackPanel Margin="10">
-                            <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
-                                <TextBlock Text="📐 Resolution:" 
-                                           FontSize="12" 
-                                           FontWeight="SemiBold"
-                                           VerticalAlignment="Center"
-                                           Margin="0,0,10,0"/>
-                                <TextBlock Text="Original" 
-                                           FontSize="12" 
-                                           Foreground="#4B5563"
-                                           VerticalAlignment="Center"/>
-                            </StackPanel>
-                        </StackPanel>
-                    </GroupBox>
+                    <!-- Save Button -->
+                    <Button Name="CaptureSaveButton"
+                            Content="Save" 
+                            Width="100"
+                            Height="36"
+                            FontSize="13"
+                            FontWeight="SemiBold"
+                            Click="CaptureSaveButton_Click"
+                            HorizontalAlignment="Center"
+                            Margin="0,15,0,0"
+                            Style="{StaticResource UnifiedButtonStyle}"/>
 
                 </StackPanel>
                 <!-- END CAPTURE SECTION -->
@@ -676,7 +791,8 @@
                         <StackPanel Margin="0,0,0,8">
                             <TextBlock Text="✅ All Free Version Features" FontSize="11" Foreground="#2563EB" Margin="0,0,0,4"/>
                             <TextBlock Text="✅ Up to 100 Simultaneous Captures" FontSize="11" Foreground="#2563EB" Margin="0,0,0,4"/>
-                            <TextBlock Text="✅ Watermark Removal" FontSize="11" Foreground="#2563EB"/>
+                            <TextBlock Text="✅ Watermark Removal" FontSize="11" Foreground="#2563EB" Margin="0,0,0,4"/>
+                            <TextBlock Text="✅ Continuous updates (Pro user feedback integration)" FontSize="11" Foreground="#2563EB"/>
                         </StackPanel>
                         
                         <Border Background="#EFF6FF" BorderBrush="#93C5FD" BorderThickness="1" CornerRadius="6" Padding="8" Margin="0,8,0,0">
@@ -704,6 +820,18 @@
                         </StackPanel>
                     </StackPanel>
                 </GroupBox>
+
+                    <!-- Save Button -->
+                    <Button Name="LicenseSaveButton"
+                            Content="Save" 
+                            Width="100"
+                            Height="36"
+                            FontSize="13"
+                            FontWeight="SemiBold"
+                            Click="LicenseSaveButton_Click"
+                            HorizontalAlignment="Center"
+                            Margin="0,15,0,0"
+                            Style="{StaticResource UnifiedButtonStyle}"/>
 
                 </StackPanel>
                 <!-- END LICENSE SECTION -->

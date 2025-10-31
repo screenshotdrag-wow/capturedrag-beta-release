@@ -10,7 +10,8 @@
         Background="#F5F5F5"
         Loaded="EditorWindow_Loaded"
         KeyDown="EditorWindow_KeyDown"
-        IsManipulationEnabled="True">
+        IsManipulationEnabled="True"
+        Icon="pack://application:,,,/appicon1.ico">
 
 
     <Window.Resources>

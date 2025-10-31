@@ -1,0 +1,97 @@
+<Window x:Class="ScreenshotDrag.Windows.FeedbackSuccessWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Feedback Sent" Height="300" Width="460"
+        WindowStartupLocation="CenterOwner"
+        ResizeMode="NoResize"
+        WindowStyle="None"
+        Background="#FFFFFF"
+        ShowInTaskbar="False"
+        AllowsTransparency="True">
+    <Border BorderBrush="#E5E7EB" BorderThickness="1" CornerRadius="8">
+        <Grid Margin="22">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="*"/>
+                <RowDefinition Height="Auto"/>
+            </Grid.RowDefinitions>
+            
+            <!-- Custom Close Button -->
+            <Button Grid.Row="0" 
+                    Width="24" Height="24" 
+                    HorizontalAlignment="Right" 
+                    VerticalAlignment="Top"
+                    Margin="0,-22,0,0"
+                    Background="#000000" 
+                    BorderBrush="#000000" 
+                    BorderThickness="0"
+                    Cursor="Hand"
+                    Click="CloseButton_Click"
+                    Panel.ZIndex="100">
+                <Button.Template>
+                    <ControlTemplate TargetType="Button">
+                        <Border CornerRadius="12" 
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}">
+                            <Viewbox Width="14" Height="14" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                <TextBlock Text="×" 
+                                           Foreground="White" 
+                                           FontSize="20" 
+                                           FontWeight="Bold"
+                                           TextAlignment="Center"
+                                           HorizontalAlignment="Center"
+                                           VerticalAlignment="Center"/>
+                            </Viewbox>
+                        </Border>
+                    </ControlTemplate>
+                </Button.Template>
+                <Button.Effect>
+                    <DropShadowEffect Color="#000000" BlurRadius="4" ShadowDepth="1" Opacity="0.5"/>
+                </Button.Effect>
+            </Button>
+
+            <StackPanel Orientation="Horizontal" Grid.Row="0" Margin="0,0,0,16">
+                <TextBlock Text="✅" FontSize="20" Margin="0,0,8,0" VerticalAlignment="Center"/>
+                <TextBlock Text="Thank you for sending us your feedback." 
+                           FontWeight="Bold" 
+                           FontSize="16"
+                           Foreground="#111827"
+                           VerticalAlignment="Center"/>
+            </StackPanel>
+
+        <TextBlock Grid.Row="1"
+                   TextWrapping="Wrap"
+                   Foreground="#4B5563"
+                   Margin="0,0,0,30"
+                   FontSize="14"
+                   LineHeight="24"
+                   FontWeight="Normal">
+            <Run Text="Our development team will review your submission and use it to improve Capturedrag"/>
+        </TextBlock>
+
+        <StackPanel Grid.Row="2" Margin="0,0,0,0">
+        </StackPanel>
+
+        <StackPanel Grid.Row="3" Orientation="Horizontal" HorizontalAlignment="Right">
+            <Button x:Name="OKButton" Content="OK" Width="96" Height="34" Margin="0,0,0,0" Foreground="White">
+                <Button.Background>
+                    <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                        <GradientStop Color="#3B82F6" Offset="0"/>
+                        <GradientStop Color="#2563EB" Offset="1"/>
+                    </LinearGradientBrush>
+                </Button.Background>
+                <Button.Template>
+                    <ControlTemplate TargetType="Button">
+                        <Border CornerRadius="10" Background="{TemplateBinding Background}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                    </ControlTemplate>
+                </Button.Template>
+            </Button>
+        </StackPanel>
+    </Grid>
+    </Border>
+</Window>
+
