@@ -47,6 +47,24 @@ namespace ScreenshotDrag.Windows
         // Current active editor window for layer synchronization
         private EditorWindow? _currentEditorWindow = null;
         
+        // Cancellation token source for SelectTextInTargetWindow to cancel previous operations
+        private System.Threading.CancellationTokenSource? _selectTextCancellationTokenSource = null;
+        
+        // Cached main window handle for performance (avoid repeated WindowInteropHelper creation)
+        private IntPtr? _cachedMainWindowHandle = null;
+        
+        /// <summary>
+        /// Gets the main window handle with caching for performance optimization
+        /// </summary>
+        private IntPtr GetMainWindowHandle()
+        {
+            if (_cachedMainWindowHandle == null || _cachedMainWindowHandle.Value == IntPtr.Zero)
+            {
+                _cachedMainWindowHandle = new System.Windows.Interop.WindowInteropHelper(this).Handle;
+            }
+            return _cachedMainWindowHandle.Value;
+        }
+        
         // Thumbnail selection (pre-allocate for 8 items to reduce reallocations)
         private int _selectedThumbnailIndex = -1;
         private readonly List<System.Windows.Controls.Border> _thumbnailBorders = new List<System.Windows.Controls.Border>(8);
@@ -90,6 +108,15 @@ namespace ScreenshotDrag.Windows
         
         // Editor Window
         private EditorWindow? _editorWindow = null;
+        
+        // Cached brushes and thickness for performance optimization (reuse instead of creating new instances)
+        private static readonly System.Windows.Media.SolidColorBrush _cachedBlueBrush = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromArgb(255, 59, 130, 246));
+        private static readonly System.Windows.Media.SolidColorBrush _cachedBlueOverlayBrush = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromArgb(30, 59, 130, 246));
+        private static readonly System.Windows.Thickness _cachedThickness4 = new System.Windows.Thickness(4);
+        private static readonly System.Windows.Thickness _cachedThickness1 = new System.Windows.Thickness(1);
+        
+        // Track temporary files for cleanup
+        private readonly List<string> _tempFilesToCleanup = new List<string>();
         
 
 
@@ -152,6 +179,10 @@ namespace ScreenshotDrag.Windows
             FileLogger.Log("========================================");
             
             InitializeComponent();
+            
+            // Set window position immediately after InitializeComponent
+            this.WindowStartupLocation = WindowStartupLocation.Manual;
+            SetWindowPositionImmediate();
             
             // Ensure window shows in taskbar
             this.ShowInTaskbar = true;
@@ -242,11 +273,47 @@ namespace ScreenshotDrag.Windows
             {
                 // Set position as early as possible
                 CalculateAndSetWindowPositions();
+                System.Diagnostics.Debug.WriteLine($"📍 Window position set in SourceInitialized: Left={this.Left}, Top={this.Top}");
             };
             
             // Pre-warm JIT for SelectionOverlayWindow to avoid first-capture lag
             this.Loaded += (s, e) =>
             {
+                // Set window position again when loaded (to ensure it's applied)
+                CalculateAndSetWindowPositions();
+                System.Diagnostics.Debug.WriteLine($"📍 Window position set in Loaded event: Left={this.Left}, Top={this.Top}");
+                
+                // Also set position after content is rendered (most reliable)
+                this.ContentRendered += (s2, e2) =>
+                {
+                    CalculateAndSetWindowPositions();
+                    System.Diagnostics.Debug.WriteLine($"📍 Window position set in ContentRendered event: Left={this.Left}, Top={this.Top}");
+                    
+                    // Force position again after a short delay to override Windows restoring position
+                    System.Threading.Tasks.Task.Delay(100).ContinueWith(_ =>
+                    {
+                        this.Dispatcher.Invoke(() =>
+                        {
+                            CalculateAndSetWindowPositions();
+                            var hwnd = new System.Windows.Interop.WindowInteropHelper(this).Handle;
+                            if (hwnd != IntPtr.Zero)
+                            {
+                                var screen = System.Windows.Forms.Screen.PrimaryScreen;
+                                if (screen != null)
+                                {
+                                    var workingArea = screen.WorkingArea;
+                                    const int leftMargin = 50;
+                                    const int topMargin = 100;
+                                    const uint SWP_NOSIZE = 0x0001;
+                                    const uint SWP_NOZORDER = 0x0004;
+                                    SetWindowPos(hwnd, IntPtr.Zero, workingArea.Left + leftMargin, workingArea.Top + topMargin, 0, 0, SWP_NOSIZE | SWP_NOZORDER);
+                                    System.Diagnostics.Debug.WriteLine($"📍 SetWindowPos API called after delay: Left={workingArea.Left + leftMargin}, Top={workingArea.Top + topMargin}");
+                                }
+                            }
+                        });
+                    });
+                };
+                
                 // Register hotkeys after window is fully loaded
                 RegisterGlobalHotkey();
                 
@@ -312,7 +379,7 @@ namespace ScreenshotDrag.Windows
                             SetForegroundWindow(mainHwnd);
                             this.Activate();
                             this.Focus();
-                            SetWindowPos(mainHwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW);
+                            // HWND_TOPMOST 제거 - 활성화만으로 충분하고, Deactivated 이벤트가 자연스럽게 처리
                         }
                         finally
                         {
@@ -991,14 +1058,13 @@ namespace ScreenshotDrag.Windows
                 // 현재 확장 스타일 가져오기
                 IntPtr currentStyle = GetWindowLong(mainWindowHandle, GWL_EXSTYLE);
                 
-                // WS_EX_NOACTIVATE 추가
+                // WS_EX_NOACTIVATE 추가 (포커스를 훔치지 않음)
                 IntPtr newStyle = new IntPtr(currentStyle.ToInt64() | WS_EX_NOACTIVATE);
                 SetWindowLong(mainWindowHandle, GWL_EXSTYLE, newStyle);
                 
-                // 항상 위에 고정 (HWND_TOPMOST) - 활성화는 안 되지만 항상 위에 표시
-                SetWindowPos(mainWindowHandle, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW);
+                // HWND_TOPMOST는 설정하지 않음 - Deactivated 이벤트에서 자연스럽게 한 칸만 뒤로 이동
                 
-                System.Diagnostics.Debug.WriteLine("✅ Enabled WS_EX_NOACTIVATE + HWND_TOPMOST mode - 포커스를 훔치지 않지만 항상 위에 표시됩니다");
+                System.Diagnostics.Debug.WriteLine("✅ Enabled WS_EX_NOACTIVATE mode - 포커스를 훔치지 않습니다 (HWND_TOPMOST 없이 일반 창처럼 동작)");
             }
             catch (Exception ex)
             {
@@ -1056,33 +1122,31 @@ namespace ScreenshotDrag.Windows
             
             // Pre-calculate window position to avoid jump
             
-            // Position windows in center of screen
+            // Position main window at top-left with margin
             var screen = System.Windows.Forms.Screen.PrimaryScreen;
             if (screen == null) 
             {
                 // Screen이 null인 경우에도 기본 위치로 설정
-                this.Left = 415;
-                this.Top = 176;
+                const int defaultLeftMargin = 60;
+                const int defaultTopMargin = 60;
+                this.Left = defaultLeftMargin;
+                this.Top = defaultTopMargin;
                 return;
             }
             var workingArea = screen.WorkingArea;
             
-            // Always use fixed position (415, 176) regardless of editor mode state
-            // This ensures consistent positioning after capture
-            var mainWindowWidth = 480; // Use fixed width for consistency
-            var editorWindowWidth = 800; // Approximate editor window width
-            var gap = 10;
-            var totalWidth = mainWindowWidth + gap + editorWindowWidth;
-            
-            this.Left = workingArea.Left + (workingArea.Width - totalWidth) / 2 + 100;
-            this.Top = workingArea.Top + (workingArea.Height - 680) / 2;
+            // Position main window at top-left: 50px from left, 100px from top
+            const int leftMargin = 60;
+            const int topMargin = 60;
+            this.Left = workingArea.Left + leftMargin;
+            this.Top = workingArea.Top + topMargin;
             
             // Save this position for future use
             _savedEditorModeLeft = this.Left;
             _savedEditorModeTop = this.Top;
             
             // Debug: Log capture position details (simplified)
-            System.Diagnostics.Debug.WriteLine($"📍 Window positioned at ({this.Left}, {this.Top})");
+            System.Diagnostics.Debug.WriteLine($"📍 Window positioned at top-left ({this.Left}, {this.Top})");
             
             // Restore window smoothly in optimal order
             this.ShowInTaskbar = true;
@@ -2167,9 +2231,11 @@ namespace ScreenshotDrag.Windows
                 };
                 System.Windows.Controls.Panel.SetZIndex(deleteBtn, 2000);
                 
+#if DEBUG
                 // 디버그 정보 출력
                 var currentIndex = _selectionNumberBackgrounds.Count - 1;
                 System.Diagnostics.Debug.WriteLine($"🔢 Created thumbnail {currentIndex} - Backgrounds: {_selectionNumberBackgrounds.Count}, Numbers: {_selectionNumbers.Count}");
+#endif
 
                 // Set cursor to hand to indicate draggable
                 newImage.Cursor = System.Windows.Input.Cursors.Hand;
@@ -2178,7 +2244,7 @@ namespace ScreenshotDrag.Windows
                 // Create a semi-transparent overlay for hover effect
                 var hoverOverlay = new System.Windows.Controls.Border
                 {
-                    Background = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromArgb(0, 59, 130, 246)), // Transparent blue initially
+                    Background = System.Windows.Media.Brushes.Transparent, // Start transparent (reuse static brush)
                     HorizontalAlignment = System.Windows.HorizontalAlignment.Stretch,
                     VerticalAlignment = System.Windows.VerticalAlignment.Stretch,
                     IsHitTestVisible = false,
@@ -2200,8 +2266,8 @@ namespace ScreenshotDrag.Windows
                     else
                     {
                         // 선택 안 된 썸네일은 파란색으로 표시 (드래그 가능 표시) + 그림자 효과
-                        borderContainer.BorderBrush = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromArgb(255, 59, 130, 246)); // Bright blue
-                        borderContainer.BorderThickness = new System.Windows.Thickness(4); // Thicker border for clear feedback
+                        borderContainer.BorderBrush = _cachedBlueBrush; // Reuse cached brush
+                        borderContainer.BorderThickness = _cachedThickness4; // Reuse cached thickness
                         borderContainer.Effect = new System.Windows.Media.Effects.DropShadowEffect
                         {
                             Color = System.Windows.Media.Color.FromArgb(255, 59, 130, 246),
@@ -2212,7 +2278,7 @@ namespace ScreenshotDrag.Windows
                     }
                     
                     // Show subtle overlay for better visual feedback
-                    hoverOverlay.Background = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromArgb(30, 59, 130, 246)); // Subtle blue overlay
+                    hoverOverlay.Background = _cachedBlueOverlayBrush; // Reuse cached brush
                     
                     // Change cursor to hand
                     borderContainer.Cursor = System.Windows.Input.Cursors.Hand;
@@ -2226,7 +2292,7 @@ namespace ScreenshotDrag.Windows
                     {
                         // 선택 안 된 썸네일만 투명하게 복원
                         borderContainer.BorderBrush = System.Windows.Media.Brushes.Transparent;
-                        borderContainer.BorderThickness = new System.Windows.Thickness(1);
+                        borderContainer.BorderThickness = _cachedThickness1; // Reuse cached thickness
                         borderContainer.Effect = null;
                     }
                     
@@ -2810,6 +2876,17 @@ namespace ScreenshotDrag.Windows
 
             try
             {
+                // 이전 드롭에서 예약된 SelectTextInTargetWindow 작업 취소 (새로운 드래그 시작 시)
+                if (_selectTextCancellationTokenSource != null)
+                {
+                    _selectTextCancellationTokenSource.Cancel();
+                    _selectTextCancellationTokenSource.Dispose();
+                    _selectTextCancellationTokenSource = null;
+#if DEBUG
+                    System.Diagnostics.Debug.WriteLine("🚫 Cancelled previous SelectTextInTargetWindow operation");
+#endif
+                }
+                
                 // Hide all windows before drag starts
                 HideAllWindowsForDrag();
                 
@@ -2817,8 +2894,14 @@ namespace ScreenshotDrag.Windows
                 var tempFile = CreateTempFileFast();
                 if (string.IsNullOrEmpty(tempFile))
                 {
-                    ShowAllWindowsAfterDrag();
+                    ShowAllWindowsAfterDrag(IntPtr.Zero);
                     return;
+                }
+                
+                // Track temp file for cleanup
+                lock (_tempFilesToCleanup)
+                {
+                    _tempFilesToCleanup.Add(tempFile);
                 }
                 
                 var dataObject = new System.Windows.DataObject();
@@ -2834,8 +2917,39 @@ namespace ScreenshotDrag.Windows
                     System.Windows.DragDropEffects.Copy | 
                     System.Windows.DragDropEffects.Move);
                 
-                // Show all windows after drag completes
-                ShowAllWindowsAfterDrag();
+                // 드롭 완료 직후 포그라운드 창 저장 (ShowAllWindowsAfterDrag() 호출 전에)
+                IntPtr dropTargetWindow = GetForegroundWindow();
+                IntPtr mainWindowHandle = GetMainWindowHandle();
+                
+                // Show all windows after drag completes (타겟 창을 파라미터로 전달하여 다시 포그라운드로 복원)
+                ShowAllWindowsAfterDrag(dropTargetWindow);
+                
+                // Schedule temp file cleanup after a delay (allows target app to read the file)
+                System.Threading.Tasks.Task.Run(async () =>
+                {
+                    await System.Threading.Tasks.Task.Delay(5000); // 5초 후 정리
+                    lock (_tempFilesToCleanup)
+                    {
+                        if (_tempFilesToCleanup.Contains(tempFile))
+                        {
+                            try
+                            {
+                                if (File.Exists(tempFile))
+                                {
+                                    File.Delete(tempFile);
+#if DEBUG
+                                    System.Diagnostics.Debug.WriteLine($"🗑️ Cleaned up temp file: {tempFile}");
+#endif
+                                }
+                                _tempFilesToCleanup.Remove(tempFile);
+                            }
+                            catch
+                            {
+                                // 파일이 아직 사용 중이면 다음에 다시 시도 (리스트에 유지)
+                            }
+                        }
+                    }
+                });
                 
                 // Auto-copy to clipboard after drag drop
                 if (effects != System.Windows.DragDropEffects.None)
@@ -2843,27 +2957,18 @@ namespace ScreenshotDrag.Windows
                     // 드롭 성공 - 메인 창은 계속 표시 (WS_EX_NOACTIVATE로 포커스를 훔치지 않음)
                     CopyBitmapToClipboard(_currentBitmap);
                     
-                    // Tab 키 전송 (Ctrl+A 제거)
-                    SelectTextInTargetWindow();
-                    
-                    // 썸네일이 있으면 HWND_TOPMOST를 다시 설정 (드롭 후 포커스 변경으로 인해 무효화될 수 있음)
-                    if (_thumbnailBorders.Count > 0)
+                    // Tab 키 전송 (저장된 포그라운드 창 사용)
+                    if (dropTargetWindow != IntPtr.Zero && dropTargetWindow != mainWindowHandle)
                     {
-                        this.Dispatcher.InvokeAsync(() =>
-                        {
-                            var mainWindowHandle = new System.Windows.Interop.WindowInteropHelper(this).Handle;
-                            if (mainWindowHandle != IntPtr.Zero)
-                            {
-                                SetWindowPos(mainWindowHandle, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW);
-                                System.Diagnostics.Debug.WriteLine("✅ Re-enabled HWND_TOPMOST after drag drop");
-                            }
-                        }, System.Windows.Threading.DispatcherPriority.Normal);
+                        SelectTextInTargetWindow(dropTargetWindow);
                     }
+                    
+                    // HWND_TOPMOST 재설정 제거 - Deactivated 이벤트가 자연스럽게 처리
                 }
             }
             catch (Exception ex)
             {
-                ShowAllWindowsAfterDrag(); // Restore windows even on error
+                ShowAllWindowsAfterDrag(IntPtr.Zero); // Restore windows even on error
                 System.Windows.MessageBox.Show($"Drag failed: {ex.Message}", "Error", 
                     System.Windows.MessageBoxButton.OK, System.Windows.MessageBoxImage.Error);
             }
@@ -2873,8 +2978,21 @@ namespace ScreenshotDrag.Windows
         {
             try
             {
+                // 이전 드롭에서 예약된 SelectTextInTargetWindow 작업 취소 (새로운 드래그 시작 시)
+                if (_selectTextCancellationTokenSource != null)
+                {
+                    _selectTextCancellationTokenSource.Cancel();
+                    _selectTextCancellationTokenSource.Dispose();
+                    _selectTextCancellationTokenSource = null;
+#if DEBUG
+                    System.Diagnostics.Debug.WriteLine("🚫 Cancelled previous SelectTextInTargetWindow operation (multi drag)");
+#endif
+                }
+                
+#if DEBUG
                 // 디버깅: 다중 드래그 시작 상태 출력
                 System.Diagnostics.Debug.WriteLine($"🚀 StartMultiDragDrop - SelectedCount: {_selectedThumbnailIndices.Count}, SelectionOrder: [{string.Join(", ", _selectionOrder)}], SelectedIndices: [{string.Join(", ", _selectedThumbnailIndices)}]");
+#endif
                 
                 // Hide all windows before drag starts
                 HideAllWindowsForDrag();
@@ -2892,22 +3010,33 @@ namespace ScreenshotDrag.Windows
                         if (!string.IsNullOrEmpty(tempFile))
                         {
                             tempFiles.Add(tempFile);
+                            // Track temp file for cleanup
+                            lock (_tempFilesToCleanup)
+                            {
+                                _tempFilesToCleanup.Add(tempFile);
+                            }
+#if DEBUG
                             System.Diagnostics.Debug.WriteLine($"✅ Created temp file for index {index}: {tempFile}");
+#endif
                         }
+#if DEBUG
                         else
                         {
                             System.Diagnostics.Debug.WriteLine($"❌ Failed to create temp file for index {index}");
                         }
+#endif
                     }
+#if DEBUG
                     else
                     {
                         System.Diagnostics.Debug.WriteLine($"⚠️ Skipping index {index} - Selected: {_selectedThumbnailIndices.Contains(index)}, ValidBitmap: {index >= 0 && index < _thumbnailBitmaps.Count && _thumbnailBitmaps[index] != null}");
                     }
+#endif
                 }
 
                 if (tempFiles.Count == 0)
                 {
-                    ShowAllWindowsAfterDrag();
+                    ShowAllWindowsAfterDrag(IntPtr.Zero);
                     return;
                 }
 
@@ -2918,8 +3047,43 @@ namespace ScreenshotDrag.Windows
                 var effects = System.Windows.DragDrop.DoDragDrop(this, dataObject, 
                     System.Windows.DragDropEffects.Copy | System.Windows.DragDropEffects.Move);
                 
-                // Show all windows after drag completes
-                ShowAllWindowsAfterDrag();
+                // Schedule temp files cleanup after a delay (allows target app to read the files)
+                var filesToCleanup = new List<string>(tempFiles);
+                System.Threading.Tasks.Task.Run(async () =>
+                {
+                    await System.Threading.Tasks.Task.Delay(5000); // 5초 후 정리
+                    lock (_tempFilesToCleanup)
+                    {
+                        foreach (var tempFile in filesToCleanup)
+                        {
+                            if (_tempFilesToCleanup.Contains(tempFile))
+                            {
+                                try
+                                {
+                                    if (File.Exists(tempFile))
+                                    {
+                                        File.Delete(tempFile);
+#if DEBUG
+                                        System.Diagnostics.Debug.WriteLine($"🗑️ Cleaned up temp file: {tempFile}");
+#endif
+                                    }
+                                    _tempFilesToCleanup.Remove(tempFile);
+                                }
+                                catch
+                                {
+                                    // 파일이 아직 사용 중이면 다음에 다시 시도 (리스트에 유지)
+                                }
+                            }
+                        }
+                    }
+                });
+                
+                // 드롭 완료 직후 포그라운드 창 저장 (ShowAllWindowsAfterDrag() 호출 전에)
+                IntPtr dropTargetWindow = GetForegroundWindow();
+                IntPtr mainWindowHandle = GetMainWindowHandle();
+                
+                // Show all windows after drag completes (타겟 창을 파라미터로 전달하여 다시 포그라운드로 복원)
+                ShowAllWindowsAfterDrag(dropTargetWindow);
                 
                 // Auto-copy first image to clipboard
                 if (effects != System.Windows.DragDropEffects.None && _selectionOrder.Count > 0)
@@ -2931,22 +3095,13 @@ namespace ScreenshotDrag.Windows
                         CopyBitmapToClipboard(_thumbnailBitmaps[firstIndex]);
                     }
                     
-                    // Tab 키 전송 (Ctrl+A 제거)
-                    SelectTextInTargetWindow();
-                    
-                    // 썸네일이 있으면 HWND_TOPMOST를 다시 설정 (드롭 후 포커스 변경으로 인해 무효화될 수 있음)
-                    if (_thumbnailBorders.Count > 0)
+                    // Tab 키 전송 (저장된 포그라운드 창 사용)
+                    if (dropTargetWindow != IntPtr.Zero && dropTargetWindow != mainWindowHandle)
                     {
-                        this.Dispatcher.InvokeAsync(() =>
-                        {
-                            var mainWindowHandle = new System.Windows.Interop.WindowInteropHelper(this).Handle;
-                            if (mainWindowHandle != IntPtr.Zero)
-                            {
-                                SetWindowPos(mainWindowHandle, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW);
-                                System.Diagnostics.Debug.WriteLine("✅ Re-enabled HWND_TOPMOST after multi drag drop");
-                            }
-                        }, System.Windows.Threading.DispatcherPriority.Normal);
+                        SelectTextInTargetWindow(dropTargetWindow);
                     }
+                    
+                    // HWND_TOPMOST 재설정 제거 - Deactivated 이벤트가 자연스럽게 처리
                 }
                 
                 // Note: Temp files are not deleted automatically
@@ -2955,7 +3110,7 @@ namespace ScreenshotDrag.Windows
             }
             catch (Exception ex)
             {
-                ShowAllWindowsAfterDrag(); // Restore windows even on error
+                ShowAllWindowsAfterDrag(IntPtr.Zero); // Restore windows even on error
                 System.Windows.MessageBox.Show($"Multi drag failed: {ex.Message}", "Error", 
                     System.Windows.MessageBoxButton.OK, System.Windows.MessageBoxImage.Error);
             }
@@ -3066,19 +3221,31 @@ namespace ScreenshotDrag.Windows
             
             try
             {
-                // Open the folder manager window
-                var folderManagerWindow = new FolderManagerWindow
-                {
-                    Owner = this
-                };
-                folderManagerWindow.Show();
+                // Check if folder manager window is already open
+                var existingWindow = Application.Current.Windows.OfType<FolderManagerWindow>().FirstOrDefault(w => w.IsVisible);
                 
-                System.Diagnostics.Debug.WriteLine("📂 Folder Manager window opened");
+                if (existingWindow != null)
+                {
+                    // Window is open, close it
+                    existingWindow.Close();
+                    System.Diagnostics.Debug.WriteLine("📂 Folder Manager window closed");
+                }
+                else
+                {
+                    // Open the folder manager window
+                    var folderManagerWindow = new FolderManagerWindow
+                    {
+                        Owner = this
+                    };
+                    folderManagerWindow.Show();
+                    
+                    System.Diagnostics.Debug.WriteLine("📂 Folder Manager window opened");
+                }
             }
             catch (Exception ex)
             {
-                System.Diagnostics.Debug.WriteLine($"⚠️ Failed to open folder manager: {ex.Message}");
-                System.Windows.MessageBox.Show($"폴더 관리 창을 열 수 없습니다: {ex.Message}", "오류", 
+                System.Diagnostics.Debug.WriteLine($"⚠️ Failed to open/close folder manager: {ex.Message}");
+                System.Windows.MessageBox.Show($"폴더 관리 창을 열거나 닫을 수 없습니다: {ex.Message}", "오류", 
                     System.Windows.MessageBoxButton.OK, System.Windows.MessageBoxImage.Error);
             }
         }
@@ -3317,7 +3484,7 @@ namespace ScreenshotDrag.Windows
             {
                 // 현재 활성화된 창의 핸들을 가져옴
                 IntPtr foregroundWindow = GetForegroundWindow();
-                IntPtr mainWindowHandle = new System.Windows.Interop.WindowInteropHelper(this).Handle;
+                IntPtr mainWindowHandle = GetMainWindowHandle();
                 
                 if (foregroundWindow != IntPtr.Zero && mainWindowHandle != IntPtr.Zero && foregroundWindow != mainWindowHandle)
                 {
@@ -3344,6 +3511,8 @@ namespace ScreenshotDrag.Windows
             // 트레이에서 Exit를 선택한 경우는 그냥 종료
             if (App.IsExitingFromTray)
             {
+                // 앱 종료 시 임시 파일 정리
+                CleanupTempFiles();
                 return; // 그냥 종료
             }
             
@@ -3363,149 +3532,196 @@ namespace ScreenshotDrag.Windows
                 app._trayIcon.ShowNotification("ScreenshotDrag", "앱이 트레이로 최소화되었습니다. 트레이 아이콘을 더블클릭하여 다시 열 수 있습니다.");
             }
         }
+        
+        /// <summary>
+        /// Cleanup temporary files created for drag and drop operations
+        /// </summary>
+        private void CleanupTempFiles()
+        {
+            lock (_tempFilesToCleanup)
+            {
+                foreach (var tempFile in _tempFilesToCleanup.ToList()) // ToList to avoid modification during iteration
+                {
+                    try
+                    {
+                        if (File.Exists(tempFile))
+                        {
+                            File.Delete(tempFile);
+#if DEBUG
+                            System.Diagnostics.Debug.WriteLine($"🗑️ Cleaned up temp file on exit: {tempFile}");
+#endif
+                        }
+                    }
+                    catch
+                    {
+                        // 파일이 아직 사용 중이면 무시
+                    }
+                }
+                _tempFilesToCleanup.Clear();
+            }
+        }
 
-        private void SelectTextInTargetWindow()
+        private void SelectTextInTargetWindow(IntPtr targetWindow)
         {
             try
             {
-                // 드롭 완료 후 지연 (타겟 앱이 텍스트를 처리할 시간 확보)
-                System.Threading.Tasks.Task.Delay(100).ContinueWith(_ =>
+                // 이전 예약된 작업 취소 (새로운 드롭이 시작되면 이전 작업은 무시)
+                if (_selectTextCancellationTokenSource != null)
                 {
-                    this.Dispatcher.Invoke(() =>
+                    _selectTextCancellationTokenSource.Cancel();
+                    _selectTextCancellationTokenSource.Dispose();
+                }
+                
+                IntPtr mainWindowHandle = GetMainWindowHandle();
+                
+                // 우리 앱이 포그라운드면 탭키 전송하지 않음
+                if (targetWindow == IntPtr.Zero || targetWindow == mainWindowHandle)
+                {
+                    System.Diagnostics.Debug.WriteLine("⚠️ No valid target window to send Tab key (main window or invalid)");
+                    return;
+                }
+                
+                // 재시도 로직: 드롭된 앱이 포그라운드가 될 때까지 대기 후 탭키 전송
+                System.Threading.Tasks.Task.Run(async () =>
+                {
+                    bool tabKeySent = false;
+                    for (int attempt = 0; attempt < 10 && !tabKeySent; attempt++)
                     {
+                        // 각 시도마다 지연 (총 최대 500ms 대기)
+                        await System.Threading.Tasks.Task.Delay(50);
+                        
+                        if (tabKeySent) break; // 이미 성공하면 종료
+                        
+                        // 포그라운드 창 확인 (GetForegroundWindow는 스레드 안전하므로 Dispatcher 불필요)
                         try
                         {
-                            // 현재 포커스된 창 가져오기 (드롭된 앱)
-                            IntPtr foregroundWindow = GetForegroundWindow();
-                            if (foregroundWindow == IntPtr.Zero)
-                            {
-                                System.Diagnostics.Debug.WriteLine("⚠️ No foreground window to send Tab key");
-                                return;
-                            }
+                            IntPtr currentForeground = GetForegroundWindow();
                             
-                            // Tab 키 전송 (Ctrl+A 제거)
-                            SendTabKey(foregroundWindow);
-                            System.Diagnostics.Debug.WriteLine($"✅ Sent Tab key to move focus to text input field");
+                            // 포그라운드 창이 타겟 창과 일치하고, 우리 앱이 아니면 탭키를 여러 번 전송 (텍스트 필드까지 도달)
+                            if (currentForeground != IntPtr.Zero && 
+                                currentForeground != mainWindowHandle &&
+                                currentForeground == targetWindow)
+                            {
+                                // 탭키를 여러 번 전송 (앱마다 텍스트 필드까지 탭 횟수가 다름, 최대 10번)
+                                // SendMultipleTabKeys 내부에서 필요한 경우 Dispatcher를 사용하므로 비동기 호출
+                                _ = this.Dispatcher.BeginInvoke(new Action(() => SendMultipleTabKeys(targetWindow, 10)), 
+                                    System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+#if DEBUG
+                                System.Diagnostics.Debug.WriteLine($"✅ Sent multiple Tab keys to foreground window (drop target) on attempt {attempt + 1}");
+#endif
+                                tabKeySent = true;
+                            }
+#if DEBUG
+                            else if (attempt == 9) // 마지막 시도
+                            {
+                                System.Diagnostics.Debug.WriteLine($"⚠️ Failed to send Tab key after 10 attempts (current: {currentForeground}, target: {targetWindow}, main: {mainWindowHandle})");
+                            }
+#endif
                         }
                         catch (Exception ex)
                         {
-                            System.Diagnostics.Debug.WriteLine($"❌ Failed to send Tab key: {ex.Message}");
+#if DEBUG
+                            System.Diagnostics.Debug.WriteLine($"❌ Failed to send Tab key on attempt {attempt + 1}: {ex.Message}");
+#endif
                         }
-                    });
+                    }
                 });
             }
             catch (Exception ex)
             {
-                System.Diagnostics.Debug.WriteLine($"❌ Failed to schedule Tab key sending: {ex.Message}");
+                System.Diagnostics.Debug.WriteLine($"❌ Failed to send Tab key: {ex.Message}");
+            }
+        }
+        
+        // 오버로드: 기존 호출과의 호환성을 위해
+        private void SelectTextInTargetWindow()
+        {
+            IntPtr foregroundWindow = GetForegroundWindow();
+            IntPtr mainWindowHandle = new System.Windows.Interop.WindowInteropHelper(this).Handle;
+            
+            if (foregroundWindow != IntPtr.Zero && foregroundWindow != mainWindowHandle)
+            {
+                SelectTextInTargetWindow(foregroundWindow);
             }
         }
 
         private void SendTabKey(IntPtr targetWindow)
         {
+            SendMultipleTabKeys(targetWindow, 1);
+        }
+        
+        private void SendMultipleTabKeys(IntPtr targetWindow, int count)
+        {
             try
             {
-                // 1단계: 타겟 창을 최상단으로 활성화
-                uint foregroundThreadId = GetWindowThreadProcessId(targetWindow, IntPtr.Zero);
-                uint currentThreadId = GetCurrentThreadId();
-                
-                bool attached = false;
-                if (foregroundThreadId != currentThreadId)
+                // 현재 포그라운드 창 확인 - 타겟 창과 다르면 탭키 전송하지 않음
+                IntPtr currentForeground = GetForegroundWindow();
+                if (currentForeground != IntPtr.Zero && currentForeground != targetWindow)
                 {
-                    attached = AttachThreadInput(foregroundThreadId, currentThreadId, true);
+#if DEBUG
+                    System.Diagnostics.Debug.WriteLine($"⚠️ Foreground window is not target window - skipping Tab key (current: {currentForeground}, target: {targetWindow})");
+#endif
+                    return;
                 }
                 
-                // 디스코드를 최상단으로 활성화
-                bool activated = SetForegroundWindow(targetWindow);
-                System.Diagnostics.Debug.WriteLine($"🔷 SetForegroundWindow result: {activated}");
-                
-                // 창이 실제로 최상단으로 활성화되었는지 확인 (최대 500ms 대기)
-                int maxRetries = 10;
-                int retryCount = 0;
-                while (retryCount < maxRetries)
+                // 포그라운드 창이 타겟 창과 같으면 탭키를 여러 번 전송 (앱마다 텍스트 필드까지 탭 횟수가 다름)
+                System.Threading.Tasks.Task.Run(async () =>
                 {
-                    System.Threading.Thread.Sleep(50);
-                    IntPtr currentForeground = GetForegroundWindow();
-                    if (currentForeground == targetWindow)
+                    for (int i = 0; i < count; i++)
                     {
-                        System.Diagnostics.Debug.WriteLine($"✅ Target window is now foreground (attempt {retryCount + 1})");
-                        break;
-                    }
-                    retryCount++;
-                    // 재시도
-                    SetForegroundWindow(targetWindow);
-                }
-                
-                if (retryCount >= maxRetries)
-                {
-                    System.Diagnostics.Debug.WriteLine($"⚠️ Could not verify foreground window activation after {maxRetries} attempts");
-                }
-                
-                // 추가 대기 (창이 완전히 활성화될 시간)
-                System.Threading.Thread.Sleep(100);
-                
-                // 2단계: Tab 키 시뮬레이션 (OS 셸이 자동으로 해주던 "텍스트창 포커스 이동" 흉내내기)
-                // 대부분의 채팅 앱(디스코드, 슬랙, 카톡 등)이 Tab 키에 반응하여 텍스트 입력 필드로 포커스를 이동시킴
-                var tabInput = new INPUT[]
-                {
-                    new INPUT
-                    {
-                        type = INPUT_KEYBOARD,
-                        union = new INPUTUNION
+                        // 각 탭 사이에 약간의 지연 (50ms)
+                        if (i > 0)
                         {
-                            ki = new KEYBDINPUT
+                            await System.Threading.Tasks.Task.Delay(50);
+                        }
+                        
+                        // 다시 포그라운드 창 확인 (사용자가 다른 창으로 이동했을 수 있음)
+                        IntPtr checkForeground = GetForegroundWindow();
+                        if (checkForeground != IntPtr.Zero && checkForeground != targetWindow)
+                        {
+#if DEBUG
+                            System.Diagnostics.Debug.WriteLine($"⚠️ Foreground window changed during tab key sending - stopping at {i + 1}/{count}");
+#endif
+                            break;
+                        }
+                        
+                        var tabInput = new INPUT[]
+                        {
+                            new INPUT
                             {
-                                wVk = VK_TAB,
-                                wScan = 0,
-                                dwFlags = 0,
-                                time = 0,
-                                dwExtraInfo = IntPtr.Zero
-                            }
-                        }
-                    },
-                    new INPUT
-                    {
-                        type = INPUT_KEYBOARD,
-                        union = new INPUTUNION
-                        {
-                            ki = new KEYBDINPUT
+                                type = INPUT_KEYBOARD,
+                                union = new INPUTUNION
+                                {
+                                    ki = new KEYBDINPUT
+                                    {
+                                        wVk = VK_TAB,
+                                        wScan = 0,
+                                        dwFlags = 0,
+                                        time = 0,
+                                        dwExtraInfo = IntPtr.Zero
+                                    }
+                                }
+                            },
+                            new INPUT
                             {
-                                wVk = VK_TAB,
-                                wScan = 0,
-                                dwFlags = KEYEVENTF_KEYUP,
-                                time = 0,
-                                dwExtraInfo = IntPtr.Zero
+                                type = INPUT_KEYBOARD,
+                                union = new INPUTUNION
+                                {
+                                    ki = new KEYBDINPUT
+                                    {
+                                        wVk = VK_TAB,
+                                        wScan = 0,
+                                        dwFlags = KEYEVENTF_KEYUP,
+                                        time = 0,
+                                        dwExtraInfo = IntPtr.Zero
+                                    }
+                                }
                             }
-                        }
+                        };
+                        SendInput(2, tabInput, Marshal.SizeOf(typeof(INPUT)));
+                        System.Diagnostics.Debug.WriteLine($"✅ Sent Tab key {i + 1}/{count} to foreground window");
                     }
-                };
-                SendInput(2, tabInput, Marshal.SizeOf(typeof(INPUT)));
-                System.Diagnostics.Debug.WriteLine($"✅ Sent Tab key to move focus to text input field");
-                
-                // 스레드 입력 연결 해제
-                if (attached)
-                {
-                    AttachThreadInput(foregroundThreadId, currentThreadId, false);
-                }
-                
-                // Tab 키 전송 후 약간의 지연을 두고 HWND_TOPMOST를 다시 설정
-                // (SetForegroundWindow 호출로 인해 HWND_TOPMOST가 무효화될 수 있음)
-                System.Threading.Thread.Sleep(150);
-                this.Dispatcher.InvokeAsync(() =>
-                {
-                    if (_thumbnailBorders.Count > 0)
-                    {
-                        var mainWindowHandle = new System.Windows.Interop.WindowInteropHelper(this).Handle;
-                        if (mainWindowHandle != IntPtr.Zero)
-                        {
-                            // WS_EX_NOACTIVATE와 HWND_TOPMOST 모두 다시 설정
-                            IntPtr currentStyle = GetWindowLong(mainWindowHandle, GWL_EXSTYLE);
-                            IntPtr newStyle = new IntPtr(currentStyle.ToInt64() | WS_EX_NOACTIVATE);
-                            SetWindowLong(mainWindowHandle, GWL_EXSTYLE, newStyle);
-                            SetWindowPos(mainWindowHandle, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW);
-                            System.Diagnostics.Debug.WriteLine("✅ Re-enabled WS_EX_NOACTIVATE + HWND_TOPMOST after Tab key sent");
-                        }
-                    }
-                }, System.Windows.Threading.DispatcherPriority.Normal);
+                });
             }
             catch (Exception ex)
             {
@@ -3535,6 +3751,12 @@ namespace ScreenshotDrag.Windows
             base.OnSourceInitialized(e);
             var source = PresentationSource.FromVisual(this) as System.Windows.Interop.HwndSource;
             source?.AddHook(HwndSourceHook);
+            
+            // Initialize cached window handle when window is ready
+            if (_cachedMainWindowHandle == null || _cachedMainWindowHandle.Value == IntPtr.Zero)
+            {
+                _cachedMainWindowHandle = new System.Windows.Interop.WindowInteropHelper(this).Handle;
+            }
         }
 
         private IntPtr HwndSourceHook(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
@@ -3560,9 +3782,8 @@ namespace ScreenshotDrag.Windows
                         {
                             this.Dispatcher.Invoke(() =>
                             {
-                                // Restore WS_EX_NOACTIVATE but keep window on top
+                                // Restore WS_EX_NOACTIVATE only (HWND_TOPMOST 제거 - Deactivated 이벤트가 자연스럽게 처리)
                                 SetWindowLong(hwnd, GWL_EXSTYLE, currentStyle);
-                                SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW);
                             });
                         });
                     }
@@ -3635,34 +3856,26 @@ namespace ScreenshotDrag.Windows
             try
             {
                 // Get working area (excluding taskbar)
-                var workingArea = SystemParameters.WorkArea;
-                var screenWidth = workingArea.Width;
-                var screenHeight = workingArea.Height;
+                var screen = System.Windows.Forms.Screen.PrimaryScreen;
+                if (screen == null) return;
+                var workingArea = screen.WorkingArea;
                 
-                // Calculate center-left-top position
-                // Position window so its left-top corner is at center-left-top of screen
-                var left = workingArea.Left + (screenWidth / 2) - (this.Width / 2);
-                var top = workingArea.Top + (screenHeight / 2) - (this.Height / 2);
+                // Position main window at top-left with 40px margin (20px + 20px more down)
+                const int margin = 40;
+                this.Left = workingArea.Left + margin;
+                this.Top = workingArea.Top + margin;
                 
-                // Adjust for better positioning (slightly more to left and top)
-                left -= this.Width / 4;  // Move more to the left
-                top -= this.Height / 4;  // Move more to the top
-                
-                // Ensure window is not positioned off-screen
-                left = Math.Max(workingArea.Left, left);
-                top = Math.Max(workingArea.Top, top);
-                
-                this.Left = left;
-                this.Top = top;
-                
-                System.Diagnostics.Debug.WriteLine($"🪟 Window positioned at center-left-top: ({left}, {top})");
+                System.Diagnostics.Debug.WriteLine($"🪟 Window positioned at top-left: ({this.Left}, {this.Top})");
                 System.Diagnostics.Debug.WriteLine($"📺 Working area: {workingArea}");
             }
             catch (Exception ex)
             {
                 System.Diagnostics.Debug.WriteLine($"❌ Failed to set window position: {ex.Message}");
-                // Fallback to center screen if positioning fails
-                this.WindowStartupLocation = WindowStartupLocation.CenterScreen;
+                // Fallback to top-left with margin
+                const int fallbackLeftMargin = 60;
+                const int fallbackTopMargin = 60;
+                this.Left = fallbackLeftMargin;
+                this.Top = fallbackTopMargin;
             }
         }
 
@@ -4728,34 +4941,113 @@ namespace ScreenshotDrag.Windows
 
         #region Window Position Methods
         
+        private void SetWindowPositionImmediate()
+        {
+            // Set position immediately in constructor using both WPF properties and Windows API
+            try
+            {
+                var screen = System.Windows.Forms.Screen.PrimaryScreen;
+                if (screen == null) 
+                {
+                    const int defaultLeftMargin = 50;
+                    const int defaultTopMargin = 100;
+                    this.Left = defaultLeftMargin;
+                    this.Top = defaultTopMargin;
+                    System.Diagnostics.Debug.WriteLine($"📍 SetWindowPositionImmediate: Screen is null, using default position ({this.Left}, {this.Top})");
+                    return;
+                }
+                
+                var workingArea = screen.WorkingArea;
+                const int leftMargin = 50;
+                const int topMargin = 100;
+                
+                var targetLeft = workingArea.Left + leftMargin;
+                var targetTop = workingArea.Top + topMargin;
+                
+                // Set WPF properties
+                this.Left = targetLeft;
+                this.Top = targetTop;
+                
+                // Also use Windows API to force position (after window handle is available)
+                this.SourceInitialized += (s, e) =>
+                {
+                    var hwnd = new System.Windows.Interop.WindowInteropHelper(this).Handle;
+                    if (hwnd != IntPtr.Zero)
+                    {
+                        const uint SWP_NOSIZE = 0x0001;
+                        const uint SWP_NOZORDER = 0x0004;
+                        SetWindowPos(hwnd, IntPtr.Zero, (int)targetLeft, (int)targetTop, 0, 0, SWP_NOSIZE | SWP_NOZORDER);
+                        System.Diagnostics.Debug.WriteLine($"📍 SetWindowPos API called: Left={targetLeft}, Top={targetTop}");
+                    }
+                };
+                
+                // Also set in Loaded event using API
+                this.Loaded += (s, e) =>
+                {
+                    var hwnd = new System.Windows.Interop.WindowInteropHelper(this).Handle;
+                    if (hwnd != IntPtr.Zero)
+                    {
+                        const uint SWP_NOSIZE = 0x0001;
+                        const uint SWP_NOZORDER = 0x0004;
+                        SetWindowPos(hwnd, IntPtr.Zero, (int)targetLeft, (int)targetTop, 0, 0, SWP_NOSIZE | SWP_NOZORDER);
+                        System.Diagnostics.Debug.WriteLine($"📍 SetWindowPos API called in Loaded: Left={targetLeft}, Top={targetTop}");
+                    }
+                };
+                
+                System.Diagnostics.Debug.WriteLine($"📍 SetWindowPositionImmediate: Set position to Left={targetLeft}, Top={targetTop} (workingArea.Left={workingArea.Left}, workingArea.Top={workingArea.Top}, margin={leftMargin})");
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"❌ SetWindowPositionImmediate error: {ex.Message}");
+            }
+        }
+        
         private void CalculateAndSetWindowPositions()
         {
-            // Use EXACT same position calculation as capture (HideCaptureToolbar method)
+            // Position main window at top-left with margin using both WPF and Windows API
             var screen = System.Windows.Forms.Screen.PrimaryScreen;
-            if (screen == null) return;
+            if (screen == null) 
+            {
+                System.Diagnostics.Debug.WriteLine("❌ Screen is null, cannot set window position");
+                return;
+            }
             var workingArea = screen.WorkingArea;
             
             // Debug: Log window dimensions
             Console.WriteLine($"🔍 APP STARTUP - Window dimensions: Width={this.Width}, Height={this.Height}");
-            Console.WriteLine($"🔍 APP STARTUP - WorkingArea: {workingArea.Width}x{workingArea.Height}");
+            Console.WriteLine($"🔍 APP STARTUP - WorkingArea: {workingArea.Width}x{workingArea.Height}, Left={workingArea.Left}, Top={workingArea.Top}");
             
-            // Always use editor mode position (415, 176) for main window
-            // This ensures consistent positioning regardless of editor mode state
-            var mainWindowWidth = 480; // Use fixed width for consistency
-            var editorWindowWidth = 800; // Approximate editor window width
-            var gap = 10;
-            var totalWidth = mainWindowWidth + gap + editorWindowWidth;
+            // Position main window at top-left: 50px from left, 100px from top
+            const int leftMargin = 60;
+            const int topMargin = 60;
+            var newLeft = workingArea.Left + leftMargin;
+            var newTop = workingArea.Top + topMargin;
             
-            this.Left = workingArea.Left + (workingArea.Width - totalWidth) / 2 + 100;
-            this.Top = workingArea.Top + (workingArea.Height - 680) / 2;
+            // Set WPF properties
+            this.Left = newLeft;
+            this.Top = newTop;
+            
+            // Also use Windows API to force position
+            var hwnd = new System.Windows.Interop.WindowInteropHelper(this).Handle;
+            if (hwnd != IntPtr.Zero)
+            {
+                const uint SWP_NOSIZE = 0x0001;
+                const uint SWP_NOZORDER = 0x0004;
+                SetWindowPos(hwnd, IntPtr.Zero, (int)newLeft, (int)newTop, 0, 0, SWP_NOSIZE | SWP_NOZORDER);
+                System.Diagnostics.Debug.WriteLine($"📍 SetWindowPos API called in CalculateAndSetWindowPositions: Left={newLeft}, Top={newTop}");
+            }
+            
+            // Force update layout
+            this.UpdateLayout();
             
             // Save this position for future use
             _savedEditorModeLeft = this.Left;
             _savedEditorModeTop = this.Top;
             
-            Console.WriteLine($"🔍 APP STARTUP - Fixed position (editor mode): Left={this.Left}, Top={this.Top}");
+            Console.WriteLine($"🔍 APP STARTUP - Top-left position: Left={this.Left}, Top={this.Top}");
+            System.Diagnostics.Debug.WriteLine($"📍 CalculateAndSetWindowPositions called - Set position to: Left={this.Left}, Top={this.Top} (workingArea.Left={workingArea.Left}, workingArea.Top={workingArea.Top}, margin={leftMargin})");
             
-            Console.WriteLine($"📍 App startup position set to CAPTURE position ({this.Left}, {this.Top})");
+            Console.WriteLine($"📍 App startup position set to top-left ({this.Left}, {this.Top})");
         }
         
         private void CalculateEditorWindowPosition()
@@ -4780,23 +5072,16 @@ namespace ScreenshotDrag.Windows
             var editorWindowWidth = _editorWindow.Width;
             var editorWindowHeight = _editorWindow.Height;
             
-            // Position windows in center of screen
+            // MainWindow 위치와 크기
             var mainWindowWidth = this.ActualWidth;
             var mainWindowHeight = this.Height;
             
-            // Calculate total width needed (main window + gap + editor window)
-            var gap = 10;
-            var totalWidth = mainWindowWidth + gap + editorWindowWidth;
-            
-            // Center the main window considering editor window space
-            this.Left = workingArea.Left + (workingArea.Width - totalWidth) / 2;
-            this.Top = workingArea.Top + (workingArea.Height - mainWindowHeight) / 5; // Move even higher up
-            
             // 편집창을 메인창 바로 옆에 배치 (10px 간격)
+            const int gap = 10;
             _editorWindow.Left = this.Left + mainWindowWidth + gap;
             _editorWindow.Top = this.Top; // Same vertical position as main window
             
-            System.Diagnostics.Debug.WriteLine($"📍 Windows positioned CENTER - Main: ({this.Left}, {this.Top}), Editor: ({_editorWindow.Left}, {_editorWindow.Top})");
+            System.Diagnostics.Debug.WriteLine($"📍 Windows positioned - Main: ({this.Left}, {this.Top}), Editor: ({_editorWindow.Left}, {_editorWindow.Top})");
             
             // 화면 밖으로 나가지 않도록 조정
             if (_editorWindow.Left + editorWindowWidth > screenWidth)
@@ -4809,18 +5094,6 @@ namespace ScreenshotDrag.Windows
             }
             if (_editorWindow.Left < 0) _editorWindow.Left = 10;
             if (_editorWindow.Top < 0) _editorWindow.Top = 10;
-            
-            // 메인창도 화면 밖으로 나가지 않도록 조정
-            if (this.Left + mainWindowWidth > screenWidth)
-            {
-                this.Left = screenWidth - mainWindowWidth - 10;
-            }
-            if (this.Top + mainWindowHeight > screenHeight)
-            {
-                this.Top = screenHeight - mainWindowHeight - 10;
-            }
-            if (this.Left < 0) this.Left = 10;
-            if (this.Top < 0) this.Top = 10;
             
             // 연속 캡처 모드에서는 창을 활성화하지 않음
             if (!_isContinuousCaptureMode)
@@ -5174,20 +5447,34 @@ namespace ScreenshotDrag.Windows
             // 메인창을 활성화하여 버튼 이벤트가 제대로 처리되도록 함
             this.Activate();
             
-            // Open settings window
+            // Open/close settings window (toggle)
             try
             {
-                var settingsWindow = new SettingsWindow
+                // Check if settings window is already open
+                var existingWindow = Application.Current.Windows.OfType<SettingsWindow>().FirstOrDefault(w => w.IsVisible);
+                
+                if (existingWindow != null)
                 {
-                    Owner = this
-                };
-                settingsWindow.Show();
+                    // Window is open, close it
+                    existingWindow.Close();
+                    System.Diagnostics.Debug.WriteLine("⚙️ Settings window closed");
+                }
+                else
+                {
+                    // Open settings window
+                    var settingsWindow = new SettingsWindow
+                    {
+                        Owner = this
+                    };
+                    settingsWindow.Show();
+                    System.Diagnostics.Debug.WriteLine("⚙️ Settings window opened");
+                }
             }
             catch (Exception ex)
             {
-                System.Diagnostics.Debug.WriteLine($"❌ Error opening settings window: {ex.Message}");
+                System.Diagnostics.Debug.WriteLine($"❌ Error opening/closing settings window: {ex.Message}");
                 System.Diagnostics.Debug.WriteLine($"❌ Stack trace: {ex.StackTrace}");
-                MessageBox.Show($"Failed to open settings window:\n{ex.Message}\n\nStack trace:\n{ex.StackTrace}", 
+                MessageBox.Show($"설정 창을 열거나 닫을 수 없습니다:\n{ex.Message}\n\nStack trace:\n{ex.StackTrace}", 
                     "Error", MessageBoxButton.OK, MessageBoxImage.Error);
             }
         }
@@ -5198,42 +5485,56 @@ namespace ScreenshotDrag.Windows
             // 메인창을 활성화하여 버튼 이벤트가 제대로 처리되도록 함
             this.Activate();
             
-            // Open feedback window
+            // Open/close feedback window (toggle)
             try
             {
-                var feedbackWindow = new FeedbackWindow
-                {
-                    Owner = this,
-                    WindowStartupLocation = WindowStartupLocation.Manual
-                };
+                // Check if feedback window is already open
+                var existingWindow = Application.Current.Windows.OfType<FeedbackWindow>().FirstOrDefault(w => w.IsVisible);
                 
-                // Position feedback window to the right of main window
-                var mainWindowRight = this.Left + this.Width;
-                var screenWidth = SystemParameters.WorkArea.Width;
-                var feedbackWidth = 600; // Feedback window width
-                
-                // If there's not enough space on the right, position it to the left
-                if (mainWindowRight + feedbackWidth > screenWidth)
+                if (existingWindow != null)
                 {
-                    feedbackWindow.Left = this.Left - feedbackWidth - 10; // 10px gap
+                    // Window is open, close it
+                    existingWindow.Close();
+                    System.Diagnostics.Debug.WriteLine("💡 Feedback window closed");
                 }
                 else
                 {
-                    feedbackWindow.Left = mainWindowRight + 10; // 10px gap
+                    // Open feedback window
+                    var feedbackWindow = new FeedbackWindow
+                    {
+                        Owner = this,
+                        WindowStartupLocation = WindowStartupLocation.Manual
+                    };
+                    
+                    // Position feedback window to the right of main window
+                    var mainWindowRight = this.Left + this.Width;
+                    var screenWidth = SystemParameters.WorkArea.Width;
+                    var feedbackWidth = 600; // Feedback window width
+                    
+                    // If there's not enough space on the right, position it to the left
+                    if (mainWindowRight + feedbackWidth > screenWidth)
+                    {
+                        feedbackWindow.Left = this.Left - feedbackWidth - 10; // 10px gap
+                    }
+                    else
+                    {
+                        feedbackWindow.Left = mainWindowRight + 10; // 10px gap
+                    }
+                    
+                    // Position feedback window higher than main window
+                    var screenTop = SystemParameters.WorkArea.Top;
+                    var mainWindowTop = this.Top;
+                    var mainWindowHeight = this.Height;
+                    // Position feedback window above main window
+                    feedbackWindow.Top = mainWindowTop - 100; // 100px higher than main window
+                    
+                    feedbackWindow.Show();
+                    System.Diagnostics.Debug.WriteLine("💡 Feedback window opened");
                 }
-                
-                // Position feedback window higher than main window
-                var screenTop = SystemParameters.WorkArea.Top;
-                var mainWindowTop = this.Top;
-                var mainWindowHeight = this.Height;
-                // Position feedback window above main window
-                feedbackWindow.Top = mainWindowTop - 100; // 100px higher than main window
-                
-                feedbackWindow.Show();
             }
             catch (Exception ex)
             {
-                MessageBox.Show($"피드백 창을 열 수 없습니다: {ex.Message}", "오류", MessageBoxButton.OK, MessageBoxImage.Error);
+                MessageBox.Show($"피드백 창을 열거나 닫을 수 없습니다: {ex.Message}", "오류", MessageBoxButton.OK, MessageBoxImage.Error);
             }
         }
 
@@ -5349,7 +5650,7 @@ namespace ScreenshotDrag.Windows
             }
         }
         
-        private void ShowAllWindowsAfterDrag()
+        private void ShowAllWindowsAfterDrag(IntPtr targetWindowToFocus)
         {
             try
             {
@@ -5366,9 +5667,32 @@ namespace ScreenshotDrag.Windows
                         if (window != null)
                         {
                             window.Show();
-                            // 창을 백그라운드로 보내기 (활성화하지 않음)
-                            SendWindowToBackground(window);
-                            System.Diagnostics.Debug.WriteLine($"👀 Restored window to background: {window.GetType().Name}");
+                            System.Diagnostics.Debug.WriteLine($"👀 Restored window: {window.GetType().Name}");
+                            
+                            // 메인창인 경우, Show() 직후 타겟 앱을 다시 포그라운드로 복원하고 메인창은 뒤로 이동
+                            if (window == this && targetWindowToFocus != IntPtr.Zero)
+                            {
+                                IntPtr mainWindowHandle = GetMainWindowHandle();
+                                
+                                // 타겟 앱을 다시 포그라운드로 복원 (Show()로 인해 포그라운드가 메인창으로 넘어갔을 수 있음)
+                                if (targetWindowToFocus != mainWindowHandle)
+                                {
+                                    // 즉시 타겟 앱을 포그라운드로 복원 (드롭 후 타겟 앱에 집중)
+                                    SetForegroundWindow(targetWindowToFocus);
+                                    System.Diagnostics.Debug.WriteLine($"✅ Restored target window to foreground: {targetWindowToFocus}");
+                                    
+                                    // 약간의 지연 후 메인창을 타겟 앱 뒤로 이동 (타겟 앱이 포그라운드가 된 후)
+                                    System.Threading.Tasks.Task.Delay(20).ContinueWith(_ =>
+                                    {
+                                        this.Dispatcher.InvokeAsync(() =>
+                                        {
+                                            SetWindowPos(mainWindowHandle, targetWindowToFocus, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE);
+                                            this.Topmost = false;
+                                            System.Diagnostics.Debug.WriteLine($"✅ Main window moved behind target window");
+                                        });
+                                    });
+                                }
+                            }
                         }
                     }
                     catch (Exception ex)
@@ -5382,19 +5706,19 @@ namespace ScreenshotDrag.Windows
                 // Bring FeedbackWindow to front (within our app only) after restoring other windows
                 if (feedbackWindow != null)
                 {
-                    feedbackWindow.Topmost = false; // Reset topmost first
-                    feedbackWindow.Activate(); // Bring to front within our app
-                    feedbackWindow.Focus();
-                    System.Diagnostics.Debug.WriteLine($"💬 FeedbackWindow brought to front within app");
+                    feedbackWindow.Activate();
                 }
-                
-                // Force UI update
-                System.Windows.Forms.Application.DoEvents();
             }
             catch (Exception ex)
             {
                 System.Diagnostics.Debug.WriteLine($"⚠️ Error showing windows: {ex.Message}");
             }
+        }
+        
+        // 오버로드: 기존 호출과의 호환성을 위해
+        private void ShowAllWindowsAfterDrag()
+        {
+            ShowAllWindowsAfterDrag(IntPtr.Zero);
         }
 
         // Constants for sending window to background
