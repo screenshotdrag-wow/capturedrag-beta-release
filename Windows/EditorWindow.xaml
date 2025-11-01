@@ -2,8 +2,9 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="Image Editor" 
-        Width="900" Height="750" 
-        MinWidth="700" MinHeight="600"
+        Width="1280" Height="720" 
+        MinWidth="1280" MinHeight="720"
+        MaxWidth="1280" MaxHeight="720"
         WindowStyle="ThreeDBorderWindow"
         ResizeMode="CanResize"
         WindowStartupLocation="Manual"
@@ -331,23 +332,16 @@
 
         <!-- 이미지 캔버스 영역 (중앙) -->
         <Border Grid.Row="1" Background="Transparent" Padding="0">
-            <ScrollViewer Name="ImageScrollViewer" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Disabled"
-                          PanningMode="None"
+            <ScrollViewer Name="ImageScrollViewer" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto"
+                          PanningMode="Both"
+                          IsManipulationEnabled="True"
                           Focusable="False"
                           PreviewMouseWheel="ScrollViewer_PreviewMouseWheel"
-                          Background="Transparent"
-                          FlowDirection="RightToLeft">
-                <ScrollViewer.Resources>
-                    <Style TargetType="Grid">
-                        <Setter Property="FlowDirection" Value="LeftToRight"/>
-                    </Style>
-                </ScrollViewer.Resources>
+                          Background="Transparent">
                 <Grid Name="CanvasContainer" Background="Transparent" HorizontalAlignment="Stretch" VerticalAlignment="Stretch">
                     <Canvas Name="EditorCanvas" 
                             Background="#01FFFFFF" 
                             ClipToBounds="False"
-                            IsManipulationEnabled="True"
-                            ManipulationDelta="EditorCanvas_ManipulationDelta"
                             MouseLeftButtonDown="EditorCanvas_MouseLeftButtonDown"
                             MouseMove="EditorCanvas_MouseMove"
                             MouseLeftButtonUp="EditorCanvas_MouseLeftButtonUp">

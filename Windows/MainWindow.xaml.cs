@@ -199,12 +199,11 @@ namespace ScreenshotDrag.Windows
             // Ensure window shows in taskbar
             this.ShowInTaskbar = true;
             
-            // 최초 실행 시 최상단에 표시 (1초 후 일반 창으로 전환)
-            this.Topmost = true;
-            System.Threading.Tasks.Task.Delay(1000).ContinueWith(_ =>
-            {
-                this.Dispatcher.Invoke(() => this.Topmost = false);
-            });
+            // 최초 실행 시 최상단에 표시하지 않음 (Z-order 문제 방지)
+            this.Topmost = false;
+            
+            // 초기 상태를 일반 창 모드로 보장 (NOACTIVATE 모드 비활성화)
+            DisableNoActivateMode();
             
             InitializeJumpList();
             
@@ -434,9 +433,6 @@ namespace ScreenshotDrag.Windows
                     var foregroundHwnd = GetForegroundWindow();
                     if (foregroundHwnd != mainHwnd)
                     {
-                        // Disable NOACTIVATE mode temporarily
-                        DisableNoActivateMode();
-                        
                         // Bring to front with thread input attachment
                         uint processId = 0;
                         uint foregroundThreadId = GetWindowThreadProcessId(foregroundHwnd, out processId);
@@ -1222,14 +1218,7 @@ namespace ScreenshotDrag.Windows
             this.Show();
             this.WindowState = WindowState.Normal;
             
-            // Bring window to front with minimal API calls
-            var mainHwnd = new System.Windows.Interop.WindowInteropHelper(this).Handle;
-            if (mainHwnd != IntPtr.Zero)
-            {
-                SetWindowPos(mainHwnd, new IntPtr(-1), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW);
-            }
-            
-            // Activate window smoothly
+            // Activate window smoothly (no forced Z-order manipulation)
             this.Topmost = false;
             this.Activate();
             this.Focus();
@@ -2215,9 +2204,7 @@ namespace ScreenshotDrag.Windows
                     IsHitTestVisible = false, // 마우스 이벤트를 차단하지 않도록 설정
                     Width = 32,
                     Height = 32,
-                    Background = currentLicenseType == LicenseType.Free 
-                        ? System.Windows.Media.Brushes.Transparent  // 무료 버전: 배경 없음
-                        : new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromArgb(200, 16, 185, 129)) // Pro 버전: 초기 배경색: 초록색 (반투명)
+                    Background = System.Windows.Media.Brushes.Transparent  // 배경 없음 (무료/Pro 모두)
                 };
 
                 // Create black stroke TextBlocks in 8 directions (to simulate outline)
@@ -2481,6 +2468,9 @@ namespace ScreenshotDrag.Windows
                             _thumbnailHoverShowTimers.Remove(idx);
                         }
                         
+                        // 커서 변경
+                        borderContainer.Cursor = System.Windows.Input.Cursors.Hand;
+                        
                         // 새로운 표시 타이머 시작 (일정 시간 후 표시)
                         var showTimer = new System.Windows.Threading.DispatcherTimer
                         {
@@ -2500,6 +2490,18 @@ namespace ScreenshotDrag.Windows
                                 {
                                     _thumbnailEditButtons[timerIdx].Visibility = System.Windows.Visibility.Visible;
                                     _thumbnailDeleteButtons[timerIdx].Visibility = System.Windows.Visibility.Visible;
+                                    
+                                    // 파란색 테두리와 그림자 효과 표시
+                                    borderContainer.BorderBrush = _cachedBlueBrush;
+                                    borderContainer.BorderThickness = _cachedThickness4;
+                                    borderContainer.Effect = new System.Windows.Media.Effects.DropShadowEffect
+                                    {
+                                        Color = System.Windows.Media.Color.FromArgb(255, 59, 130, 246),
+                                        BlurRadius = 8,
+                                        ShadowDepth = 0,
+                                        Opacity = 0.7
+                                    };
+                                    
                                     System.Diagnostics.Debug.WriteLine($"✅ Hover buttons shown after {HOVER_SHOW_DELAY_MS}ms delay for thumbnail {timerIdx}");
                                 }
                             }
@@ -2876,37 +2878,6 @@ namespace ScreenshotDrag.Windows
                 thumbnailGrid.Children.Add(hoverOverlay);
                 System.Windows.Controls.Panel.SetZIndex(hoverOverlay, 5);
                 
-                // Add visual feedback for better UX - show overlay on hover
-                borderContainer.MouseEnter += (s, e) => {
-                    var idx = _thumbnailBorders.IndexOf(borderContainer);
-                    
-                    // ✅ 선택된 썸네일은 호버 시에도 변화 없음 (단순화)
-                    if (_selectedThumbnailIndices.Contains(idx))
-                    {
-                        // 선택된 썸네일은 호버 시에도 기본 선택 상태 유지 (변화 없음)
-                        // 이미 SelectThumbnail에서 설정된 상태 그대로 유지
-                    }
-                    else
-                    {
-                        // 선택 안 된 썸네일은 파란색으로 표시 (드래그 가능 표시) + 그림자 효과
-                        borderContainer.BorderBrush = _cachedBlueBrush; // Reuse cached brush
-                        borderContainer.BorderThickness = _cachedThickness4; // Reuse cached thickness
-                        borderContainer.Effect = new System.Windows.Media.Effects.DropShadowEffect
-                        {
-                            Color = System.Windows.Media.Color.FromArgb(255, 59, 130, 246),
-                            BlurRadius = 8,
-                            ShadowDepth = 0,
-                            Opacity = 0.7
-                        };
-                    }
-                    
-                    // Show subtle overlay for better visual feedback
-                    hoverOverlay.Background = _cachedBlueOverlayBrush; // Reuse cached brush
-                    
-                    // Change cursor to hand
-                    borderContainer.Cursor = System.Windows.Input.Cursors.Hand;
-                }; 
-                
                 borderContainer.MouseLeave += (s, e) => {
                     var idx = _thumbnailBorders.IndexOf(borderContainer);
                     
@@ -2953,9 +2924,6 @@ namespace ScreenshotDrag.Windows
                     
                     // Remove overlay
                     hoverOverlay.Background = System.Windows.Media.Brushes.Transparent;
-                    
-                    // Reset cursor
-                    borderContainer.Cursor = System.Windows.Input.Cursors.Hand;
                 };
 
                 // Track mouse down position and time for click duration
@@ -3309,8 +3277,8 @@ namespace ScreenshotDrag.Windows
                 borderContainer.Loaded += (s, e) => {
                     UpdateThumbnailPositions();
                     
-                    // 썸네일이 추가되었으므로 WS_EX_NOACTIVATE 모드 활성화 (포커스를 훔치지 않는 창)
-                    EnableNoActivateMode();
+                // WS_EX_NOACTIVATE 모드 비활성화 - 일반 창처럼 동작
+                // EnableNoActivateMode();
                 };
 
                 // Limit the number of displayed captures based on license
@@ -3982,8 +3950,8 @@ namespace ScreenshotDrag.Windows
             
             // 5. Reset all state variables
             
-            // 6. 썸네일이 모두 사라졌으므로 일반 창으로 복구
-            DisableNoActivateMode();
+            // 6. 썸네일이 모두 사라졌으므로 일반 창으로 복구 (항상 일반 창 모드로 동작)
+            // DisableNoActivateMode();
             _currentBitmap = null;
             _selectedThumbnailIndex = -1;
             _isDisplayingImage = false;
@@ -4145,47 +4113,35 @@ namespace ScreenshotDrag.Windows
         {
             // 메인창이 활성화될 때 편집창도 같은 레이어로 이동
             // Topmost는 설정하지 않음 - 일반 창처럼 동작
-            if (_currentEditorWindow != null && _currentEditorWindow.IsVisible)
+            try
             {
-                try
+                if (_currentEditorWindow != null && _currentEditorWindow.IsVisible)
                 {
                     // 편집창을 메인창과 같은 Z-Order로 설정
                     _currentEditorWindow.Topmost = this.Topmost;
                     _currentEditorWindow.Activate();
                 }
-                catch (Exception ex)
-                {
-                    System.Diagnostics.Debug.WriteLine($"⚠️ Failed to sync editor window layer: {ex.Message}");
-                }
+                
+                System.Diagnostics.Debug.WriteLine("✅ MainWindow activated");
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"⚠️ Failed to sync editor window layer: {ex.Message}");
             }
         }
 
         private void MainWindow_Deactivated(object? sender, EventArgs e)
         {
-            // 다른 창이 활성화되면 그 창 바로 뒤로 이동 (한 칸만)
+            // 다른 창이 활성화되면 Topmost만 해제 (Windows가 자동으로 Z-order 관리)
+            // SetWindowPos를 사용하지 않아 클릭 시 정상적으로 앞으로 오도록 함
             try
             {
-                // 현재 활성화된 창의 핸들을 가져옴
-                IntPtr foregroundWindow = GetForegroundWindow();
-                IntPtr mainWindowHandle = GetMainWindowHandle();
-                
-                if (foregroundWindow != IntPtr.Zero && mainWindowHandle != IntPtr.Zero && foregroundWindow != mainWindowHandle)
-                {
-                    // 활성화된 창 바로 뒤로 배치 (한 칸만 뒤로)
-                    SetWindowPos(mainWindowHandle, foregroundWindow, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE);
-                    this.Topmost = false;
-                }
-                else
-                {
-                    // 폴백: Topmost만 해제
-                    this.Topmost = false;
-                }
+                this.Topmost = false;
+                System.Diagnostics.Debug.WriteLine("✅ MainWindow deactivated - Topmost set to false");
             }
             catch (Exception ex)
             {
-                // 에러 발생 시 안전하게 Topmost만 해제
-                this.Topmost = false;
-                System.Diagnostics.Debug.WriteLine($"⚠️ Failed to move window behind: {ex.Message}");
+                System.Diagnostics.Debug.WriteLine($"⚠️ Failed to set Topmost false: {ex.Message}");
             }
         }
 
@@ -4876,16 +4832,8 @@ namespace ScreenshotDrag.Windows
         {
             System.Diagnostics.Debug.WriteLine($"🔢 UpdateSelectionNumbers called - SelectionOrder: [{string.Join(", ", _selectionOrder)}], SelectedIndices: [{string.Join(", ", _selectedThumbnailIndices)}], Backgrounds: {_selectionNumberBackgrounds.Count}, Numbers: {_selectionNumbers.Count}");
             
-            // 무료 버전: 배경 없음, Pro 버전: 배경 있음
-            var currentLicenseType = LicenseManager.GetLicenseType();
-            
-            // 현재 썸네일 개수에 따른 카운터 배경색 계산 (Pro 버전만)
-            int currentThumbnailCount = _thumbnailBorders.Count;
-            var counterColor = GetCounterColorForCount(currentThumbnailCount);
-            var counterBrush = currentLicenseType == LicenseType.Free
-                ? System.Windows.Media.Brushes.Transparent  // 무료 버전: 배경 없음
-                : new System.Windows.Media.SolidColorBrush(
-                    System.Windows.Media.Color.FromArgb(200, counterColor.R, counterColor.G, counterColor.B)); // Pro 버전: 반투명 배경
+            // 배경 없음 (무료/Pro 모두)
+            var counterBrush = System.Windows.Media.Brushes.Transparent;
             
             // Hide all selection numbers first
             for (int i = 0; i < _selectionNumberBackgrounds.Count; i++)
@@ -5086,7 +5034,7 @@ namespace ScreenshotDrag.Windows
             // 썸네일이 모두 사라지면 일반 창으로 복구 및 썸네일 영역 숨기기
             if (_thumbnailBorders.Count == 0)
             {
-                DisableNoActivateMode();
+                // DisableNoActivateMode(); // 항상 일반 창 모드로 동작
                 
                 // 썸네일 영역을 숨기고 창 크기 축소
                 ThumbnailContentArea.Visibility = System.Windows.Visibility.Collapsed;
@@ -6598,20 +6546,10 @@ namespace ScreenshotDrag.Windows
                                 // 타겟 앱을 다시 포그라운드로 복원 (Show()로 인해 포그라운드가 메인창으로 넘어갔을 수 있음)
                                 if (targetWindowToFocus != mainWindowHandle)
                                 {
-                                    // 즉시 타겟 앱을 포그라운드로 복원 (드롭 후 타겟 앱에 집중)
+                                    // 타겟 앱을 포그라운드로 복원 (드롭 후 타겟 앱에 집중)
                                     SetForegroundWindow(targetWindowToFocus);
+                                    this.Topmost = false; // Windows가 자동으로 Z-order 관리
                                     System.Diagnostics.Debug.WriteLine($"✅ Restored target window to foreground: {targetWindowToFocus}");
-                                    
-                                    // 약간의 지연 후 메인창을 타겟 앱 뒤로 이동 (타겟 앱이 포그라운드가 된 후)
-                                    System.Threading.Tasks.Task.Delay(20).ContinueWith(_ =>
-                                    {
-                                        this.Dispatcher.InvokeAsync(() =>
-                                        {
-                                            SetWindowPos(mainWindowHandle, targetWindowToFocus, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE);
-                                            this.Topmost = false;
-                                            System.Diagnostics.Debug.WriteLine($"✅ Main window moved behind target window");
-                                        });
-                                    });
                                 }
                             }
                         }

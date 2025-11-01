@@ -114,8 +114,8 @@ namespace ScreenshotDrag.Windows
                 SetupEventHandlers();
                 SetDefaultToolAndColor();
                 
-                // Step 1: 창 크기 제한 - 주 모니터의 작업 영역으로 최대 크기 제한
-                SetMaxWindowSizeToPrimaryScreen();
+                // 창 크기는 XAML에서 1280x720으로 고정됨 (ResizeMode="NoResize")
+                // 동적 크기 조절 로직 제거 - Zoom to Fit으로 처리
                 
                 // ✅ 펜 버튼 자동 클릭 제거 - 사용자가 직접 클릭해야 팝업이 열림
                 // 펜 도구는 기본값으로 선택되지만, 팝업은 자동으로 열리지 않음
@@ -128,37 +128,6 @@ namespace ScreenshotDrag.Windows
             catch (Exception ex)
             {
                 FileLogger.Log($"❌ EditorWindow_Loaded failed: {ex.Message}");
-            }
-        }
-        
-        /// <summary>
-        /// Step 1: 창 크기 제한
-        /// 에디터 창의 최대 크기를 주 모니터의 작업 영역으로 제한합니다.
-        /// 창이 주 모니터를 벗어나지 않도록 강제 제한을 설정합니다.
-        /// </summary>
-        private void SetMaxWindowSizeToPrimaryScreen()
-        {
-            try
-            {
-                var primaryScreen = System.Windows.Forms.Screen.PrimaryScreen;
-                if (primaryScreen == null) return;
-                
-                var workingArea = primaryScreen.WorkingArea;
-                // 작업 표시줄 영역을 제외한 작업 영역 사용
-                double maxWidth = workingArea.Width;
-                double maxHeight = workingArea.Height;
-                
-                // 창의 최대 크기를 주 모니터 작업 영역으로 제한
-                this.MaxWidth = maxWidth;
-                this.MaxHeight = maxHeight;
-                
-                System.Diagnostics.Debug.WriteLine($"🔒 Max window size set to primary screen: {maxWidth}x{maxHeight}");
-                FileLogger.Log($"🔒 Max window size limited to primary screen: {maxWidth}x{maxHeight}");
-            }
-            catch (Exception ex)
-            {
-                System.Diagnostics.Debug.WriteLine($"⚠️ Failed to set max window size: {ex.Message}");
-                FileLogger.Log($"⚠️ Failed to set max window size: {ex.Message}");
             }
         }
         
@@ -238,8 +207,7 @@ namespace ScreenshotDrag.Windows
                 System.Diagnostics.Debug.WriteLine($"🖼️ BitmapImage size: {bitmapImage.PixelWidth}x{bitmapImage.PixelHeight}");
             }
             
-            // 캡처본 크기에 따라 에디터 창 크기 및 줌 레벨 자동 조정
-            AdjustWindowSizeForCapture();
+            // 창 크기는 1280x720으로 고정됨 - 동적 크기 조절 제거
             
             UpdateCanvasSize();
             
@@ -251,137 +219,9 @@ namespace ScreenshotDrag.Windows
             ResetZoomAndPan();
         }
         
-        /// <summary>
-        /// 캡처본 크기에 따라 에디터 창 크기 및 줌 레벨을 자동 조정
-        /// A. 작은 캡처본: 창 크기를 캡처본 크기 + 여백에 맞게 자동 축소 (Fit to Content)
-        /// B. 적정 크기 캡처본: 창 크기 고정 (Maximized State)
-        /// C. 큰 캡처본: 창 크기는 최대 크기 유지, 줌 레벨 자동 계산하여 축소 (Zoom to Fit)
-        /// </summary>
-        private void AdjustWindowSizeForCapture()
-        {
-            if (_workingBitmap == null) return;
-            
-            try
-            {
-                // 주 모니터 해상도 가져오기 (최대 크기 기준)
-                var primaryScreen = System.Windows.Forms.Screen.PrimaryScreen;
-                if (primaryScreen == null) return;
-                
-                var workingArea = primaryScreen.WorkingArea;
-                // 캡션 바와 테두리를 제외한 작업 영역 사용
-                // 예: Full HD (1920x1080) 모니터의 경우 약 1800x950 정도
-                double maxWidth = workingArea.Width;
-                double maxHeight = workingArea.Height;
-                
-                System.Diagnostics.Debug.WriteLine($"🖥️ Primary screen working area: {maxWidth}x{maxHeight}");
-                
-                // 캡처본 크기
-                double captureWidth = _workingBitmap.Width;
-                double captureHeight = _workingBitmap.Height;
-                
-                System.Diagnostics.Debug.WriteLine($"📐 Capture size: {captureWidth}x{captureHeight}");
-                
-                // 여백 계산 (도구바, 상태바, 속성 패널 등)
-                const double MARGIN_RIGHT = 56;   // 속성 패널
-                const double MARGIN_TOP = 50;     // 도구바
-                const double MARGIN_BOTTOM = 60;   // 상태바
-                const double MARGIN_PADDING = 20;  // 추가 여백
-                
-                // 에디터 창의 최대 사용 가능한 영역
-                double availableMaxWidth = maxWidth - MARGIN_RIGHT - MARGIN_PADDING;
-                double availableMaxHeight = maxHeight - MARGIN_TOP - MARGIN_BOTTOM - MARGIN_PADDING;
-                
-                // 최소 크기 제한
-                const double MIN_WIDTH = 700;
-                const double MIN_HEIGHT = 600;
-                
-                // 적정 크기 캡처본 판단 기준 (최대 크기의 80% 이상 100% 이하)
-                double thresholdWidth = availableMaxWidth * 0.8;
-                double thresholdHeight = availableMaxHeight * 0.8;
-                
-                // A. 작은 캡처본 처리: 창 크기를 캡처본 크기 + 여백에 맞게 자동 축소
-                if (captureWidth < thresholdWidth && captureHeight < thresholdHeight)
-                {
-                    // 캡처본 크기 + 여백으로 창 크기 계산
-                    double targetWidth = Math.Max(captureWidth + MARGIN_RIGHT + MARGIN_PADDING, MIN_WIDTH);
-                    double targetHeight = Math.Max(captureHeight + MARGIN_TOP + MARGIN_BOTTOM + MARGIN_PADDING, MIN_HEIGHT);
-                    
-                    // 🔒 절대 제한: 주 모니터 최대 크기를 넘지 않도록 강제 제한
-                    // 이 제한으로 인해 '전체 모드'나 '멀티 모니터'에서 창이 통제 불능 상태가 되는 것을 방지
-                    targetWidth = Math.Min(targetWidth, maxWidth);
-                    targetHeight = Math.Min(targetHeight, maxHeight);
-                    
-                    // 창 크기 조정
-                    this.Dispatcher.BeginInvoke(new Action(() =>
-                    {
-                        // 한 번 더 확인하여 절대 주 모니터 크기를 넘지 않도록 보장
-                        double finalWidth = Math.Min(targetWidth, this.MaxWidth);
-                        double finalHeight = Math.Min(targetHeight, this.MaxHeight);
-                        
-                        this.Width = finalWidth;
-                        this.Height = finalHeight;
-                        
-                        System.Diagnostics.Debug.WriteLine($"📐 [A] Small capture - Window resized: {finalWidth}x{finalHeight} (capture: {captureWidth}x{captureHeight}, max: {maxWidth}x{maxHeight})");
-                        FileLogger.Log($"📐 [A] Small capture - Window resized ({captureWidth}x{captureHeight}): {finalWidth}x{finalHeight} (limited by max: {maxWidth}x{maxHeight})");
-                    }), System.Windows.Threading.DispatcherPriority.Loaded);
-                }
-                // B. 적정 크기 캡처본 처리: 창 크기 고정 (Maximized State)
-                else if (captureWidth <= availableMaxWidth && captureHeight <= availableMaxHeight)
-                {
-                    // 창 크기를 최대 크기로 설정
-                    this.Dispatcher.BeginInvoke(new Action(() =>
-                    {
-                        double targetWidth = Math.Min(maxWidth, availableMaxWidth + MARGIN_RIGHT + MARGIN_PADDING);
-                        double targetHeight = Math.Min(maxHeight, availableMaxHeight + MARGIN_TOP + MARGIN_BOTTOM + MARGIN_PADDING);
-                        
-                        // 🔒 절대 제한: 주 모니터 최대 크기를 넘지 않도록 강제 제한
-                        double finalWidth = Math.Min(targetWidth, this.MaxWidth);
-                        double finalHeight = Math.Min(targetHeight, this.MaxHeight);
-                        
-                        this.Width = finalWidth;
-                        this.Height = finalHeight;
-                        
-                        System.Diagnostics.Debug.WriteLine($"📐 [B] Medium capture - Window fixed: {finalWidth}x{finalHeight} (capture: {captureWidth}x{captureHeight}, max: {maxWidth}x{maxHeight})");
-                        FileLogger.Log($"📐 [B] Medium capture - Window fixed ({captureWidth}x{captureHeight}): {finalWidth}x{finalHeight} (limited by max: {maxWidth}x{maxHeight})");
-                    }), System.Windows.Threading.DispatcherPriority.Loaded);
-                }
-                // C. 큰 캡처본 처리: 창 크기는 최대 크기 유지, 줌 레벨은 ResetZoomAndPan에서 처리 (Zoom to Fit)
-                else
-                {
-                    // 창 크기를 최대 크기로 설정 (Step 2: 캡처본 축소는 ResetZoomAndPan에서 처리)
-                    this.Dispatcher.BeginInvoke(new Action(() =>
-                    {
-                        double targetWidth = Math.Min(maxWidth, availableMaxWidth + MARGIN_RIGHT + MARGIN_PADDING);
-                        double targetHeight = Math.Min(maxHeight, availableMaxHeight + MARGIN_TOP + MARGIN_BOTTOM + MARGIN_PADDING);
-                        
-                        // 🔒 절대 제한: 주 모니터 최대 크기를 넘지 않도록 강제 제한
-                        // 이것이 '전체 모드'나 '멀티 모니터'에서 편집창이 '확 늘어나서' 통제 불능 상태가 되는 것을 방지
-                        double finalWidth = Math.Min(targetWidth, this.MaxWidth);
-                        double finalHeight = Math.Min(targetHeight, this.MaxHeight);
-                        
-                        this.Width = finalWidth;
-                        this.Height = finalHeight;
-                        
-                        System.Diagnostics.Debug.WriteLine($"📐 [C] Large capture - Window max size: {finalWidth}x{finalHeight} (capture: {captureWidth}x{captureHeight}, max: {maxWidth}x{maxHeight})");
-                        FileLogger.Log($"📐 [C] Large capture - Window max size ({captureWidth}x{captureHeight}): {finalWidth}x{finalHeight} (limited by max: {maxWidth}x{maxHeight})");
-                        
-                        // Step 2: 줌 레벨 계산 (Zoom to Fit)
-                        // Zoom = min((W_max - 여백)/W_c, (H_max - 여백)/H_c)
-                        double zoomX = availableMaxWidth / captureWidth;
-                        double zoomY = availableMaxHeight / captureHeight;
-                        double calculatedZoom = Math.Min(zoomX, zoomY);
-                        
-                        System.Diagnostics.Debug.WriteLine($"📐 [C] Step 2 - Zoom to Fit calculated: {calculatedZoom:F4} (zoomX={zoomX:F4}, zoomY={zoomY:F4})");
-                        FileLogger.Log($"📐 [C] Step 2 - Zoom to Fit calculated: {calculatedZoom:F4} for large capture (will be applied in ResetZoomAndPan)");
-                    }), System.Windows.Threading.DispatcherPriority.Loaded);
-                }
-            }
-            catch (Exception ex)
-            {
-                System.Diagnostics.Debug.WriteLine($"⚠️ Failed to adjust window size: {ex.Message}");
-                FileLogger.Log($"⚠️ Failed to adjust window size: {ex.Message}");
-            }
-        }
+        // ⚠️ AdjustWindowSizeForCapture() 함수 제거됨
+        // 창 크기는 XAML에서 1280x720으로 고정됨 (ResizeMode="NoResize")
+        // 큰 이미지는 ResetZoomAndPan에서 Zoom to Fit으로 처리
 
         private void ProHotspot_Click(object sender, System.Windows.Input.MouseButtonEventArgs e)
         {
@@ -412,6 +252,93 @@ namespace ScreenshotDrag.Windows
             EditorCanvas.MouseWheel += EditorCanvas_MouseWheel;
             this.SizeChanged += EditorWindow_SizeChanged;
             this.LocationChanged += EditorWindow_LocationChanged;
+            
+            // EditorCanvas에 핀치 줌 처리 추가
+            EditorCanvas.IsManipulationEnabled = true;
+            EditorCanvas.ManipulationDelta += EditorCanvas_ManipulationDelta;
+        }
+        
+        private void EditorCanvas_ManipulationDelta(object sender, ManipulationDeltaEventArgs e)
+        {
+            // Canvas에서 처리하면 Translation이 ScrollViewer로 전달되지 않음
+            // ScrollViewer_ManipulationDelta를 Canvas용으로 복사하되, Translation은 처리하지 않음
+            try
+            {
+                bool hasScale = e.DeltaManipulation.Scale.X != 1.0 || e.DeltaManipulation.Scale.Y != 1.0;
+                
+                if (hasScale)
+                {
+                    double scaleFactor = (e.DeltaManipulation.Scale.X + e.DeltaManipulation.Scale.Y) / 2.0;
+                    double newZoom = _zoomLevel * scaleFactor;
+                    double minZoom = Math.Max(Constants.MIN_ZOOM, _initialZoomLevel * 0.9);
+                    newZoom = Math.Max(minZoom, Math.Min(Constants.MAX_ZOOM, newZoom));
+                    
+                    if (Math.Abs(newZoom - _zoomLevel) > 0.01)
+                    {
+                        Point manipulationOrigin = e.ManipulationOrigin;
+                        double oldZoom = _zoomLevel;
+                        
+                        Point imagePoint;
+                        if (_zoomLevel > _initialZoomLevel && _zoomCenter.X != 0 && _zoomCenter.Y != 0)
+                        {
+                            Point relativeToZoomCenter = new Point(
+                                manipulationOrigin.X - _zoomCenter.X,
+                                manipulationOrigin.Y - _zoomCenter.Y
+                            );
+                            Point imageRelativeToZoomCenter = new Point(
+                                relativeToZoomCenter.X / oldZoom,
+                                relativeToZoomCenter.Y / oldZoom
+                            );
+                            imagePoint = new Point(
+                                _zoomCenter.X / oldZoom + imageRelativeToZoomCenter.X,
+                                _zoomCenter.Y / oldZoom + imageRelativeToZoomCenter.Y
+                            );
+                        }
+                        else
+                        {
+                            imagePoint = new Point(
+                                manipulationOrigin.X / oldZoom,
+                                manipulationOrigin.Y / oldZoom
+                            );
+                        }
+                        
+                        _zoomLevel = newZoom;
+                        
+                        if (_zoomLevel > _initialZoomLevel)
+                        {
+                            _zoomCenter = manipulationOrigin;
+                            _panOffset = new Point(0, 0);
+                        }
+                        else if (newZoom <= _initialZoomLevel && oldZoom > _initialZoomLevel)
+                        {
+                            _panOffset = new Point(0, 0);
+                            _zoomCenter = new Point(0, 0);
+                        }
+                        else if (newZoom >= Constants.MIN_ZOOM && newZoom < _initialZoomLevel)
+                        {
+                            _zoomCenter = manipulationOrigin;
+                            _panOffset = new Point(0, 0);
+                        }
+                        
+                        ApplyZoomAndPan();
+                        FileLogger.Log($"👆 Pinch zoom: {_zoomLevel:F2}x");
+                        e.Handled = true;
+                    }
+                    else
+                    {
+                        e.Handled = false;
+                    }
+                }
+                else
+                {
+                    // Translation만 있을 때는 ScrollViewer로 전달 (Canvas는 처리하지 않음)
+                    e.Handled = false;
+                }
+            }
+            catch (Exception ex)
+            {
+                FileLogger.Log($"❌ EditorCanvas_ManipulationDelta error: {ex.Message}");
+            }
         }
         
         private void EditorWindow_SizeChanged(object sender, SizeChangedEventArgs e)
@@ -522,6 +449,9 @@ namespace ScreenshotDrag.Windows
                     {
                         canvasContainer.Width = EditorCanvas.Width;
                         canvasContainer.Height = EditorCanvas.Height;
+                        // CanvasContainer를 왼쪽 상단 정렬하여 스크롤이 제대로 작동하도록
+                        canvasContainer.HorizontalAlignment = HorizontalAlignment.Left;
+                        canvasContainer.VerticalAlignment = VerticalAlignment.Top;
                     }
                     // Canvas 위치 리셋 (Grid 내부에서 왼쪽 상단 정렬)
                     EditorCanvas.HorizontalAlignment = HorizontalAlignment.Left;
@@ -534,9 +464,9 @@ namespace ScreenshotDrag.Windows
                 {
                     if (_zoomLevel > _initialZoomLevel)
                     {
-                        // 줌 인 상태: 스크롤바 표시
-                        scrollViewer.HorizontalScrollBarVisibility = ScrollBarVisibility.Auto;
-                        scrollViewer.VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
+                        // 줌 인 상태: 스크롤바 즉시 표시 (Auto 대신 Visible 사용)
+                        scrollViewer.HorizontalScrollBarVisibility = ScrollBarVisibility.Visible;
+                        scrollViewer.VerticalScrollBarVisibility = ScrollBarVisibility.Visible;
                     }
                     else
                     {
@@ -890,12 +820,14 @@ namespace ScreenshotDrag.Windows
             }
         }
         
-        private void EditorCanvas_ManipulationDelta(object sender, ManipulationDeltaEventArgs e)
+        private void ScrollViewer_ManipulationDelta(object sender, ManipulationDeltaEventArgs e)
         {
             try
             {
                 // 핀치 제스처로 줌 인/아웃
-                if (e.DeltaManipulation.Scale.X != 1.0 || e.DeltaManipulation.Scale.Y != 1.0)
+                bool hasScale = e.DeltaManipulation.Scale.X != 1.0 || e.DeltaManipulation.Scale.Y != 1.0;
+                
+                if (hasScale)
                 {
                     // 스케일 변화 감지 (핀치)
                     double scaleFactor = (e.DeltaManipulation.Scale.X + e.DeltaManipulation.Scale.Y) / 2.0;
@@ -953,16 +885,12 @@ namespace ScreenshotDrag.Windows
                         {
                             // 줌 인 상태: 터치 위치를 줌 중심점으로 설정
                             _zoomCenter = manipulationOrigin;
-                            
-                            // 터치 위치에서 이미지 좌표만큼 이동한 위치로 팬 오프셋 조정
-                            _panOffset = new Point(
-                                manipulationOrigin.X - imagePoint.X * newZoom,
-                                manipulationOrigin.Y - imagePoint.Y * newZoom
-                            );
+                            // 팬은 ScrollViewer가 처리하므로 _panOffset 설정 불필요
+                            _panOffset = new Point(0, 0);
                         }
                         else if (newZoom <= _initialZoomLevel && oldZoom > _initialZoomLevel)
                         {
-                            // 줌 아웃하여 초기 상태(Fit to Window)로 돌아갈 때 팬 오프셋 리셋
+                            // 줌 아웃하여 초기 상태(Fit to Window)로 돌아갈 때 리셋
                             _panOffset = new Point(0, 0);
                             _zoomCenter = new Point(0, 0);
                         }
@@ -970,28 +898,26 @@ namespace ScreenshotDrag.Windows
                         {
                             // 초기 줌 레벨보다 작지만 최소 줌(5%) 이상인 경우도 터치 위치 중심으로 유지
                             _zoomCenter = manipulationOrigin;
-                            _panOffset = new Point(
-                                manipulationOrigin.X - imagePoint.X * newZoom,
-                                manipulationOrigin.Y - imagePoint.Y * newZoom
-                            );
+                            _panOffset = new Point(0, 0);
                         }
                         
                         ApplyZoomAndPan();
                         FileLogger.Log($"👆 Pinch zoom: {_zoomLevel:F2}x (range: {Constants.MIN_ZOOM*100:F0}%~{Constants.MAX_ZOOM*100:F0}%, scale: {scaleFactor:F2})");
+                        
+                        // 핀치 줌이 처리되었을 때만 Handled 설정
+                        e.Handled = true;
+                    }
+                    else
+                    {
+                        // 스케일 변화가 너무 작아서 무시될 때는 ScrollViewer에 맡김
+                        e.Handled = false;
                     }
                 }
-                
-                // 두 손가락 드래그로 팬(이동)
-                if (e.DeltaManipulation.Translation.X != 0 || e.DeltaManipulation.Translation.Y != 0)
+                else
                 {
-                    _panOffset.X += e.DeltaManipulation.Translation.X;
-                    _panOffset.Y += e.DeltaManipulation.Translation.Y;
-                    
-                    ApplyZoomAndPan();
-                    FileLogger.Log($"👆 Touch pan: offset ({_panOffset.X:F0}, {_panOffset.Y:F0})");
+                    // Translation만 있을 때는 ScrollViewer의 PanningMode="Both"에 맡김
+                    e.Handled = false;
                 }
-                
-                e.Handled = true;
             }
             catch (Exception ex)
             {
@@ -1312,7 +1238,7 @@ namespace ScreenshotDrag.Windows
                 }
                 else
                 {
-                    // 줌 인 상태: 기존 Transform 로직 사용 (줌 중심점, 팬 포함)
+                    // 줌 인 상태: 줌 중심점만 처리하고 팬은 ScrollViewer에 맡김
                     transformGroup = new TransformGroup();
                     
                     // 1. 먼저 줌 중심점을 원점으로 이동 (값 제한 적용)
@@ -1324,13 +1250,11 @@ namespace ScreenshotDrag.Windows
                     // 3. 다시 원래 위치로 이동 (값 제한 적용)
                     var translateBack = new TranslateTransform(zoomCenterX, zoomCenterY);
                     
-                    // 4. 팬 오프셋 적용 (값 제한 적용)
-                    var panTransform = new TranslateTransform(panOffsetX, panOffsetY);
+                    // 팬은 ScrollViewer의 PanningMode="Both"가 처리
                 
                 transformGroup.Children.Add(translateToOrigin);
                 transformGroup.Children.Add(scaleTransform);
                 transformGroup.Children.Add(translateBack);
-                transformGroup.Children.Add(panTransform);
                 }
                 
                 // 초기 상태에서는 EditorCanvas에 Transform 적용하여 Canvas 전체를 스케일링
@@ -1366,6 +1290,44 @@ namespace ScreenshotDrag.Windows
                 
                 // 줌 레벨 변경 시 캔버스 크기 업데이트
                 UpdateCanvasSize();
+                
+                // 스크롤 상태 강제 업데이트 (ScrollViewer가 스크롤 가능한 영역을 제대로 감지하도록)
+                this.Dispatcher.BeginInvoke(new Action(() =>
+                {
+                    try
+                    {
+                        var scrollViewer = this.FindName("ImageScrollViewer") as ScrollViewer;
+                        if (scrollViewer != null && _zoomLevel > _initialZoomLevel && _workingBitmap != null)
+                        {
+                            // ScrollViewer의 스크롤 가능한 범위를 강제로 업데이트
+                            scrollViewer.UpdateLayout();
+                            
+                            // 현재 스크롤 위치 확인 및 조정
+                            double zoomedWidth = _workingBitmap.Width * _zoomLevel;
+                            double zoomedHeight = _workingBitmap.Height * _zoomLevel;
+                            
+                            // ScrollViewer의 실제 크기
+                            double viewerWidth = scrollViewer.ActualWidth;
+                            double viewerHeight = scrollViewer.ActualHeight;
+                            
+                            // 스크롤 가능한 범위 확인
+                            if (zoomedWidth > viewerWidth)
+                            {
+                                // 좌우 스크롤 가능한 경우 스크롤바 표시
+                                scrollViewer.HorizontalScrollBarVisibility = ScrollBarVisibility.Visible;
+                            }
+                            if (zoomedHeight > viewerHeight)
+                            {
+                                // 상하 스크롤 가능한 경우 스크롤바 표시
+                                scrollViewer.VerticalScrollBarVisibility = ScrollBarVisibility.Visible;
+                            }
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        FileLogger.Log($"⚠️ Failed to update scroll state: {ex.Message}");
+                    }
+                }), System.Windows.Threading.DispatcherPriority.Loaded);
                 
                 StatusText.Text = $"Zoom: {_zoomLevel:F1}x (Wheel: Zoom, Ctrl+Drag: Pan)";
             }
