@@ -1,0 +1,41 @@
+<Window x:Class="ScreenshotDrag.Windows.CaptureFlashWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="CaptureFlash"
+        WindowStyle="None"
+        AllowsTransparency="True"
+        Background="Transparent"
+        Topmost="True"
+        ShowInTaskbar="False"
+        IsHitTestVisible="False"
+        ResizeMode="NoResize">
+    <Window.Resources>
+        <Storyboard x:Key="FlashAnimation">
+            <DoubleAnimation Storyboard.TargetName="FlashOverlay"
+                           Storyboard.TargetProperty="Opacity"
+                           From="0.0"
+                           To="0.7"
+                           Duration="0:0:0.05">
+                <DoubleAnimation.EasingFunction>
+                    <QuadraticEase EasingMode="EaseOut"/>
+                </DoubleAnimation.EasingFunction>
+            </DoubleAnimation>
+            <DoubleAnimation Storyboard.TargetName="FlashOverlay"
+                           Storyboard.TargetProperty="Opacity"
+                           BeginTime="0:0:0.05"
+                           From="0.7"
+                           To="0.0"
+                           Duration="0:0:0.15">
+                <DoubleAnimation.EasingFunction>
+                    <QuadraticEase EasingMode="EaseIn"/>
+                </DoubleAnimation.EasingFunction>
+            </DoubleAnimation>
+        </Storyboard>
+    </Window.Resources>
+    <Grid>
+        <Border x:Name="FlashOverlay" 
+                Background="White" 
+                Opacity="0"/>
+    </Grid>
+</Window>
+

@@ -8,7 +8,7 @@
         ResizeMode="CanResize"
         WindowStartupLocation="Manual"
         Closing="MainWindow_Closing"
-        Icon="pack://application:,,,/appicon1.ico">
+        Icon="pack://application:,,,/appicon3.ico">
     
     <!-- Window Resources for Modern Styling -->
     <Window.Resources>

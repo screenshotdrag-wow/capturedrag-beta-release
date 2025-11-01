@@ -1887,23 +1887,23 @@ namespace ScreenshotDrag.Windows
                     string? savedFilePath = null;
                     if (!_isContinuousCaptureMode)
                     {
-                        System.Diagnostics.Debug.WriteLine($"💾 SaveToLocalFolder setting: {SettingsWindow.SaveToLocalFolder}");
-                        if (SettingsWindow.SaveToLocalFolder)
+                    System.Diagnostics.Debug.WriteLine($"💾 SaveToLocalFolder setting: {SettingsWindow.SaveToLocalFolder}");
+                    if (SettingsWindow.SaveToLocalFolder)
+                    {
+                        System.Diagnostics.Debug.WriteLine("💾 Attempting to save screenshot to folder...");
+                        savedFilePath = SaveScreenshotToFolder(finalBitmap);
+                        if (savedFilePath != null)
                         {
-                            System.Diagnostics.Debug.WriteLine("💾 Attempting to save screenshot to folder...");
-                            savedFilePath = SaveScreenshotToFolder(finalBitmap);
-                            if (savedFilePath != null)
-                            {
-                                System.Diagnostics.Debug.WriteLine($"✅ Screenshot saved successfully to: {savedFilePath}");
-                            }
-                            else
-                            {
-                                System.Diagnostics.Debug.WriteLine("❌ Failed to save screenshot to folder");
-                            }
+                            System.Diagnostics.Debug.WriteLine($"✅ Screenshot saved successfully to: {savedFilePath}");
                         }
                         else
                         {
-                            System.Diagnostics.Debug.WriteLine("⏭️ Auto-save is disabled, skipping folder save");
+                            System.Diagnostics.Debug.WriteLine("❌ Failed to save screenshot to folder");
+                        }
+                    }
+                    else
+                    {
+                        System.Diagnostics.Debug.WriteLine("⏭️ Auto-save is disabled, skipping folder save");
                         }
                     }
                     else
@@ -1947,7 +1947,7 @@ namespace ScreenshotDrag.Windows
                         if (_captureToolbar == null || !_captureToolbar.IsVisible)
                         {
                             System.Diagnostics.Debug.WriteLine("🔄 Showing toolbar after first capture");
-                            ShowCaptureToolbar();
+                        ShowCaptureToolbar();
                         }
                         else
                         {
@@ -4246,9 +4246,9 @@ namespace ScreenshotDrag.Windows
 
         
         private void SelectTextInTargetWindow(IntPtr targetWindow)
-        {
-            try
-            {
+                    {
+                        try
+                        {
                 // 이전 예약된 작업 취소 (새로운 드롭이 시작되면 이전 작업은 무시)
                 if (_selectTextCancellationTokenSource != null)
                 {
@@ -4262,9 +4262,9 @@ namespace ScreenshotDrag.Windows
                 if (targetWindow == IntPtr.Zero || targetWindow == mainWindowHandle)
                 {
                     System.Diagnostics.Debug.WriteLine("⚠️ No valid target window to send key (main window or invalid)");
-                    return;
-                }
-                
+                                return;
+                            }
+                            
                 // 재시도 로직: 드롭된 앱이 포그라운드가 될 때까지 대기 후 키 전송
                 System.Threading.Tasks.Task.Run(async () =>
                 {
@@ -4311,7 +4311,7 @@ namespace ScreenshotDrag.Windows
                             System.Diagnostics.Debug.WriteLine($"❌ Failed to send key on attempt {attempt + 1}: {ex.Message}");
 #endif
                         }
-                    }
+                        }
                 });
             }
             catch (Exception ex)
@@ -4871,7 +4871,7 @@ namespace ScreenshotDrag.Windows
             
             return currentColor;
         }
-        
+
         private void UpdateSelectionNumbers()
         {
             System.Diagnostics.Debug.WriteLine($"🔢 UpdateSelectionNumbers called - SelectionOrder: [{string.Join(", ", _selectionOrder)}], SelectedIndices: [{string.Join(", ", _selectedThumbnailIndices)}], Backgrounds: {_selectionNumberBackgrounds.Count}, Numbers: {_selectionNumbers.Count}");
@@ -7109,30 +7109,122 @@ namespace ScreenshotDrag.Windows
             
             try
             {
-                // Get screen dimensions
-                var screenWidth = (int)SystemParameters.VirtualScreenWidth;
-                var screenHeight = (int)SystemParameters.VirtualScreenHeight;
-                var screenLeft = (int)SystemParameters.VirtualScreenLeft;
-                var screenTop = (int)SystemParameters.VirtualScreenTop;
+                // 모든 모니터를 먼저 확인하여 실제 전체 영역 계산
+                var allScreens = System.Windows.Forms.Screen.AllScreens;
+                System.Diagnostics.Debug.WriteLine($"🖥️ Found {allScreens.Length} screen(s)");
                 
-                System.Diagnostics.Debug.WriteLine($"🖥️ Screen bounds: {screenLeft},{screenTop} - {screenWidth}x{screenHeight}");
+                // 실제 전체 영역 계산 (모든 모니터의 Bounds를 기반으로)
+                // Bounds는 작업 표시줄을 포함한 전체 영역
+                int minX = int.MaxValue;
+                int minY = int.MaxValue;
+                int maxX = int.MinValue;
+                int maxY = int.MinValue;
+                
+                foreach (var screen in allScreens)
+                {
+                    var bounds = screen.Bounds;
+                    System.Diagnostics.Debug.WriteLine($"📺 Screen Bounds: {bounds.X},{bounds.Y} - {bounds.Width}x{bounds.Height}");
+                    
+                    minX = Math.Min(minX, bounds.X);
+                    minY = Math.Min(minY, bounds.Y);
+                    maxX = Math.Max(maxX, bounds.X + bounds.Width);
+                    maxY = Math.Max(maxY, bounds.Y + bounds.Height);
+                }
+                
+                // 실제 전체 화면 크기 계산
+                var screenLeft = minX;
+                var screenTop = minY;
+                var screenWidth = maxX - minX;
+                var screenHeight = maxY - minY;
+                
+                System.Diagnostics.Debug.WriteLine($"🖥️ Calculated bounds: {screenLeft},{screenTop} - {screenWidth}x{screenHeight}");
+                System.Diagnostics.Debug.WriteLine($"🖥️ SystemParameters: {SystemParameters.VirtualScreenLeft},{SystemParameters.VirtualScreenTop} - {SystemParameters.VirtualScreenWidth}x{SystemParameters.VirtualScreenHeight}");
                 
                 // Create bitmap for full screen capture
                 var fullScreenBitmap = new System.Drawing.Bitmap(screenWidth, screenHeight, System.Drawing.Imaging.PixelFormat.Format24bppRgb);
                 
-                // Capture the screen
-                using (var graphics = System.Drawing.Graphics.FromImage(fullScreenBitmap))
+                // 비트맵을 흰색으로 초기화 (배경색)
+                using (var initGraphics = System.Drawing.Graphics.FromImage(fullScreenBitmap))
                 {
-                    graphics.CopyFromScreen(
-                        screenLeft,
-                        screenTop,
-                        0, 0,
-                        new System.Drawing.Size(screenWidth, screenHeight),
-                        System.Drawing.CopyPixelOperation.SourceCopy
-                    );
+                    initGraphics.Clear(System.Drawing.Color.White);
                 }
                 
-                System.Diagnostics.Debug.WriteLine($"📸 Full screen captured successfully: {screenWidth}x{screenHeight}");
+                // 각 모니터를 개별적으로 캡처하여 합치기
+                using (var graphics = System.Drawing.Graphics.FromImage(fullScreenBitmap))
+                {
+                    BitmapHelper.SetHighQualityGraphics(graphics);
+                    
+                    // 모든 모니터를 순회하며 캡처
+                    foreach (var screen in allScreens)
+                    {
+                        var bounds = screen.Bounds;
+                        System.Diagnostics.Debug.WriteLine($"📺 Capturing screen: {bounds.X},{bounds.Y} - {bounds.Width}x{bounds.Height}");
+                        
+                        // 비트맵에서의 위치 계산 (계산된 좌표계 기준)
+                        int targetX = bounds.X - screenLeft;
+                        int targetY = bounds.Y - screenTop;
+                        
+                        System.Diagnostics.Debug.WriteLine($"📍 Target position: ({targetX},{targetY})");
+                        System.Diagnostics.Debug.WriteLine($"📐 Screen: {bounds.Width}x{bounds.Height}, Bitmap: {screenWidth}x{screenHeight}");
+                        System.Diagnostics.Debug.WriteLine($"📐 Final bounds check: X={targetX + bounds.Width}/{screenWidth}, Y={targetY + bounds.Height}/{screenHeight}");
+                        
+                        // 해당 모니터 영역만 캡처
+                        try
+                        {
+                            using (var screenBitmap = new System.Drawing.Bitmap(bounds.Width, bounds.Height, System.Drawing.Imaging.PixelFormat.Format24bppRgb))
+                            {
+                                using (var screenGraphics = System.Drawing.Graphics.FromImage(screenBitmap))
+                                {
+                                    BitmapHelper.SetHighQualityGraphics(screenGraphics);
+                                    
+                                    // 화면에서 해당 영역을 캡처
+                                    screenGraphics.CopyFromScreen(
+                                        bounds.X,
+                                        bounds.Y,
+                                        0, 0,
+                                        new System.Drawing.Size(bounds.Width, bounds.Height),
+                                        System.Drawing.CopyPixelOperation.SourceCopy
+                                    );
+                                    
+                                    System.Diagnostics.Debug.WriteLine($"✅ Screen captured: {bounds.Width}x{bounds.Height} pixels");
+                                }
+                                
+                                // 전체 비트맵의 올바른 위치에 배치
+                                // 원본 크기 그대로 전체를 그리기 (크기 조정 없음)
+                                graphics.DrawImage(screenBitmap, targetX, targetY);
+                                
+                                System.Diagnostics.Debug.WriteLine($"✅ Screen drawn at: ({targetX},{targetY}) with size: {bounds.Width}x{bounds.Height}");
+                            }
+                        }
+                        catch (Exception ex)
+                        {
+                            System.Diagnostics.Debug.WriteLine($"⚠️ Failed to capture screen at {bounds.X},{bounds.Y}: {ex.Message}");
+                            System.Diagnostics.Debug.WriteLine($"⚠️ Exception: {ex}");
+                        }
+                    }
+                }
+                
+                // 실제 캡처된 비트맵 크기 확인
+                System.Diagnostics.Debug.WriteLine($"📸 Full screen captured successfully: {fullScreenBitmap.Width}x{fullScreenBitmap.Height}");
+                
+                // 실제 비트맵이 제대로 생성되었는지 확인
+                if (fullScreenBitmap.Width != screenWidth || fullScreenBitmap.Height != screenHeight)
+                {
+                    System.Diagnostics.Debug.WriteLine($"⚠️ WARNING: Bitmap size mismatch! Expected: {screenWidth}x{screenHeight}, Actual: {fullScreenBitmap.Width}x{fullScreenBitmap.Height}");
+                }
+                
+                // 첫 번째 픽셀과 마지막 픽셀 색상 확인 (디버깅용)
+                try
+                {
+                    var firstPixel = fullScreenBitmap.GetPixel(0, 0);
+                    var lastPixel = fullScreenBitmap.GetPixel(fullScreenBitmap.Width - 1, fullScreenBitmap.Height - 1);
+                    System.Diagnostics.Debug.WriteLine($"🔍 First pixel (0,0): {firstPixel.R},{firstPixel.G},{firstPixel.B}");
+                    System.Diagnostics.Debug.WriteLine($"🔍 Last pixel ({fullScreenBitmap.Width-1},{fullScreenBitmap.Height-1}): {lastPixel.R},{lastPixel.G},{lastPixel.B}");
+                }
+                catch { }
+                
+                // Show flash effect before processing captured image
+                ShowCaptureFlash();
                 
                 // Process the captured image (same as other capture modes)
                 OnCaptureCompleted(this, fullScreenBitmap);
@@ -7140,11 +7232,28 @@ namespace ScreenshotDrag.Windows
             catch (Exception ex)
             {
                 System.Diagnostics.Debug.WriteLine($"⚠️ Failed to capture full screen: {ex.Message}");
+                System.Diagnostics.Debug.WriteLine($"⚠️ Exception: {ex}");
                 MessageBox.Show($"Full screen capture failed: {ex.Message}", "Error", 
                     MessageBoxButton.OK, MessageBoxImage.Error);
                 
                 // Restore main window on error
                 RestoreMainWindow();
+            }
+        }
+
+        /// <summary>
+        /// Shows a flash effect to indicate capture completion
+        /// </summary>
+        private void ShowCaptureFlash()
+        {
+            try
+            {
+                var flashWindow = new CaptureFlashWindow();
+                flashWindow.Show();
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"⚠️ Failed to show capture flash: {ex.Message}");
             }
         }
 
@@ -7244,6 +7353,9 @@ namespace ScreenshotDrag.Windows
             try
             {
                 System.Diagnostics.Debug.WriteLine("🪟 Window captured successfully");
+                
+                // Show flash effect before processing captured image
+                ShowCaptureFlash();
                 
                 // Process the captured window image
                 OnCaptureCompleted(this, capturedBitmap);

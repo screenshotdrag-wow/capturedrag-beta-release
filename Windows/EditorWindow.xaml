@@ -2,7 +2,7 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="Image Editor" 
-        Width="800" Height="700" 
+        Width="900" Height="750" 
         MinWidth="700" MinHeight="600"
         WindowStyle="ThreeDBorderWindow"
         ResizeMode="CanResize"
@@ -11,7 +11,7 @@
         Loaded="EditorWindow_Loaded"
         KeyDown="EditorWindow_KeyDown"
         IsManipulationEnabled="True"
-        Icon="pack://application:,,,/appicon1.ico">
+        Icon="pack://application:,,,/appicon3.ico">
 
 
     <Window.Resources>
@@ -330,15 +330,22 @@
         </Border>
 
         <!-- 이미지 캔버스 영역 (중앙) -->
-        <Border Grid.Row="1" Background="#E0E0E0" Padding="10">
-            <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto"
+        <Border Grid.Row="1" Background="Transparent" Padding="0">
+            <ScrollViewer Name="ImageScrollViewer" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Disabled"
                           PanningMode="None"
                           Focusable="False"
-                          PreviewMouseWheel="ScrollViewer_PreviewMouseWheel">
-                <Border Name="CanvasContainer" Background="Transparent">
+                          PreviewMouseWheel="ScrollViewer_PreviewMouseWheel"
+                          Background="Transparent"
+                          FlowDirection="RightToLeft">
+                <ScrollViewer.Resources>
+                    <Style TargetType="Grid">
+                        <Setter Property="FlowDirection" Value="LeftToRight"/>
+                    </Style>
+                </ScrollViewer.Resources>
+                <Grid Name="CanvasContainer" Background="Transparent" HorizontalAlignment="Stretch" VerticalAlignment="Stretch">
                     <Canvas Name="EditorCanvas" 
                             Background="#01FFFFFF" 
-                            ClipToBounds="True"
+                            ClipToBounds="False"
                             IsManipulationEnabled="True"
                             ManipulationDelta="EditorCanvas_ManipulationDelta"
                             MouseLeftButtonDown="EditorCanvas_MouseLeftButtonDown"
@@ -349,9 +356,11 @@
                                Canvas.Left="0" 
                                Canvas.Top="0"
                                Panel.ZIndex="0" 
-                               IsHitTestVisible="False"/>
+                               IsHitTestVisible="False"
+                               RenderOptions.BitmapScalingMode="HighQuality"
+                               RenderOptions.EdgeMode="Aliased"/>
                     </Canvas>
-                </Border>
+                </Grid>
             </ScrollViewer>
         </Border>
 
