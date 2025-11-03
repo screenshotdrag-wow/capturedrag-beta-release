@@ -9,7 +9,6 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
-using System.Windows.Media.TextFormatting;
 using System.Windows.Shell;
 using System.Windows.Threading;
 using ScreenshotDrag.Utils;
@@ -80,7 +79,6 @@ namespace ScreenshotDrag.Windows
         private readonly List<System.Windows.Controls.TextBlock> _selectionNumbers = new List<System.Windows.Controls.TextBlock>(8);
         
         // Thumbnail action buttons (outside border)
-        // Rename button removed - no longer needed
         private readonly List<System.Windows.Controls.Button> _thumbnailEditButtons = new List<System.Windows.Controls.Button>(8);
         private readonly List<System.Windows.Controls.Button> _thumbnailDeleteButtons = new List<System.Windows.Controls.Button>(8);
         
@@ -431,12 +429,20 @@ namespace ScreenshotDrag.Windows
                 var mainHwnd = new System.Windows.Interop.WindowInteropHelper(this).Handle;
                 if (mainHwnd != IntPtr.Zero)
                 {
-                    var foregroundHwnd = GetForegroundWindow();
-                    if (foregroundHwnd != mainHwnd)
+                    // WS_EX_NOACTIVATE 모드가 활성화되어 있다면 먼저 해제 (창이 클릭되었을 때 활성화되도록)
+                    IntPtr currentStyle = GetWindowLong(mainHwnd, GWL_EXSTYLE);
+                    bool wasNoActivate = (currentStyle.ToInt64() & WS_EX_NOACTIVATE) != 0;
+                    
+                    if (wasNoActivate)
                     {
-                        // Disable NOACTIVATE mode temporarily
+                        // WS_EX_NOACTIVATE 모드 해제
                         DisableNoActivateMode();
+                        System.Diagnostics.Debug.WriteLine("✅ Disabled WS_EX_NOACTIVATE mode on mouse click (Preview)");
+                    }
                         
+                    var foregroundHwnd = GetForegroundWindow();
+                    if (foregroundHwnd != mainHwnd || wasNoActivate)
+                    {
                         // Bring to front with thread input attachment
                         uint processId = 0;
                         uint foregroundThreadId = GetWindowThreadProcessId(foregroundHwnd, out processId);
@@ -453,7 +459,7 @@ namespace ScreenshotDrag.Windows
                             SetForegroundWindow(mainHwnd);
                             this.Activate();
                             this.Focus();
-                            // HWND_TOPMOST 제거 - 활성화만으로 충분하고, Deactivated 이벤트가 자연스럽게 처리
+                            // 정상적인 창 동작 유지 (Topmost 사용 안 함)
                         }
                         finally
                         {
@@ -874,10 +880,10 @@ namespace ScreenshotDrag.Windows
 
         private void OnMultiCaptureHotKeyPressed()
         {
-            // 에디터창이 열려있으면 단축키 무시
+            // ✅ 에디터 창이 열려있으면 멀티 캡처 차단 (무시)
             if (_editorWindow != null && _editorWindow.IsVisible)
             {
-                System.Diagnostics.Debug.WriteLine("⚠️ Editor window is open - ignoring hotkey");
+                System.Diagnostics.Debug.WriteLine("⚠️ Cannot start multi capture - editor window is open");
                 return;
             }
             
@@ -920,6 +926,13 @@ namespace ScreenshotDrag.Windows
 
         private void NewCaptureButton_Click(object sender, RoutedEventArgs e)
         {
+            // ✅ 에디터 창이 열려있으면 캡처 차단 (무시)
+            if (_editorWindow != null && _editorWindow.IsVisible)
+            {
+                System.Diagnostics.Debug.WriteLine("⚠️ Cannot start capture - editor window is open");
+                return;
+            }
+            
             // Single capture mode
             _isContinuousCaptureMode = false;
             
@@ -975,6 +988,13 @@ namespace ScreenshotDrag.Windows
 
         private void ContinuousCaptureButton_Click(object sender, RoutedEventArgs e)
         {
+            // ✅ 에디터 창이 열려있으면 멀티 캡처 차단 (무시)
+            if (_editorWindow != null && _editorWindow.IsVisible)
+            {
+                System.Diagnostics.Debug.WriteLine("⚠️ Cannot start multi capture - editor window is open");
+                return;
+            }
+            
             // Switch to continuous capture mode
             _isContinuousCaptureMode = true;
             // 멀티 캡쳐 모드 시작 시점의 썸네일 개수 저장 (취소 시 기존 썸네일 보존)
@@ -982,21 +1002,6 @@ namespace ScreenshotDrag.Windows
             WriteDebugLog($"🔄🔄🔄 CONTINUOUS CAPTURE MODE ENABLED - Starting with {_thumbnailCountWhenMultiCaptureStarted} existing thumbnails");
             
             // ✅ 에디터 모드 체크박스 제거됨 - 편집 버튼(🎨)만 사용
-            
-            // Close editor window completely (not just hide)
-            if (_editorWindow != null)
-            {
-                try
-                {
-                    _editorWindow.Close();
-                    _editorWindow = null;
-                    WriteDebugLog("🎨 Editor window CLOSED completely for continuous capture");
-                }
-                catch (Exception ex)
-                {
-                    System.Diagnostics.Debug.WriteLine($"⚠️ Failed to close editor window in ContinuousCaptureButton_Click: {ex.Message}");
-                }
-            }
             
             // Minimize main window, but keep Feedback window visible if present
             bool feedbackOpen = Application.Current.Windows.OfType<ScreenshotDrag.Windows.FeedbackWindow>().Any(w => w.IsVisible);
@@ -1182,14 +1187,6 @@ namespace ScreenshotDrag.Windows
             _isContinuousCaptureMode = false;
             WriteDebugLog("❌❌❌ CONTINUOUS CAPTURE MODE DISABLED");
             
-            // 에디터 모드 상태 복원 (return 문 전에 실행)
-            // ✅ 에디터 모드 체크박스 제거됨 - 편집 버튼(🎨)만 사용
-            // if (_savedEditModeState) {
-            //     EditModeCheckBox.IsChecked = true;
-            // }
-            
-            // Pre-calculate window position to avoid jump
-            
             // Position main window at top-left with margin
             var screen = System.Windows.Forms.Screen.PrimaryScreen;
             if (screen == null) 
@@ -1259,7 +1256,8 @@ namespace ScreenshotDrag.Windows
                     if (!_isContinuousCaptureMode)
                     {
                         _editorWindow.Show();
-                        _editorWindow.Activate();
+                        // 강제 활성화 제거 - 일반 창처럼 동작
+                        // _editorWindow.Activate(); 제거됨
                         WriteDebugLog($"🎨🎨🎨 EDITOR WINDOW RESTORED in HideCaptureToolbar - IsContinuousMode: {_isContinuousCaptureMode}");
                     }
                     else
@@ -1570,6 +1568,13 @@ namespace ScreenshotDrag.Windows
 
         public void StartCapture()
         {
+            // ✅ 에디터 창이 열려있으면 캡처 차단 (무시)
+            if (_editorWindow != null && _editorWindow.IsVisible)
+            {
+                System.Diagnostics.Debug.WriteLine("⚠️ Cannot start capture - editor window is open");
+                return;
+            }
+            
             System.Diagnostics.Debug.WriteLine($"📷 Starting capture - Mode: {_currentCaptureMode}");
             System.Diagnostics.Debug.WriteLine($"📷 Current capture mode enum value: {(int)_currentCaptureMode}");
             
@@ -1922,12 +1927,6 @@ namespace ScreenshotDrag.Windows
                     if (_isContinuousCaptureMode)
                     {
                         System.Diagnostics.Debug.WriteLine("🔄 Continuous capture: Starting next capture");
-                        
-                        // Thumbnail preview removed - using counter display instead
-                        // if (_captureToolbar != null)
-                        // {
-                        //     _captureToolbar.AddImagePreview(finalBitmap);
-                        // }
                         
                         // Hide editor window immediately before showing toolbar
                         if (_editorWindow != null && _editorWindow.IsVisible)
@@ -2345,6 +2344,14 @@ namespace ScreenshotDrag.Windows
 
                 // ==================== DELETE BUTTON EVENT (SIMPLE!) ====================
                 deleteBtn.PreviewMouseLeftButtonDown += (s, e) => {
+                    // ✅ 에디터 창이 열려있으면 삭제 차단 (무시)
+                    if (_editorWindow != null && _editorWindow.IsVisible)
+                    {
+                        e.Handled = true;
+                        System.Diagnostics.Debug.WriteLine("⚠️ Cannot delete thumbnail - editor window is open");
+                        return;
+                    }
+                    
                     System.Diagnostics.Debug.WriteLine("🗑️ DELETE PreviewMouseLeftButtonDown");
                     e.Handled = true;
                     
@@ -2353,6 +2360,14 @@ namespace ScreenshotDrag.Windows
                 };
                 
                 deleteBtn.MouseLeftButtonDown += (s, e) => {
+                    // ✅ 에디터 창이 열려있으면 삭제 차단 (무시)
+                    if (_editorWindow != null && _editorWindow.IsVisible)
+                    {
+                        e.Handled = true;
+                        System.Diagnostics.Debug.WriteLine("⚠️ Cannot delete thumbnail - editor window is open");
+                        return;
+                    }
+                    
                     System.Diagnostics.Debug.WriteLine("🗑️ DELETE MouseLeftButtonDown");
                     e.Handled = true;
                     
@@ -2361,6 +2376,14 @@ namespace ScreenshotDrag.Windows
                 };
                 
                 deleteBtn.Click += (s, e) => {
+                    // ✅ 에디터 창이 열려있으면 삭제 차단 (무시)
+                    if (_editorWindow != null && _editorWindow.IsVisible)
+                    {
+                        e.Handled = true;
+                        System.Diagnostics.Debug.WriteLine("⚠️ Cannot delete thumbnail - editor window is open");
+                        return;
+                    }
+                    
                     System.Diagnostics.Debug.WriteLine("🗑️ DELETE Click");
                     e.Handled = true;
                     
@@ -2381,6 +2404,14 @@ namespace ScreenshotDrag.Windows
                 // PreviewMouseLeftButtonDown은 제거 - Click 이벤트만 사용
                 
                 editBtn.Click += (s, e) => {
+                    // ✅ 에디터 창이 이미 열려있으면 편집 버튼 클릭 차단 (무시)
+                    if (_editorWindow != null && _editorWindow.IsVisible)
+                    {
+                        e.Handled = true;
+                        System.Diagnostics.Debug.WriteLine("⚠️ Cannot open editor - editor window is already open");
+                        return;
+                    }
+                    
                     System.Diagnostics.Debug.WriteLine("🎨 EDIT Click");
                     e.Handled = true;
                     
@@ -2448,6 +2479,12 @@ namespace ScreenshotDrag.Windows
                 
                 // 썸네일 호버 시 버튼 표시/숨김 (지연 표시)
                 borderContainer.MouseEnter += (s, e) => {
+                    // ✅ 에디터 창이 열려있으면 호버 기능 차단 (무시)
+                    if (_editorWindow != null && _editorWindow.IsVisible)
+                    {
+                        return;
+                    }
+                    
                     var idx = _thumbnailBorders.IndexOf(borderContainer);
                     if (idx >= 0 && idx < _thumbnailEditButtons.Count && idx < _thumbnailDeleteButtons.Count)
                     {
@@ -2513,6 +2550,12 @@ namespace ScreenshotDrag.Windows
                 };
                 
                 borderContainer.MouseLeave += (s, e) => {
+                    // ✅ 에디터 창이 열려있으면 호버 기능 차단 (무시)
+                    if (_editorWindow != null && _editorWindow.IsVisible)
+                    {
+                        return;
+                    }
+                    
                     var idx = _thumbnailBorders.IndexOf(borderContainer);
                     if (idx >= 0 && idx < _thumbnailEditButtons.Count && idx < _thumbnailDeleteButtons.Count)
                     {
@@ -2627,16 +2670,38 @@ namespace ScreenshotDrag.Windows
                     }
                 };
                 
-                // 버튼 위에 마우스가 있을 때도 유지되도록
+                // 버튼 위에 마우스가 있을 때도 호버 효과 유지
                 editBtn.MouseEnter += (s, e) => {
                     var idx = _thumbnailEditButtons.IndexOf(editBtn);
-                    if (idx >= 0 && idx < _thumbnailDeleteButtons.Count)
+                    if (idx >= 0 && idx < _thumbnailDeleteButtons.Count && idx < _thumbnailBorders.Count)
                     {
                         // 선택된 썸네일이거나 드래그 중이면 호버 버튼 표시하지 않음
                         if (_selectedThumbnailIndices.Contains(idx) || _isDraggingThumbnail)
                         {
                             System.Diagnostics.Debug.WriteLine($"🚫 Edit button hover disabled - Selected: {_selectedThumbnailIndices.Contains(idx)}, Dragging: {_isDraggingThumbnail}");
                             return;
+                        }
+                        
+                        // 연한 파란색 호버 효과 유지 (버튼으로 이동해도 호버 효과 유지)
+                        if (!_selectedThumbnailIndices.Contains(idx))
+                        {
+                            var border = _thumbnailBorders[idx];
+                            border.BorderBrush = _cachedBlueBrush;
+                            border.BorderThickness = _cachedThickness4;
+                            border.Effect = new System.Windows.Media.Effects.DropShadowEffect
+                            {
+                                Color = System.Windows.Media.Color.FromArgb(255, 59, 130, 246),
+                                BlurRadius = 8,
+                                ShadowDepth = 0,
+                                Opacity = 0.7
+                            };
+                        }
+                        // thumbnailGrid에서 hoverOverlay 찾기 (ZIndex 5인 Border)
+                        var overlay = thumbnailGrid.Children.Cast<System.Windows.UIElement>()
+                            .FirstOrDefault(c => System.Windows.Controls.Panel.GetZIndex(c) == 5 && c is System.Windows.Controls.Border);
+                        if (overlay is System.Windows.Controls.Border hoverOverlayBorder)
+                        {
+                            hoverOverlayBorder.Background = _cachedBlueOverlayBrush;
                         }
                         
                         // 숨김 타이머 취소 (버튼 위에 마우스가 있으면 숨김 취소)
@@ -2662,13 +2727,35 @@ namespace ScreenshotDrag.Windows
                 
                 deleteBtn.MouseEnter += (s, e) => {
                     var idx = _thumbnailDeleteButtons.IndexOf(deleteBtn);
-                    if (idx >= 0 && idx < _thumbnailEditButtons.Count)
+                    if (idx >= 0 && idx < _thumbnailEditButtons.Count && idx < _thumbnailBorders.Count)
                     {
                         // 선택된 썸네일이거나 드래그 중이면 호버 버튼 표시하지 않음
                         if (_selectedThumbnailIndices.Contains(idx) || _isDraggingThumbnail)
                         {
                             System.Diagnostics.Debug.WriteLine($"🚫 Delete button hover disabled - Selected: {_selectedThumbnailIndices.Contains(idx)}, Dragging: {_isDraggingThumbnail}");
                             return;
+                        }
+                        
+                        // 연한 파란색 호버 효과 유지 (버튼으로 이동해도 호버 효과 유지)
+                        if (!_selectedThumbnailIndices.Contains(idx))
+                        {
+                            var border = _thumbnailBorders[idx];
+                            border.BorderBrush = _cachedBlueBrush;
+                            border.BorderThickness = _cachedThickness4;
+                            border.Effect = new System.Windows.Media.Effects.DropShadowEffect
+                            {
+                                Color = System.Windows.Media.Color.FromArgb(255, 59, 130, 246),
+                                BlurRadius = 8,
+                                ShadowDepth = 0,
+                                Opacity = 0.7
+                            };
+                        }
+                        // thumbnailGrid에서 hoverOverlay 찾기 (ZIndex 5인 Border)
+                        var overlay = thumbnailGrid.Children.Cast<System.Windows.UIElement>()
+                            .FirstOrDefault(c => System.Windows.Controls.Panel.GetZIndex(c) == 5 && c is System.Windows.Controls.Border);
+                        if (overlay is System.Windows.Controls.Border hoverOverlayBorder)
+                        {
+                            hoverOverlayBorder.Background = _cachedBlueOverlayBrush;
                         }
                         
                         // 숨김 타이머 취소 (버튼 위에 마우스가 있으면 숨김 취소)
@@ -2710,6 +2797,22 @@ namespace ScreenshotDrag.Windows
                         // 썸네일 위에 없으면 지연 후 숨김
                         if (!borderContainerBounds.Contains(mousePos))
                         {
+                            // 연한 파란색 호버 효과 제거 (썸네일 위에 없으면)
+                            if (!_selectedThumbnailIndices.Contains(idx))
+                            {
+                                var border = _thumbnailBorders[idx];
+                                border.BorderBrush = System.Windows.Media.Brushes.Transparent;
+                                border.BorderThickness = _cachedThickness1;
+                                border.Effect = null;
+                            }
+                            // thumbnailGrid에서 hoverOverlay 찾기 (ZIndex 5인 Border)
+                            var overlay = thumbnailGrid.Children.Cast<System.Windows.UIElement>()
+                                .FirstOrDefault(c => System.Windows.Controls.Panel.GetZIndex(c) == 5 && c is System.Windows.Controls.Border);
+                            if (overlay is System.Windows.Controls.Border hoverOverlayBorder)
+                            {
+                                hoverOverlayBorder.Background = System.Windows.Media.Brushes.Transparent;
+                            }
+                            
                             // 표시 타이머 취소 (마우스가 떠났으므로 더 이상 표시하지 않음)
                             if (_thumbnailHoverShowTimers.ContainsKey(idx))
                             {
@@ -2761,6 +2864,22 @@ namespace ScreenshotDrag.Windows
                                     {
                                         _thumbnailEditButtons[timerIdx].Visibility = System.Windows.Visibility.Collapsed;
                                         _thumbnailDeleteButtons[timerIdx].Visibility = System.Windows.Visibility.Collapsed;
+                                        
+                                        // 호버 효과도 제거
+                                        if (!_selectedThumbnailIndices.Contains(timerIdx))
+                                        {
+                                            var border = _thumbnailBorders[timerIdx];
+                                            border.BorderBrush = System.Windows.Media.Brushes.Transparent;
+                                            border.BorderThickness = _cachedThickness1;
+                                            border.Effect = null;
+                                        }
+                                        // thumbnailGrid에서 hoverOverlay 찾기 (ZIndex 5인 Border)
+                                        var overlay = thumbnailGrid.Children.Cast<System.Windows.UIElement>()
+                                            .FirstOrDefault(c => System.Windows.Controls.Panel.GetZIndex(c) == 5 && c is System.Windows.Controls.Border);
+                                        if (overlay is System.Windows.Controls.Border hoverOverlayBorder)
+                                        {
+                                            hoverOverlayBorder.Background = System.Windows.Media.Brushes.Transparent;
+                                        }
                                     }
                                 }
                                 
@@ -2790,6 +2909,22 @@ namespace ScreenshotDrag.Windows
                         // 썸네일 위에 없으면 지연 후 숨김
                         if (!borderContainerBounds.Contains(mousePos))
                         {
+                            // 연한 파란색 호버 효과 제거 (썸네일 위에 없으면)
+                            if (!_selectedThumbnailIndices.Contains(idx))
+                            {
+                                var border = _thumbnailBorders[idx];
+                                border.BorderBrush = System.Windows.Media.Brushes.Transparent;
+                                border.BorderThickness = _cachedThickness1;
+                                border.Effect = null;
+                            }
+                            // thumbnailGrid에서 hoverOverlay 찾기 (ZIndex 5인 Border)
+                            var overlay = thumbnailGrid.Children.Cast<System.Windows.UIElement>()
+                                .FirstOrDefault(c => System.Windows.Controls.Panel.GetZIndex(c) == 5 && c is System.Windows.Controls.Border);
+                            if (overlay is System.Windows.Controls.Border hoverOverlayBorder)
+                            {
+                                hoverOverlayBorder.Background = System.Windows.Media.Brushes.Transparent;
+                            }
+                            
                             // 표시 타이머 취소 (마우스가 떠났으므로 더 이상 표시하지 않음)
                             if (_thumbnailHoverShowTimers.ContainsKey(idx))
                             {
@@ -2841,6 +2976,22 @@ namespace ScreenshotDrag.Windows
                                     {
                                         _thumbnailEditButtons[timerIdx].Visibility = System.Windows.Visibility.Collapsed;
                                         _thumbnailDeleteButtons[timerIdx].Visibility = System.Windows.Visibility.Collapsed;
+                                        
+                                        // 호버 효과도 제거
+                                        if (!_selectedThumbnailIndices.Contains(timerIdx))
+                                        {
+                                            var border = _thumbnailBorders[timerIdx];
+                                            border.BorderBrush = System.Windows.Media.Brushes.Transparent;
+                                            border.BorderThickness = _cachedThickness1;
+                                            border.Effect = null;
+                                        }
+                                        // thumbnailGrid에서 hoverOverlay 찾기 (ZIndex 5인 Border)
+                                        var overlay = thumbnailGrid.Children.Cast<System.Windows.UIElement>()
+                                            .FirstOrDefault(c => System.Windows.Controls.Panel.GetZIndex(c) == 5 && c is System.Windows.Controls.Border);
+                                        if (overlay is System.Windows.Controls.Border hoverOverlayBorder)
+                                        {
+                                            hoverOverlayBorder.Background = System.Windows.Media.Brushes.Transparent;
+                                        }
                                     }
                                 }
                                 
@@ -2878,6 +3029,12 @@ namespace ScreenshotDrag.Windows
                 
                 // Add visual feedback for better UX - show overlay on hover
                 borderContainer.MouseEnter += (s, e) => {
+                    // ✅ 에디터 창이 열려있으면 호버 기능 차단 (무시)
+                    if (_editorWindow != null && _editorWindow.IsVisible)
+                    {
+                        return;
+                    }
+                    
                     var idx = _thumbnailBorders.IndexOf(borderContainer);
                     
                     // ✅ 선택된 썸네일은 호버 시에도 변화 없음 (단순화)
@@ -2908,6 +3065,12 @@ namespace ScreenshotDrag.Windows
                 }; 
                 
                 borderContainer.MouseLeave += (s, e) => {
+                    // ✅ 에디터 창이 열려있으면 호버 기능 차단 (무시)
+                    if (_editorWindow != null && _editorWindow.IsVisible)
+                    {
+                        return;
+                    }
+                    
                     var idx = _thumbnailBorders.IndexOf(borderContainer);
                     
                     // 버튼 위에 마우스가 있는지 확인 (버튼 위에 있으면 호버 테두리 유지)
@@ -2966,6 +3129,14 @@ namespace ScreenshotDrag.Windows
                 
                 // Add click event handler for thumbnail selection
                 borderContainer.PreviewMouseLeftButtonDown += (s, e) => {
+                    // ✅ 에디터 창이 열려있으면 썸네일 클릭 차단 (무시)
+                    if (_editorWindow != null && _editorWindow.IsVisible)
+                    {
+                        e.Handled = true;
+                        System.Diagnostics.Debug.WriteLine("⚠️ Cannot interact with thumbnail - editor window is open");
+                        return;
+                    }
+                    
                     var pos = e.GetPosition(borderContainer);
                     System.Diagnostics.Debug.WriteLine($"📷 BorderContainer PreviewMouseLeftButtonDown - Position: ({pos.X:F0}, {pos.Y:F0}), OriginalSource: {e.OriginalSource?.GetType().Name}");
                     
@@ -3056,6 +3227,12 @@ namespace ScreenshotDrag.Windows
                 };
                 
                 newImage.MouseMove += (s, e) => {
+                    // ✅ 에디터 창이 열려있으면 드래그 차단 (무시)
+                    if (_editorWindow != null && _editorWindow.IsVisible)
+                    {
+                        return;
+                    }
+                    
                     // Early exit checks for performance
                     if (e.LeftButton != System.Windows.Input.MouseButtonState.Pressed || 
                         !mouseDownPosition.HasValue)
@@ -3134,6 +3311,14 @@ namespace ScreenshotDrag.Windows
                 
                 // Add a separate click event handler for selection toggle
                 borderContainer.MouseLeftButtonUp += (s, e) => {
+                    // ✅ 에디터 창이 열려있으면 썸네일 선택 차단 (무시)
+                    if (_editorWindow != null && _editorWindow.IsVisible)
+                    {
+                        e.Handled = true;
+                        System.Diagnostics.Debug.WriteLine("⚠️ Cannot interact with thumbnail - editor window is open");
+                        return;
+                    }
+                    
                     int index = _thumbnailBorders.IndexOf(borderContainer);
                     
                     // Calculate click duration (only if time was tracked)
@@ -3222,6 +3407,13 @@ namespace ScreenshotDrag.Windows
                 
                 deleteMenuItem.Click += (s, e) => 
                 {
+                    // ✅ 에디터 창이 열려있으면 삭제 차단 (무시)
+                    if (_editorWindow != null && _editorWindow.IsVisible)
+                    {
+                        e.Handled = true;
+                        return;
+                    }
+                    
                     var idx = _thumbnailBorders.IndexOf(borderContainer);
                     if (idx >= 0)
                     {
@@ -3244,6 +3436,13 @@ namespace ScreenshotDrag.Windows
                 
                 deselectMenuItem.Click += (s, e) => 
                 {
+                    // ✅ 에디터 창이 열려있으면 선택 해제 차단 (무시)
+                    if (_editorWindow != null && _editorWindow.IsVisible)
+                    {
+                        e.Handled = true;
+                        return;
+                    }
+                    
                     var idx = _thumbnailBorders.IndexOf(borderContainer);
                     if (idx >= 0 && _selectedThumbnailIndices.Contains(idx))
                     {
@@ -3270,6 +3469,13 @@ namespace ScreenshotDrag.Windows
                 
                 copyMenuItem.Click += (s, e) => 
                 {
+                    // ✅ 에디터 창이 열려있으면 복사 차단 (무시)
+                    if (_editorWindow != null && _editorWindow.IsVisible)
+                    {
+                        e.Handled = true;
+                        return;
+                    }
+                    
                     var idx = _thumbnailBorders.IndexOf(borderContainer);
                     if (idx >= 0 && idx < _thumbnailBitmaps.Count)
                     {
@@ -3973,7 +4179,6 @@ namespace ScreenshotDrag.Windows
             _selectionOrder.Clear();
             _selectionNumberBackgrounds.Clear();
             _selectionNumbers.Clear();
-            // Rename button removed - no longer needed
             _thumbnailEditButtons.Clear();
             _thumbnailDeleteButtons.Clear();
             
@@ -4143,20 +4348,60 @@ namespace ScreenshotDrag.Windows
 
         private void MainWindow_Activated(object? sender, EventArgs e)
         {
-            // 메인창이 활성화될 때 편집창도 같은 레이어로 이동
-            // Topmost는 설정하지 않음 - 일반 창처럼 동작
+            try
+            {
+                // WS_EX_NOACTIVATE 모드가 활성화되어 있다면 해제 (창이 클릭되었을 때 활성화되도록)
+                var mainWindowHandle = GetMainWindowHandle();
+                if (mainWindowHandle != IntPtr.Zero)
+                {
+                    IntPtr currentStyle = GetWindowLong(mainWindowHandle, GWL_EXSTYLE);
+                    if ((currentStyle.ToInt64() & WS_EX_NOACTIVATE) != 0)
+                    {
+                        // WS_EX_NOACTIVATE 모드 해제하여 정상적인 창 활성화 허용
+                        DisableNoActivateMode();
+                        System.Diagnostics.Debug.WriteLine("✅ Disabled WS_EX_NOACTIVATE mode on activation");
+                    }
+                }
+                
+                // 창 상태 복원
+                if (this.WindowState == WindowState.Minimized)
+                {
+                    this.WindowState = WindowState.Normal;
+                }
+                
+                // Topmost 해제 (정상적인 창 동작)
+                if (this.Topmost)
+                {
+                    this.Topmost = false;
+                }
+                
+                // 창을 앞으로 가져오기
+                this.Activate();
+                this.Focus();
+                
+                // ✅ 우리 앱 내에서만: EditorWindow가 열려있을 때 MainWindow 활성화 처리
+                // - EditorWindow가 활성화되면 MainWindow는 흐리게 표시됨 (EditorWindow_Activated에서 처리)
+                // - MainWindow를 클릭하면 EditorWindow를 강제로 활성화하지 않고 MainWindow만 활성화
             if (_currentEditorWindow != null && _currentEditorWindow.IsVisible)
             {
                 try
                 {
-                    // 편집창을 메인창과 같은 Z-Order로 설정
-                    _currentEditorWindow.Topmost = this.Topmost;
-                    _currentEditorWindow.Activate();
+                        // EditorWindow의 Topmost를 명시적으로 해제 (정상적인 창 동작 보장)
+                        _currentEditorWindow.Topmost = false;
+                        // EditorWindow를 강제로 활성화하지 않음 - 사용자가 선택한 창이 최상단에 오도록 허용
+                        // MainWindow가 활성화되면 EditorWindow는 비활성화 상태로 유지 (다른 앱처럼)
                 }
                 catch (Exception ex)
                 {
-                    System.Diagnostics.Debug.WriteLine($"⚠️ Failed to sync editor window layer: {ex.Message}");
+                        System.Diagnostics.Debug.WriteLine($"⚠️ Failed to update editor window: {ex.Message}");
+                    }
                 }
+                
+                System.Diagnostics.Debug.WriteLine("✅ Main window activated (normal behavior)");
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"⚠️ Error in MainWindow_Activated: {ex.Message}");
             }
         }
 
@@ -4969,6 +5214,13 @@ namespace ScreenshotDrag.Windows
         {
             if (index < 0 || index >= _thumbnailBorders.Count) return;
 
+            // ✅ 에디터 창이 열려있으면 삭제 차단 (무시)
+            if (_editorWindow != null && _editorWindow.IsVisible)
+            {
+                System.Diagnostics.Debug.WriteLine($"⚠️ Cannot delete thumbnail {index} - editor window is open");
+                return;
+            }
+
             // Delete immediately without confirmation dialog
             System.Diagnostics.Debug.WriteLine($"🗑️ Deleting thumbnail at index {index}");
 
@@ -4998,7 +5250,6 @@ namespace ScreenshotDrag.Windows
             CapturedImagesPanel.Children.Remove(borderToRemove);
             
             // Remove buttons from Canvas
-            // Rename button removed - no longer needed
             if (index < _thumbnailEditButtons.Count)
             {
                 CapturedImagesPanel.Children.Remove(_thumbnailEditButtons[index]);
@@ -5014,7 +5265,6 @@ namespace ScreenshotDrag.Windows
             _thumbnailBitmaps.RemoveAt(index);
             _selectionNumberBackgrounds.RemoveAt(index);
             _selectionNumbers.RemoveAt(index);
-            // Rename button removed - no longer needed
             _thumbnailEditButtons.RemoveAt(index);
             _thumbnailDeleteButtons.RemoveAt(index);
 
@@ -5104,7 +5354,6 @@ namespace ScreenshotDrag.Windows
             System.Diagnostics.Debug.WriteLine($"✅ Thumbnail deleted. Remaining: {_thumbnailBorders.Count}");
         }
         
-        // RenameThumbnail function removed - no longer needed
 
         private void UpdateThumbnailPositions()
         {
@@ -5316,6 +5565,12 @@ namespace ScreenshotDrag.Windows
 
         private void CapturedImagesPanel_MouseLeftButtonDown(object sender, System.Windows.Input.MouseButtonEventArgs e)
         {
+            // ✅ 에디터 창이 열려있으면 범위 선택 시작 차단 (무시)
+            if (_editorWindow != null && _editorWindow.IsVisible)
+            {
+                return;
+            }
+            
             // Check if clicking on empty space (not on any thumbnail)
             var clickedElement = e.OriginalSource as System.Windows.DependencyObject;
             
@@ -5376,6 +5631,12 @@ namespace ScreenshotDrag.Windows
 
         private void CapturedImagesPanel_MouseMove(object sender, System.Windows.Input.MouseEventArgs e)
         {
+            // ✅ 에디터 창이 열려있으면 범위 선택 이동 차단 (무시)
+            if (_editorWindow != null && _editorWindow.IsVisible)
+            {
+                return;
+            }
+            
             if (!_isRangeSelecting || e.LeftButton != System.Windows.Input.MouseButtonState.Pressed)
                 return;
             
@@ -5399,6 +5660,12 @@ namespace ScreenshotDrag.Windows
 
         private void CapturedImagesPanel_MouseLeftButtonUp(object sender, System.Windows.Input.MouseButtonEventArgs e)
         {
+            // ✅ 에디터 창이 열려있으면 범위 선택 차단 (무시)
+            if (_editorWindow != null && _editorWindow.IsVisible)
+            {
+                return;
+            }
+            
             if (!_isRangeSelecting)
                 return;
             
@@ -6014,11 +6281,13 @@ namespace ScreenshotDrag.Windows
             if (_editorWindow.Left < 0) _editorWindow.Left = 10;
             if (_editorWindow.Top < 0) _editorWindow.Top = 10;
             
+            // 위치만 업데이트, 강제 활성화하지 않음 (일반 창처럼 동작)
             // 연속 캡처 모드에서는 창을 활성화하지 않음
-            if (!_isContinuousCaptureMode)
-            {
-                _editorWindow.Activate();
-            }
+            // 일반 모드에서도 강제 활성화 제거 - 사용자가 직접 클릭할 때 활성화되도록
+            // if (!_isContinuousCaptureMode)
+            // {
+            //     _editorWindow.Activate();
+            // }
         }
         
         #endregion
@@ -6058,7 +6327,7 @@ namespace ScreenshotDrag.Windows
             _editorWindow.Closed += (s, e) =>
             {
                 // 메인창 다시 활성화 (불투명도 복원)
-                this.Opacity = 1.0;
+                this.Opacity = 1.0;  // 완전 불투명으로 복원
                 this.Activate();  // 메인창 활성화
                 this.Focus();
                 
@@ -6074,12 +6343,14 @@ namespace ScreenshotDrag.Windows
                 FileLogger.Log("📝 Reset editing thumbnail index");
             };
             
-            // Set position before showing
-            _editorWindow.Left = this.Left + this.ActualWidth + 10; // 10px gap from main window
-            _editorWindow.Top = this.Top; // Same vertical position as main window
-            _editorWindow.WindowStartupLocation = WindowStartupLocation.Manual;
+            // ✅ 위치는 생성자에서 이미 중앙으로 설정되었으므로 재설정하지 않음
+            // 창이 오른쪽으로 튀었다가 가운데로 오는 현상을 방지하기 위해
+            // 생성자에서 CalculateAndSetInitialWindowSizeAndPosition()으로 이미 확정됨
             
-            // 에디터를 메인창의 자식 창으로 설정하여 항상 앞에 나타나도록
+            // ✅ 우리 앱 내에서만: EditorWindow를 MainWindow의 Owner로 설정
+            // - EditorWindow가 항상 MainWindow보다 앞에 표시됨
+            // - MainWindow가 최소화되면 EditorWindow도 함께 최소화됨
+            // - 하지만 외부 앱(Word, Chrome 등)을 클릭하면 EditorWindow는 일반 창처럼 전환됨
             _editorWindow.Owner = this;
             
             // ✅ 도구 준비 완료 이벤트 구독
@@ -6089,16 +6360,10 @@ namespace ScreenshotDrag.Windows
                 
                 if (isReady)
                 {
-                    // 도구가 준비되었으면 창 표시 및 자연스럽게 활성화
+                    // 도구가 준비되었으면 창만 표시 (일반 창처럼 자연스럽게 동작)
                     _editorWindow.Dispatcher.BeginInvoke(new Action(() =>
                     {
-                        System.Diagnostics.Debug.WriteLine("✅ Editor tools are ready, activating window");
-                        
-                        // 자연스러운 활성화 (Topmost 트릭 제거)
-                        _editorWindow.Activate();
-                        _editorWindow.Focus();
-                        
-                        System.Diagnostics.Debug.WriteLine("✅ Editor window activated");
+                        System.Diagnostics.Debug.WriteLine("✅ Editor tools are ready, window shown");
                     }), System.Windows.Threading.DispatcherPriority.Loaded);
                 }
                 else
@@ -6120,8 +6385,6 @@ namespace ScreenshotDrag.Windows
             FileLogger.Log("✅ Editor window shown, waiting for tools to be ready...");
         }
         
-        // ✅ OpenEditorWindow() 메서드 제거됨 - 이제 편집 버튼(🎨)으로만 에디터 열기
-        
         public void RestoreEditorWindow()
         {
             // 연속 캡처 모드에서는 편집창을 복원하지 않음
@@ -6131,12 +6394,13 @@ namespace ScreenshotDrag.Windows
                 return;
             }
             
-            // 편집 창이 숨겨져 있으면 복원
+            // 편집 창이 숨겨져 있으면 복원 (강제 활성화 없이)
             if (_editorWindow != null && !_editorWindow.IsVisible)
             {
                 _editorWindow.Show();
-                _editorWindow.Activate();
-                System.Diagnostics.Debug.WriteLine("🎨 Editor window restored in RestoreEditorWindow");
+                // 강제 활성화 제거 - 일반 창처럼 동작
+                // _editorWindow.Activate(); 제거됨
+                System.Diagnostics.Debug.WriteLine("🎨 Editor window restored in RestoreEditorWindow (no forced activation)");
             }
         }
         
@@ -6294,15 +6558,8 @@ namespace ScreenshotDrag.Windows
                     e.Effects = System.Windows.DragDropEffects.Copy;
                     e.Handled = true;
                     
-                // Enhanced visual feedback for drag over - deep blue
-                var canvas = sender as Canvas;
-                if (canvas != null)
-                {
-                    canvas.Background = new System.Windows.Media.LinearGradientBrush(
-                        System.Windows.Media.Color.FromArgb(255, 30, 58, 138), // Deep blue
-                        System.Windows.Media.Color.FromArgb(255, 30, 64, 175), // Stronger blue
-                        45.0);
-                }
+                    // ✅ Canvas 배경은 Transparent 유지 (부모 Border의 배경이 보이도록)
+                    // 드래그 오버 시 배경색 변경 제거 - 부모 Border 배경 유지
                     return;
                 }
             }
@@ -6316,15 +6573,8 @@ namespace ScreenshotDrag.Windows
         {
             try
             {
-            // Restore original background after drop - deep blue colors
-            var canvas = sender as Canvas;
-            if (canvas != null)
-            {
-                canvas.Background = new System.Windows.Media.LinearGradientBrush(
-                    System.Windows.Media.Color.FromArgb(255, 30, 58, 138), // #1E3A8A
-                    System.Windows.Media.Color.FromArgb(255, 30, 64, 175), // #1E40AF
-                    45.0);
-            }
+            // ✅ Canvas 배경은 Transparent 유지 (부모 Border의 배경이 보이도록)
+            // 드롭 후 배경색 변경 제거 - 부모 Border 배경 유지
                 
                 if (e.Data.GetDataPresent(System.Windows.DataFormats.FileDrop))
                 {
@@ -6560,8 +6810,8 @@ namespace ScreenshotDrag.Windows
                     }
                 }
                 
-                // Force UI update
-                System.Windows.Forms.Application.DoEvents();
+                // ✅ DoEvents 제거 - WPF와 Windows Forms 메시지 루프 충돌로 인한 트레이 아이콘 사라짐 문제 해결
+                // WPF Dispatcher로 처리하므로 DoEvents 불필요
             }
             catch (Exception ex)
             {
@@ -7183,8 +7433,8 @@ namespace ScreenshotDrag.Windows
                                         bounds.Y,
                                         0, 0,
                                         new System.Drawing.Size(bounds.Width, bounds.Height),
-                                        System.Drawing.CopyPixelOperation.SourceCopy
-                                    );
+                        System.Drawing.CopyPixelOperation.SourceCopy
+                    );
                                     
                                     System.Diagnostics.Debug.WriteLine($"✅ Screen captured: {bounds.Width}x{bounds.Height} pixels");
                                 }

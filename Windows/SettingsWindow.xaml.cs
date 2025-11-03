@@ -390,21 +390,21 @@ namespace ScreenshotDrag.Windows
             // 값 범위: 10 (최소) ~ 100 (최대)
             // 10: 초록색, 55: 노란색, 100: 빨간색
             if (value <= 10)
-            {
+                {
                 // 초록색
                 currentColor = Color.FromRgb(16, 185, 129); // #10B981
                 currentColor2 = Color.FromRgb(5, 150, 105); // #059669
                 currentLight = Color.FromRgb(236, 253, 245); // #ECFDF5
                 currentBorder = Color.FromRgb(16, 185, 129); // #10B981
-            }
+                }
             else if (value >= 100)
-            {
+                {
                 // 빨간색
                 currentColor = Color.FromRgb(239, 68, 68); // #EF4444
                 currentColor2 = Color.FromRgb(220, 38, 38); // #DC2626
                 currentLight = Color.FromRgb(254, 242, 242); // #FEF2F2
                 currentBorder = Color.FromRgb(239, 68, 68); // #EF4444
-            }
+                }
             else
             {
                 // 중간값: 보간 계산
@@ -472,27 +472,27 @@ namespace ScreenshotDrag.Windows
                 buttonGradient.GradientStops.Add(new GradientStop(currentColor, 0));
                 buttonGradient.GradientStops.Add(new GradientStop(currentColor2, 1));
                 
-                if (DecreaseCaptureButton != null)
-                {
+                    if (DecreaseCaptureButton != null)
+                    {
                     DecreaseCaptureButton.Background = buttonGradient;
-                    DecreaseCaptureButton.Foreground = new SolidColorBrush(Colors.White);
+                        DecreaseCaptureButton.Foreground = new SolidColorBrush(Colors.White);
                     DecreaseCaptureButton.BorderBrush = new SolidColorBrush(currentBorder);
-                }
-                if (IncreaseCaptureButton != null)
-                {
+                    }
+                    if (IncreaseCaptureButton != null)
+                    {
                     IncreaseCaptureButton.Background = buttonGradient;
-                    IncreaseCaptureButton.Foreground = new SolidColorBrush(Colors.White);
+                        IncreaseCaptureButton.Foreground = new SolidColorBrush(Colors.White);
                     IncreaseCaptureButton.BorderBrush = new SolidColorBrush(currentBorder);
                 }
             }
             
             // +/- 버튼 활성화 상태 업데이트
-            if (DecreaseCaptureButton != null)
-            {
+                    if (DecreaseCaptureButton != null)
+                    {
                 DecreaseCaptureButton.IsEnabled = value > 10;
-            }
-            if (IncreaseCaptureButton != null)
-            {
+                    }
+                    if (IncreaseCaptureButton != null)
+                    {
                 IncreaseCaptureButton.IsEnabled = value < 150;
             }
         }
@@ -501,7 +501,7 @@ namespace ScreenshotDrag.Windows
         /// 두 색상 사이를 보간합니다
         /// </summary>
         private Color InterpolateColor(Color color1, Color color2, double ratio)
-        {
+                {
             // Clamp ratio between 0 and 1
             ratio = Math.Max(0, Math.Min(1, ratio));
             
@@ -543,8 +543,8 @@ namespace ScreenshotDrag.Windows
                             fillBrush.BeginAnimation(SolidColorBrush.ColorProperty, colorAnimation);
                         }
                         else
-                        {
-                            ellipse.Fill = new SolidColorBrush(fillColor);
+                    {
+                        ellipse.Fill = new SolidColorBrush(fillColor);
                         }
                         
                         var strokeBrush = ellipse.Stroke as SolidColorBrush;
@@ -555,7 +555,7 @@ namespace ScreenshotDrag.Windows
                         }
                         else
                         {
-                            ellipse.Stroke = new SolidColorBrush(strokeColor);
+                        ellipse.Stroke = new SolidColorBrush(strokeColor);
                         }
                         
                         // DropShadowEffect도 색상에 맞게 업데이트 (애니메이션 없이)

@@ -467,15 +467,11 @@
                     Margin="0,5,0,0"
                     ClipToBounds="True">
                 <Border.Background>
-                    <!-- Mica-like transparent effect with subtle gradient -->
-                    <LinearGradientBrush StartPoint="0.5,0" EndPoint="0.5,1" Opacity="0.95">
-                        <GradientStop Color="#F0F5FA" Offset="0.0"/>
-                        <GradientStop Color="#E8F0F8" Offset="0.5"/>
-                        <GradientStop Color="#E0EBF5" Offset="1.0"/>
-                    </LinearGradientBrush>
+                    <!-- 밝은 회색 배경 (원래 스타일) -->
+                    <SolidColorBrush Color="#FAFAFA"/>
                 </Border.Background>
                 <Border.Effect>
-                    <DropShadowEffect Color="#3B82F6" Opacity="0.3" ShadowDepth="0" BlurRadius="20"/>
+                    <DropShadowEffect Color="#000000" Opacity="0.05" ShadowDepth="1" BlurRadius="10"/>
                 </Border.Effect>
                 <ScrollViewer Name="CapturesScrollViewer"
                               HorizontalScrollBarVisibility="Disabled"

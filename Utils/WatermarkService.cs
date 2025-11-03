@@ -37,13 +37,13 @@ namespace ScreenshotDrag.Utils
                     using (var backgroundBrush = new SolidBrush(Color.FromArgb(100, 0, 0, 0)))
                     using (var textBrush = new SolidBrush(Color.FromArgb(150, 255, 255, 255)))
                     {
-                    var textSize = graphics.MeasureString(watermarkText, font);
+                        var textSize = graphics.MeasureString(watermarkText, font);
 
                     // 워터마크가 이미지 경계 내에 완전히 들어가도록 위치 계산
                     float padding = 10f;
                     float x = originalImage.Width - textSize.Width - padding;
                     float y = originalImage.Height - textSize.Height - padding;
-                    
+
                     // 이미지 경계를 넘지 않도록 제한
                     if (x < 0) x = padding;
                     if (y < 0) y = padding;
@@ -56,10 +56,10 @@ namespace ScreenshotDrag.Utils
                     float bgWidth = Math.Min(textSize.Width + 10, originalImage.Width - bgX);
                     float bgHeight = Math.Min(textSize.Height + 4, originalImage.Height - bgY);
                     var backgroundRect = new RectangleF(bgX, bgY, bgWidth, bgHeight);
-                    graphics.FillRectangle(backgroundBrush, backgroundRect);
+                        graphics.FillRectangle(backgroundBrush, backgroundRect);
 
-                    // Main watermark text
-                    graphics.DrawString(watermarkText, font, textBrush, x, y);
+                        // Main watermark text
+                        graphics.DrawString(watermarkText, font, textBrush, x, y);
                     }
                 }
 

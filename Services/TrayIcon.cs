@@ -158,18 +158,19 @@ namespace ScreenshotDrag.Services
 
         /// <summary>
         /// Updates the tray icon with a new icon.
-        /// Disposes the current NotifyIcon and creates a new one with the provided icon.
+        /// Updates the icon without disposing and recreating the NotifyIcon to prevent flickering.
         /// </summary>
         /// <param name="icon">The new icon to display in the system tray</param>
         public void UpdateIcon(Icon icon)
         {
-            _notifyIcon?.Dispose();
-            _notifyIcon = new NotifyIcon
+            // ✅ 아이콘만 업데이트하고 NotifyIcon은 재생성하지 않음 (트레이 아이콘이 사라지지 않도록)
+            if (_notifyIcon != null && !_disposed)
             {
-                Icon = icon,
-                Text = "ScreenshotDrag - Skip Ctrl C + V. Just drag it.",
-                Visible = true
-            };
+                // ✅ Visible 상태를 보존하고 아이콘만 업데이트
+                bool wasVisible = _notifyIcon.Visible;
+                _notifyIcon.Icon = icon;
+                _notifyIcon.Visible = wasVisible; // 드래그 중에도 항상 Visible 유지
+            }
         }
 
         /// <summary>

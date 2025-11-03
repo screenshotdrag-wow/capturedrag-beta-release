@@ -2,12 +2,13 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="Image Editor" 
-        Width="900" Height="750" 
-        MinWidth="700" MinHeight="600"
+        MinWidth="900" MinHeight="600"
         WindowStyle="ThreeDBorderWindow"
         ResizeMode="CanResize"
         WindowStartupLocation="Manual"
+        WindowState="Normal"
         Background="#F5F5F5"
+        ShowActivated="True"
         Loaded="EditorWindow_Loaded"
         KeyDown="EditorWindow_KeyDown"
         IsManipulationEnabled="True"
@@ -291,6 +292,11 @@
                         <TextBlock Text="A" FontSize="16" FontWeight="Bold"/>
                     </Button>
                     
+                    <!-- 네모 도형 -->
+                    <Button Name="RectangleToolButton" Style="{StaticResource ToolButtonStyle}" Width="40" Height="40" Click="SelectTool_Click" Tag="Rectangle" ToolTip="Rectangle">
+                        <TextBlock Text="□" FontSize="16"/>
+                    </Button>
+                    
                     <!-- 모자이크 -->
                     <Button Name="MosaicToolButton" Style="{StaticResource ToolButtonStyle}" Width="40" Height="40" Click="SelectTool_Click" Tag="Mosaic" ToolTip="Mosaic">
                         <TextBlock Text="▦" FontSize="16"/>
@@ -347,6 +353,7 @@
                             Background="#01FFFFFF" 
                             ClipToBounds="False"
                             IsManipulationEnabled="True"
+                            Focusable="True"
                             ManipulationDelta="EditorCanvas_ManipulationDelta"
                             MouseLeftButtonDown="EditorCanvas_MouseLeftButtonDown"
                             MouseMove="EditorCanvas_MouseMove"
@@ -380,53 +387,361 @@
             </Border>
         </Grid>
         
-        <!-- 오른쪽 속성 패널 (매우 가늘게) -->
-        <Border Grid.Column="1" Width="56" Background="#F9FAFB" BorderBrush="#E5E7EB" BorderThickness="1,0,0,0" Padding="6,12">
+        <!-- 오른쪽 속성 패널 (디자인 통일: 상단 툴바와 동일한 스타일 + 둥근 모서리) -->
+        <!-- ✅ 상단 툴바와 수평 정렬: 상단 툴바 높이(약 61px) + 여유(9px) = 70px -->
+        <Border Grid.Column="1" Width="110" BorderBrush="#E5E7EB" BorderThickness="1,0,0,0" Padding="12,12" CornerRadius="0,10,10,0" Margin="0,70,10,10">
+            <Border.Background>
+                <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                    <GradientStop Color="#FFFFFF" Offset="0"/>
+                    <GradientStop Color="#F9FAFB" Offset="1"/>
+                </LinearGradientBrush>
+            </Border.Background>
+            <Border.Effect>
+                <DropShadowEffect Color="#000000" Opacity="0.05" ShadowDepth="2" BlurRadius="6"/>
+            </Border.Effect>
             <StackPanel Orientation="Vertical">
                 
-                <!-- 색상 선택 (세로 1열, 작게) -->
-                <StackPanel Name="ColorPropertyPanel" Orientation="Vertical" Margin="0,0,0,10" Visibility="Collapsed">
-                    <TextBlock Text="Color" FontSize="8" FontWeight="Medium" Foreground="#6B7280" Margin="0,0,0,4" HorizontalAlignment="Center"/>
-                    <StackPanel Name="PenColorPanel" Orientation="Vertical" HorizontalAlignment="Center">
-                        <Button Style="{StaticResource ColorButtonStyle}" Width="24" Height="24" Margin="0,2" Background="#FF0000" Click="ColorButton_Click" Tag="#FF0000"/>
-                        <Button Style="{StaticResource ColorButtonStyle}" Width="24" Height="24" Margin="0,2" Background="#0000FF" Click="ColorButton_Click" Tag="#0000FF"/>
-                        <Button Style="{StaticResource ColorButtonStyle}" Width="24" Height="24" Margin="0,2" Background="#00FF00" Click="ColorButton_Click" Tag="#00FF00"/>
-                        <Button Style="{StaticResource ColorButtonStyle}" Width="24" Height="24" Margin="0,2" Background="#FFFF00" Click="ColorButton_Click" Tag="#FFFF00"/>
-                        <Button Style="{StaticResource ColorButtonStyle}" Width="24" Height="24" Margin="0,2" Background="#000000" Click="ColorButton_Click" Tag="#000000"/>
-                        <Button Style="{StaticResource ColorButtonStyle}" Width="24" Height="24" Margin="0,2" Background="#FFFFFF" Click="ColorButton_Click" Tag="#FFFFFF"/>
+                <!-- 1. Pen Properties Panel (펜 도구 전용) -->
+                <StackPanel Name="PenPropertiesPanel" Orientation="Vertical" Margin="0,0,0,12" Visibility="Collapsed">
+                    <!-- 색상 -->
+                    <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
+                        <Button Name="PenColorSwatch" Width="32" Height="20" 
+                                BorderBrush="#E5E7EB" BorderThickness="1" 
+                                Cursor="Hand"
+                                Click="StrokeColorSwatch_Click"
+                                Padding="0"
+                                VerticalAlignment="Center"
+                                HorizontalContentAlignment="Stretch"
+                                VerticalContentAlignment="Stretch">
+                            <Button.Background>
+                                <SolidColorBrush x:Name="PenColorSwatchBrush" Color="#FF0000"/>
+                            </Button.Background>
+                            <Button.Template>
+                                <ControlTemplate TargetType="Button">
+                                    <Border Background="{TemplateBinding Background}"
+                                            BorderBrush="{TemplateBinding BorderBrush}"
+                                            BorderThickness="{TemplateBinding BorderThickness}"
+                                            CornerRadius="4">
+                                        <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                    </Border>
+                                </ControlTemplate>
+                            </Button.Template>
+                        </Button>
+                    </StackPanel>
+                    
+                    <!-- 두께 -->
+                    <StackPanel Orientation="Vertical" Margin="0,8,0,0">
+                        <TextBlock Text="Width" FontSize="9" FontWeight="SemiBold" Foreground="#374151" Margin="0,0,0,6" HorizontalAlignment="Left"/>
+                        <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
+                            <Slider Name="PenStrokeWidthSlider" Minimum="1" Maximum="20" Value="3" 
+                                    Width="45" Height="20"
+                                    TickFrequency="1" IsSnapToTickEnabled="True"
+                                    ValueChanged="StrokeWidthSlider_ValueChanged" 
+                                    VerticalAlignment="Center"/>
+                            <TextBox Name="PenStrokeWidthTextBox" Width="30" Height="20" 
+                                     Text="3" FontSize="9" 
+                                     TextAlignment="Center" VerticalContentAlignment="Center"
+                                     TextChanged="StrokeWidthTextBox_TextChanged"
+                                     PreviewKeyDown="StrokeWidthTextBox_PreviewKeyDown"
+                                     Margin="4,0,0,0" VerticalAlignment="Center"/>
+                            <TextBlock Text="px" FontSize="8" Foreground="#6B7280" 
+                                       VerticalAlignment="Center" Margin="3,0,0,0"/>
+                        </StackPanel>
+                        <Border Name="PenStrokePreview" Background="#FF0000" Height="12" Width="60" CornerRadius="2" Margin="0,4,0,0"/>
                     </StackPanel>
                 </StackPanel>
                 
-                <!-- 선 굵기 (세로 슬라이더, 작게) -->
-                <StackPanel Name="StrokeWidthPanel" Orientation="Vertical" Margin="0,0,0,10" Visibility="Collapsed">
-                    <TextBlock Text="Width" FontSize="8" FontWeight="Medium" Foreground="#6B7280" Margin="0,0,0,4" HorizontalAlignment="Center"/>
+                <!-- 2. Text Properties Panel (텍스트 도구 전용) -->
+                <StackPanel Name="TextPropertiesPanel" Orientation="Vertical" Margin="0,0,0,12" Visibility="Collapsed">
+                    <!-- Font Family (글꼴) -->
+                    <StackPanel Orientation="Vertical" Margin="0,0,0,8">
+                        <TextBlock Text="Font" FontSize="9" FontWeight="SemiBold" Foreground="#374151" Margin="0,0,0,4" HorizontalAlignment="Left"/>
+                        <ComboBox Name="FontFamilyComboBox" Height="22" FontSize="9" 
+                                  SelectionChanged="FontFamilyComboBox_SelectionChanged"
+                                  VerticalContentAlignment="Center"/>
+                    </StackPanel>
                     
-                    <TextBlock Name="PenStrokeWidthValue" Text="5" FontSize="9" Foreground="#374151" HorizontalAlignment="Center" FontWeight="SemiBold" Margin="0,0,0,6"/>
+                    <!-- Font Style/Weight (스타일/굵기) -->
+                    <StackPanel Orientation="Vertical" Margin="0,0,0,8">
+                        <TextBlock Text="Style" FontSize="9" FontWeight="SemiBold" Foreground="#374151" Margin="0,0,0,4" HorizontalAlignment="Left"/>
+                        <ComboBox Name="FontStyleComboBox" Height="22" FontSize="9" 
+                                  SelectionChanged="FontStyleComboBox_SelectionChanged"
+                                  VerticalContentAlignment="Center">
+                            <ComboBoxItem Content="Regular" Tag="Regular"/>
+                            <ComboBoxItem Content="Bold" Tag="Bold"/>
+                            <ComboBoxItem Content="Italic" Tag="Italic"/>
+                            <ComboBoxItem Content="Bold Italic" Tag="BoldItalic"/>
+                        </ComboBox>
+                    </StackPanel>
                     
-                    <!-- 세로 슬라이더 (더 짧게) -->
-                    <Slider Name="PenStrokeWidthSlider" Minimum="1" Maximum="20" Value="5" 
-                            TickFrequency="1" IsSnapToTickEnabled="True"
-                            ValueChanged="StrokeWidthSlider_ValueChanged" 
-                            Orientation="Vertical" Height="100" HorizontalAlignment="Center"/>
+                    <!-- Font Size (크기) -->
+                    <StackPanel Orientation="Vertical" Margin="0,0,0,8">
+                        <TextBlock Text="Size" FontSize="9" FontWeight="SemiBold" Foreground="#374151" Margin="0,0,0,6" HorizontalAlignment="Left"/>
+                        <StackPanel Orientation="Horizontal" Margin="0,0,0,0">
+                            <Slider Name="FontSizeSlider" Minimum="8" Maximum="72" Value="20" 
+                                    Width="45" Height="20"
+                                    TickFrequency="2" IsSnapToTickEnabled="True"
+                                    ValueChanged="FontSizeSlider_ValueChanged" 
+                                    VerticalAlignment="Center"/>
+                            <TextBox Name="FontSizeTextBox" Width="30" Height="20" 
+                                     Text="20" FontSize="9" 
+                                     TextAlignment="Center" VerticalContentAlignment="Center"
+                                     TextChanged="FontSizeTextBox_TextChanged"
+                                     PreviewKeyDown="FontSizeTextBox_PreviewKeyDown"
+                                     Margin="4,0,0,0" VerticalAlignment="Center"/>
+                            <TextBlock Text="px" FontSize="8" Foreground="#6B7280" 
+                                       VerticalAlignment="Center" Margin="3,0,0,0"/>
+                        </StackPanel>
+                    </StackPanel>
                     
-                    <!-- 두께 미리보기 (작게) -->
-                    <Border Name="PenStrokePreview" Background="#FF0000" Height="15" Width="40" CornerRadius="2" Margin="0,6,0,0" HorizontalAlignment="Center"/>
+                    <!-- Font Color (글자색) -->
+                    <StackPanel Orientation="Vertical" Margin="0,0,0,8">
+                        <TextBlock Text="Color" FontSize="9" FontWeight="SemiBold" Foreground="#374151" Margin="0,0,0,4" HorizontalAlignment="Left"/>
+                        <Button Name="TextFillColorSwatch" Width="32" Height="20" 
+                                BorderBrush="#E5E7EB" BorderThickness="1" 
+                                Cursor="Hand"
+                                Click="FillColorSwatch_Click"
+                                Padding="0"
+                                VerticalAlignment="Center"
+                                HorizontalContentAlignment="Stretch"
+                                VerticalContentAlignment="Stretch"
+                                HorizontalAlignment="Left">
+                            <Button.Template>
+                                <ControlTemplate TargetType="Button">
+                                    <Border Background="Transparent"
+                                            BorderBrush="{TemplateBinding BorderBrush}"
+                                            BorderThickness="{TemplateBinding BorderThickness}"
+                                            CornerRadius="4">
+                                        <Grid>
+                                            <Grid.Clip>
+                                                <RectangleGeometry Rect="0,0,32,20" RadiusX="4" RadiusY="4"/>
+                                            </Grid.Clip>
+                                            <Border>
+                                                <Border.Background>
+                                                    <DrawingBrush TileMode="Tile" Viewport="0,0,8,8" ViewportUnits="Absolute">
+                                                        <DrawingBrush.Drawing>
+                                                            <DrawingGroup>
+                                                                <GeometryDrawing>
+                                                                    <GeometryDrawing.Geometry>
+                                                                        <RectangleGeometry Rect="0,0,8,8"/>
+                                                                    </GeometryDrawing.Geometry>
+                                                                    <GeometryDrawing.Brush>
+                                                                        <SolidColorBrush Color="#E5E7EB"/>
+                                                                    </GeometryDrawing.Brush>
+                                                                </GeometryDrawing>
+                                                                <GeometryDrawing>
+                                                                    <GeometryDrawing.Geometry>
+                                                                        <RectangleGeometry Rect="0,0,4,4"/>
+                                                                    </GeometryDrawing.Geometry>
+                                                                    <GeometryDrawing.Brush>
+                                                                        <SolidColorBrush Color="#FFFFFF"/>
+                                                                    </GeometryDrawing.Brush>
+                                                                </GeometryDrawing>
+                                                                <GeometryDrawing>
+                                                                    <GeometryDrawing.Geometry>
+                                                                        <RectangleGeometry Rect="4,4,4,4"/>
+                                                                    </GeometryDrawing.Geometry>
+                                                                    <GeometryDrawing.Brush>
+                                                                        <SolidColorBrush Color="#FFFFFF"/>
+                                                                    </GeometryDrawing.Brush>
+                                                                </GeometryDrawing>
+                                                            </DrawingGroup>
+                                                        </DrawingBrush.Drawing>
+                                                    </DrawingBrush>
+                                                </Border.Background>
+                                            </Border>
+                                            <Border Name="TextFillColorSwatchBrush">
+                                                <Border.Background>
+                                                    <SolidColorBrush Color="#FFFFFF"/>
+                                                </Border.Background>
+                                            </Border>
+                                        </Grid>
+                                    </Border>
+                                </ControlTemplate>
+                            </Button.Template>
+                        </Button>
+                    </StackPanel>
+                    
+                    <!-- 글자 테두리색 (Stroke) -->
+                    <StackPanel Orientation="Vertical" Margin="0,0,0,0">
+                        <TextBlock Text="Stroke" FontSize="9" FontWeight="SemiBold" Foreground="#374151" Margin="0,0,0,4" HorizontalAlignment="Left"/>
+                        <Button Name="TextStrokeColorSwatch" Width="32" Height="20" 
+                                BorderBrush="#E5E7EB" BorderThickness="1" 
+                                Cursor="Hand"
+                                Click="StrokeColorSwatch_Click"
+                                Padding="0"
+                                VerticalAlignment="Center"
+                                HorizontalContentAlignment="Stretch"
+                                VerticalContentAlignment="Stretch"
+                                HorizontalAlignment="Left">
+                            <Button.Background>
+                                <SolidColorBrush x:Name="TextStrokeColorSwatchBrush" Color="#000000"/>
+                            </Button.Background>
+                            <Button.Template>
+                                <ControlTemplate TargetType="Button">
+                                    <Border Background="{TemplateBinding Background}"
+                                            BorderBrush="{TemplateBinding BorderBrush}"
+                                            BorderThickness="{TemplateBinding BorderThickness}"
+                                            CornerRadius="4">
+                                        <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                    </Border>
+                                </ControlTemplate>
+                            </Button.Template>
+                        </Button>
+                    </StackPanel>
                 </StackPanel>
                 
-                <!-- 폰트 크기 (세로 슬라이더, 텍스트 도구용) -->
-                <StackPanel Name="FontSizePanel" Orientation="Vertical" Margin="0,0,0,10" Visibility="Collapsed">
-                    <TextBlock Text="Size" FontSize="8" FontWeight="Medium" Foreground="#6B7280" Margin="0,0,0,4" HorizontalAlignment="Center"/>
+                <!-- 3. Shape Properties Panel (도형 전용) -->
+                <StackPanel Name="ShapePropertiesPanel" Orientation="Vertical" Margin="0,0,0,12" Visibility="Collapsed">
+                    <!-- Stroke (테두리) 섹션 -->
+                    <StackPanel Orientation="Vertical" Margin="0,0,0,8">
+                        <TextBlock Text="Stroke" FontSize="9" FontWeight="SemiBold" Foreground="#374151" Margin="0,0,0,4" HorizontalAlignment="Left"/>
+                        
+                        <!-- Stroke 색상 스와치 버튼 -->
+                        <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
+                            <Button Name="ShapeStrokeColorSwatch" Width="32" Height="20" 
+                                    BorderBrush="#E5E7EB" BorderThickness="1" 
+                                    Cursor="Hand"
+                                    Click="StrokeColorSwatch_Click"
+                                    Padding="0"
+                                    VerticalAlignment="Center"
+                                    HorizontalContentAlignment="Stretch"
+                                    VerticalContentAlignment="Stretch"
+                                    HorizontalAlignment="Left">
+                                <Button.Background>
+                                    <SolidColorBrush x:Name="ShapeStrokeColorSwatchBrush" Color="#FF0000"/>
+                                </Button.Background>
+                                <Button.Template>
+                                    <ControlTemplate TargetType="Button">
+                                        <Border Background="{TemplateBinding Background}"
+                                                BorderBrush="{TemplateBinding BorderBrush}"
+                                                BorderThickness="{TemplateBinding BorderThickness}"
+                                                CornerRadius="4">
+                                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                        </Border>
+                                    </ControlTemplate>
+                                </Button.Template>
+                            </Button>
+                        </StackPanel>
+                        
+                        <!-- Stroke 투명도 -->
+                        <StackPanel Orientation="Horizontal" Margin="0,4,0,4">
+                            <TextBlock Text="Opacity" FontSize="7" Foreground="#6B7280" VerticalAlignment="Center" Margin="0,0,4,0"/>
+                            <Slider Name="StrokeOpacitySlider" Minimum="0" Maximum="100" Value="100" 
+                                    Width="45" Height="20" 
+                                    TickFrequency="10" IsSnapToTickEnabled="True"
+                                    ValueChanged="StrokeOpacitySlider_ValueChanged" 
+                                    VerticalAlignment="Center"/>
+                            <TextBlock Name="StrokeOpacityValue" Text="100%" FontSize="7" Foreground="#374151" 
+                                       VerticalAlignment="Center" Margin="3,0,0,0" Width="28"/>
+                        </StackPanel>
+                    </StackPanel>
                     
-                    <TextBlock Name="FontSizeValue" Text="16" FontSize="9" Foreground="#374151" HorizontalAlignment="Center" FontWeight="SemiBold" Margin="0,0,0,6"/>
+                    <!-- Width (두께) 섹션 -->
+                    <StackPanel Orientation="Vertical" Margin="0,0,0,8">
+                        <TextBlock Text="Width" FontSize="9" FontWeight="SemiBold" Foreground="#374151" Margin="0,0,0,6" HorizontalAlignment="Left"/>
+                        <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
+                            <Slider Name="ShapeStrokeWidthSlider" Minimum="1" Maximum="20" Value="3" 
+                                    Width="45" Height="20"
+                                    TickFrequency="1" IsSnapToTickEnabled="True"
+                                    ValueChanged="StrokeWidthSlider_ValueChanged" 
+                                    VerticalAlignment="Center"/>
+                            <TextBox Name="ShapeStrokeWidthTextBox" Width="30" Height="20" 
+                                     Text="3" FontSize="9" 
+                                     TextAlignment="Center" VerticalContentAlignment="Center"
+                                     TextChanged="StrokeWidthTextBox_TextChanged"
+                                     PreviewKeyDown="StrokeWidthTextBox_PreviewKeyDown"
+                                     Margin="4,0,0,0" VerticalAlignment="Center"/>
+                            <TextBlock Text="px" FontSize="8" Foreground="#6B7280" 
+                                       VerticalAlignment="Center" Margin="3,0,0,0"/>
+                        </StackPanel>
+                    </StackPanel>
                     
-                    <!-- 세로 슬라이더 -->
-                    <Slider Name="FontSizeSlider" Minimum="8" Maximum="72" Value="16" 
-                            TickFrequency="2" IsSnapToTickEnabled="True"
-                            ValueChanged="FontSizeSlider_ValueChanged" 
-                            Orientation="Vertical" Height="100" HorizontalAlignment="Center"/>
-                    
-                    <!-- 폰트 크기 미리보기 -->
-                    <TextBlock Name="FontPreview" Text="A" FontSize="16" Foreground="#000000" HorizontalAlignment="Center" Margin="0,6,0,0"/>
+                    <!-- Fill (채우기) 섹션 -->
+                    <StackPanel Orientation="Vertical" Margin="0,0,0,0">
+                        <TextBlock Text="Fill" FontSize="9" FontWeight="SemiBold" Foreground="#374151" Margin="0,0,0,4" HorizontalAlignment="Left"/>
+                        
+                        <!-- Fill 색상 스와치 버튼 -->
+                        <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
+                            <Button Name="FillColorSwatch" Width="32" Height="20" 
+                                    BorderBrush="#E5E7EB" BorderThickness="1" 
+                                    Cursor="Hand"
+                                    Click="FillColorSwatch_Click"
+                                    Padding="0"
+                                    VerticalAlignment="Center"
+                                    HorizontalContentAlignment="Stretch"
+                                    VerticalContentAlignment="Stretch"
+                                    HorizontalAlignment="Left">
+                                <Button.Template>
+                                    <ControlTemplate TargetType="Button">
+                                        <Border Background="Transparent"
+                                                BorderBrush="{TemplateBinding BorderBrush}"
+                                                BorderThickness="{TemplateBinding BorderThickness}"
+                                                CornerRadius="4">
+                                            <Grid>
+                                                <Grid.Clip>
+                                                    <RectangleGeometry Rect="0,0,32,20" RadiusX="4" RadiusY="4"/>
+                                                </Grid.Clip>
+                                                <!-- 투명 패턴 배경 (FillColorSwatchBrush가 투명일 때만 표시) -->
+                                                <Border>
+                                                    <Border.Background>
+                                                        <DrawingBrush TileMode="Tile" Viewport="0,0,8,8" ViewportUnits="Absolute">
+                                                            <DrawingBrush.Drawing>
+                                                                <DrawingGroup>
+                                                                    <GeometryDrawing>
+                                                                        <GeometryDrawing.Geometry>
+                                                                            <RectangleGeometry Rect="0,0,8,8"/>
+                                                                        </GeometryDrawing.Geometry>
+                                                                        <GeometryDrawing.Brush>
+                                                                            <SolidColorBrush Color="#E5E7EB"/>
+                                                                        </GeometryDrawing.Brush>
+                                                                    </GeometryDrawing>
+                                                                    <GeometryDrawing>
+                                                                        <GeometryDrawing.Geometry>
+                                                                            <RectangleGeometry Rect="0,0,4,4"/>
+                                                                        </GeometryDrawing.Geometry>
+                                                                        <GeometryDrawing.Brush>
+                                                                            <SolidColorBrush Color="#FFFFFF"/>
+                                                                        </GeometryDrawing.Brush>
+                                                                    </GeometryDrawing>
+                                                                    <GeometryDrawing>
+                                                                        <GeometryDrawing.Geometry>
+                                                                            <RectangleGeometry Rect="4,4,4,4"/>
+                                                                        </GeometryDrawing.Geometry>
+                                                                        <GeometryDrawing.Brush>
+                                                                            <SolidColorBrush Color="#FFFFFF"/>
+                                                                        </GeometryDrawing.Brush>
+                                                                    </GeometryDrawing>
+                                                                </DrawingGroup>
+                                                            </DrawingBrush.Drawing>
+                                                        </DrawingBrush>
+                                                    </Border.Background>
+                                                </Border>
+                                                <!-- 실제 Fill 색상 스와치 (현재 선택된 색상으로 자동 업데이트) -->
+                                                <Border Name="FillColorSwatchBrush">
+                                                    <Border.Background>
+                                                        <SolidColorBrush Color="Transparent"/>
+                                                    </Border.Background>
+                                                </Border>
+                                            </Grid>
+                                        </Border>
+                                    </ControlTemplate>
+                                </Button.Template>
+                            </Button>
+                        </StackPanel>
+                        
+                        <!-- Fill 투명도 -->
+                        <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
+                            <TextBlock Text="Opacity" FontSize="7" Foreground="#6B7280" VerticalAlignment="Center" Margin="0,0,4,0"/>
+                            <Slider Name="FillOpacitySlider" Minimum="0" Maximum="100" Value="0" 
+                                    Width="45" Height="20" 
+                                    TickFrequency="10" IsSnapToTickEnabled="True"
+                                    ValueChanged="FillOpacitySlider_ValueChanged" 
+                                    VerticalAlignment="Center"/>
+                            <TextBlock Name="FillOpacityValue" Text="0%" FontSize="7" Foreground="#374151" 
+                                       VerticalAlignment="Center" Margin="3,0,0,0" Width="28"/>
+                        </StackPanel>
+                    </StackPanel>
                 </StackPanel>
                 
                 <!-- 빈 상태 메시지 -->

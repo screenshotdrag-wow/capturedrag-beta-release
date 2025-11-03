@@ -39,10 +39,10 @@
                 </Setter.Value>
             </Setter>
             <Setter Property="Effect">
-                <Setter.Value>
+                        <Setter.Value>
                     <DropShadowEffect Color="#3B82F6" Opacity="0.35" ShadowDepth="3" BlurRadius="15"/>
-                </Setter.Value>
-            </Setter>
+                        </Setter.Value>
+                    </Setter>
             <Style.Triggers>
                 <!-- 호버 효과 제거 -->
                 <Trigger Property="IsPressed" Value="True">
@@ -688,7 +688,7 @@
                             Width="100"
                             Height="36"
                             FontSize="13"
-                            FontWeight="SemiBold"
+                                           FontWeight="SemiBold"
                             Click="CaptureSaveButton_Click"
                             HorizontalAlignment="Center"
                             Margin="0,15,0,0"

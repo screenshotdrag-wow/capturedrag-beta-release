@@ -1,6 +1,7 @@
 using System;
 using System.Diagnostics;
 using System.IO;
+using System.Linq;
 using System.Runtime.InteropServices;
 using System.Threading;
 using System.Windows;
@@ -126,6 +127,14 @@ namespace ScreenshotDrag
                 {
                     if (MainWindow is Windows.MainWindow mainWin)
                     {
+                        // ✅ 에디터 창이 열려있으면 캡처 차단 (무시)
+                        var editorWindow = Application.Current.Windows.OfType<Windows.EditorWindow>().FirstOrDefault(w => w.IsVisible);
+                        if (editorWindow != null)
+                        {
+                            System.Diagnostics.Debug.WriteLine("⚠️ Cannot start capture - editor window is open");
+                            return;
+                        }
+                        
                         var selectionWindow = new Windows.SelectionOverlayWindow();
                         selectionWindow.CaptureCompleted += mainWin.OnCaptureCompleted;
                         selectionWindow.Show();

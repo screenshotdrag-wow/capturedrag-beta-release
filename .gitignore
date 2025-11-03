@@ -1,33 +1,26 @@
-# Build results
+# .NET
 bin/
 obj/
-
-# User-specific files
 *.user
+*.suo
 *.userosscache
 *.sln.docstates
 
-# Visual Studio cache/options
+# CaptureDrag.Tests는 별도 프로젝트이므로 제외
+CaptureDrag.Tests/
+
+# Visual Studio
 .vs/
-.vscode/
+*.vspscc
+*.vssscc
+.vs/
 
-# Debug logs
-*.log
-screenshotdrag_debug.log
+# Build results
+[Dd]ebug/
+[Rr]elease/
+[Bb]in/
+[Oo]bj/
 
-# Temporary files
-*.tmp
-*.temp
-
-# OS files
-Thumbs.db
-.DS_Store
-
-# Application specific
-*.exe.config
-*.dll.config
-
-# Screenshots folder (optional, uncomment if needed)
-# Screenshots/
-
-
+# Test results
+TestResults/
+[Tt]est[Rr]esult*/
