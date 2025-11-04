@@ -2941,64 +2941,75 @@ namespace ScreenshotDrag.Windows
                             _editorWindow.Close();
                         }
                         
-                        // ✅ 메모리 최적화: 원본 파일에서 비트맵 로드
-                        Bitmap? originalBitmap = null;
+                        // ★★★★★★★★★★★★★★★★★★★★★★★
+                        // ★ 파일 잠금 방지: 파일을 전혀 읽지 않고 파일 경로만 전달 ★
+                        // ★ EditorWindow가 직접 파일에서 로드하도록 함 ★
+                        // ★★★★★★★★★★★★★★★★★★★★★★★
+                        string? originalFilePath = _thumbnailFilePaths[idx];
+                        
+                        // 파일 존재 여부 확인
+                        if (string.IsNullOrEmpty(originalFilePath) || !File.Exists(originalFilePath))
+                        {
+                            System.Diagnostics.Debug.WriteLine($"❌ Original file not found for editor (index {idx})");
+                            System.Windows.MessageBox.Show(
+                                "원본 이미지 파일을 찾을 수 없습니다. 이미지가 삭제되었거나 이동되었을 수 있습니다.",
+                                "파일을 찾을 수 없음",
+                                System.Windows.MessageBoxButton.OK,
+                                System.Windows.MessageBoxImage.Warning);
+                            return;
+                        }
+                        
+                        // 파일 경로만 전달 (EditorWindow가 직접 파일에서 로드)
+                        // 임시 Bitmap을 생성하지 않음 (파일 잠금 방지)
                         try
                         {
-                            string? originalFilePath = _thumbnailFilePaths[idx];
-                            
-                            // ★ File.Exists 체크를 try-catch로 감싸기
-                            bool fileExists = false;
+                            // ★★★★★★★★★★★★★★★★★★★★★★★
+                            // ★ 파일 잠금 방지: 파일을 전혀 읽지 않고 파일 경로만 전달 ★
+                            // ★ EditorWindow가 직접 파일에서 로드하도록 함 ★
+                            // ★★★★★★★★★★★★★★★★★★★★★★★
+                            // 임시 Bitmap 생성 (EditorWindow 생성자에서 필요하지만, 파일 경로가 있으면 사용 안 함)
+                            // 썸네일 비트맵이 있으면 사용 (메모리에서만), 없으면 더미 생성
+                            Bitmap? tempBitmap = null;
                             try
                             {
-                                if (!string.IsNullOrEmpty(originalFilePath))
+                                if (idx < _thumbnailBitmaps.Count && _thumbnailBitmaps[idx] != null)
                                 {
-                                    fileExists = File.Exists(originalFilePath);
+                                    // 썸네일 비트맵 사용 (파일 경로가 있으면 EditorWindow가 파일에서 직접 로드하므로 사용 안 됨)
+                                    tempBitmap = (System.Drawing.Bitmap)_thumbnailBitmaps[idx].Clone();
+                                }
+                                else
+                                {
+                                    // 더미 Bitmap 생성 (1x1)
+                                    tempBitmap = new Bitmap(1, 1);
+                                }
+                                
+                                // 파일 경로 전달 (EditorWindow가 파일에서 직접 로드)
+                                OpenEditorWindow(tempBitmap, originalFilePath);
+                                FileLogger.Log($"✅ [OpenEditorWindow] 파일 경로 전달: {originalFilePath}");
+                                
+                                // 임시 Bitmap 즉시 Dispose (파일 핸들 해제)
+                                if (tempBitmap != null)
+                                {
+                                    tempBitmap.Dispose();
+                                    tempBitmap = null;
                                 }
                             }
-                            catch (Exception fileCheckEx)
+                            catch (Exception ex)
                             {
-                                System.Diagnostics.Debug.WriteLine($"❌ File.Exists 체크 실패 (index {idx}): {fileCheckEx.Message}");
-                                fileExists = false;
-                            }
-                            
-                            if (fileExists)
-                            {
-                                try
+                                if (tempBitmap != null)
                                 {
-                                    originalBitmap = new Bitmap(originalFilePath);
-                                    System.Diagnostics.Debug.WriteLine($"📂 Loaded original bitmap from file: {originalFilePath}");
+                                    tempBitmap.Dispose();
                                 }
-                                catch (Exception bitmapEx)
-                                {
-                                    System.Diagnostics.Debug.WriteLine($"❌ Bitmap 생성 실패 (index {idx}):");
-                                    System.Diagnostics.Debug.WriteLine($"   경로: {originalFilePath}");
-                                    System.Diagnostics.Debug.WriteLine($"   예외 타입: {bitmapEx.GetType().Name}");
-                                    System.Diagnostics.Debug.WriteLine($"   메시지: {bitmapEx.Message}");
-                                    throw;
-                                }
-                            }
-                            else
-                            {
-                                // ✅ 메모리 최적화: 원본 파일이 없으면 에러 표시 (썸네일 비트맵은 메모리에 저장하지 않음)
-                                System.Diagnostics.Debug.WriteLine($"❌ Original file not found for editor (index {idx})");
-                                System.Windows.MessageBox.Show(
-                                    "원본 이미지 파일을 찾을 수 없습니다. 이미지가 삭제되었거나 이동되었을 수 있습니다.",
-                                    "파일을 찾을 수 없음",
-                                    System.Windows.MessageBoxButton.OK,
-                                    System.Windows.MessageBoxImage.Warning);
-                                return;
+                                throw;
                             }
                         }
                         catch (Exception ex)
                         {
-                            System.Diagnostics.Debug.WriteLine($"❌ Error loading original bitmap: {ex.Message}");
+                            System.Diagnostics.Debug.WriteLine($"❌ Error opening editor: {ex.Message}");
                             System.Diagnostics.Debug.WriteLine($"   스택 트레이스: {ex.StackTrace}");
+                            FileLogger.Log($"❌ Error opening editor: {ex.Message}");
                             return;
                         }
-                        
-                        // 기존 OpenEditorWindow 메서드 사용 (그 안에 ToolsReady 로직 통합)
-                        OpenEditorWindow(originalBitmap);
                     }
                 };
                 
@@ -3814,8 +3825,16 @@ namespace ScreenshotDrag.Windows
                                     {
                                         try
                                         {
-                                            zoomBitmap = new Bitmap(originalFilePath);
-                                            System.Diagnostics.Debug.WriteLine($"📂 Loaded original bitmap for zoom: {originalFilePath}");
+                                            // ★ 파일 핸들 잠금 방지: LoadThumbnailSafely 사용
+                                            zoomBitmap = LoadThumbnailSafely(originalFilePath);
+                                            if (zoomBitmap != null)
+                                            {
+                                                System.Diagnostics.Debug.WriteLine($"📂 Loaded original bitmap for zoom (safe): {originalFilePath}");
+                                            }
+                                            else
+                                            {
+                                                System.Diagnostics.Debug.WriteLine($"⚠️ LoadThumbnailSafely returned null for zoom: {originalFilePath}");
+                                            }
                                         }
                                         catch (Exception bitmapEx)
                                         {
@@ -3854,8 +3873,16 @@ namespace ScreenshotDrag.Windows
                                     {
                                         try
                                         {
-                                            zoomBitmap = new Bitmap(originalFilePath);
-                                            System.Diagnostics.Debug.WriteLine($"📂 Loaded original bitmap from file for zoom (fallback): {originalFilePath}");
+                                            // ★ 파일 핸들 잠금 방지: LoadThumbnailSafely 사용
+                                            zoomBitmap = LoadThumbnailSafely(originalFilePath);
+                                            if (zoomBitmap != null)
+                                            {
+                                                System.Diagnostics.Debug.WriteLine($"📂 Loaded original bitmap from file for zoom (fallback, safe): {originalFilePath}");
+                                            }
+                                            else
+                                            {
+                                                System.Diagnostics.Debug.WriteLine($"⚠️ LoadThumbnailSafely returned null for zoom (fallback): {originalFilePath}");
+                                            }
                                         }
                                         catch (Exception bitmapEx)
                                         {
@@ -3931,8 +3958,16 @@ namespace ScreenshotDrag.Windows
                                     {
                                         try
                                         {
-                                            _currentBitmap = new Bitmap(originalFilePath);
-                                            System.Diagnostics.Debug.WriteLine($"📂 Loaded original bitmap from file for drag: {originalFilePath}");
+                                            // ★ 파일 핸들 잠금 방지: LoadThumbnailSafely 사용
+                                            _currentBitmap = LoadThumbnailSafely(originalFilePath);
+                                            if (_currentBitmap != null)
+                                            {
+                                                System.Diagnostics.Debug.WriteLine($"📂 Loaded original bitmap from file for drag (safe): {originalFilePath}");
+                                            }
+                                            else
+                                            {
+                                                System.Diagnostics.Debug.WriteLine($"⚠️ LoadThumbnailSafely returned null for drag, using fallback: {originalFilePath}");
+                                            }
                                         }
                                         catch (Exception bitmapEx)
                                         {
@@ -4033,8 +4068,17 @@ namespace ScreenshotDrag.Windows
                                     {
                                         try
                                         {
-                                            _currentBitmap = new Bitmap(originalFilePath);
-                                            System.Diagnostics.Debug.WriteLine($"📂 Loaded original bitmap from file for drag start: {originalFilePath}");
+                                            // ★ 파일 핸들 잠금 방지: LoadThumbnailSafely 사용
+                                            _currentBitmap = LoadThumbnailSafely(originalFilePath);
+                                            if (_currentBitmap != null)
+                                            {
+                                                System.Diagnostics.Debug.WriteLine($"📂 Loaded original bitmap from file for drag start (safe): {originalFilePath}");
+                                            }
+                                            else
+                                            {
+                                                System.Diagnostics.Debug.WriteLine($"⚠️ LoadThumbnailSafely returned null for drag start, using fallback: {originalFilePath}");
+                                                _currentBitmap = bitmap; // 폴백
+                                            }
                                         }
                                         catch (Exception bitmapEx)
                                         {
@@ -4505,6 +4549,35 @@ namespace ScreenshotDrag.Windows
             }
         }
 
+        /// <summary>
+        /// 파일 경로에서 안전하게 Bitmap을 로드합니다 (파일 핸들 잠금 방지).
+        /// File.ReadAllBytes()와 MemoryStream을 사용하여 파일 핸들을 즉시 해제합니다.
+        /// </summary>
+        private System.Drawing.Bitmap? LoadThumbnailSafely(string filePath)
+        {
+            try
+            {
+                if (string.IsNullOrEmpty(filePath) || !File.Exists(filePath))
+                {
+                    return null;
+                }
+                
+                // File.ReadAllBytes로 파일을 읽어서 파일 핸들 즉시 해제
+                byte[] fileBytes = File.ReadAllBytes(filePath);
+                using (MemoryStream memoryStream = new MemoryStream(fileBytes))
+                {
+                    // MemoryStream에서 Bitmap 생성 (파일 핸들 해제됨)
+                    return new System.Drawing.Bitmap(memoryStream);
+                }
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"❌ LoadThumbnailSafely 실패: {ex.Message}");
+                FileLogger.Log($"❌ LoadThumbnailSafely 실패: {ex.Message}");
+                return null;
+            }
+        }
+        
         private System.Windows.Media.Imaging.BitmapImage ConvertBitmapToBitmapImage(Bitmap bitmap)
         {
             try
@@ -5456,6 +5529,7 @@ namespace ScreenshotDrag.Windows
                     {
                         // Unsubscribe from events to prevent any callbacks
                         _editorWindow.ImageChanged -= EditorWindow_ImageChanged;
+                        _editorWindow.FilePathChanged -= EditorWindow_FilePathChanged;
                         
                         // Hide and close
                         _editorWindow.Hide();
@@ -7648,10 +7722,10 @@ namespace ScreenshotDrag.Windows
         #region Editor Window Methods
         
         // 🎨 오버로드: 특정 이미지를 에디터로 열기 (편집 버튼 클릭 시 사용)
-        private void OpenEditorWindow(System.Drawing.Bitmap bitmap)
+        private void OpenEditorWindow(System.Drawing.Bitmap bitmap, string? filePath = null)
         {
             System.Diagnostics.Debug.WriteLine($"🎨 OpenEditorWindow called with specific bitmap: {bitmap.Width}x{bitmap.Height}");
-            FileLogger.Log($"🎨 Opening editor for bitmap: {bitmap.Width}x{bitmap.Height}");
+            FileLogger.Log($"🎨 Opening editor for bitmap: {bitmap.Width}x{bitmap.Height}, filePath: {filePath ?? "null"}");
             
             // ✅ 기존 창이 있으면 닫기 (항상 새 창 생성)
             if (_editorWindow != null && _editorWindow.IsVisible)
@@ -7661,10 +7735,10 @@ namespace ScreenshotDrag.Windows
                 System.Diagnostics.Debug.WriteLine("🎨 Closed existing editor window");
             }
             
-            // 1단계: 에디터 창 생성
+            // 1단계: 에디터 창 생성 (파일 경로 전달)
             System.Diagnostics.Debug.WriteLine("🎨 Step 1: Creating editor window...");
             FileLogger.Log("🎨 Step 1: Creating editor window...");
-            _editorWindow = new EditorWindow(bitmap);
+            _editorWindow = new EditorWindow(bitmap, filePath);
             _currentEditorWindow = _editorWindow; // 레이어 동기화를 위한 참조 저장
             
             // 메인창 비활성화 효과 (약간 흐리게)
@@ -7675,6 +7749,10 @@ namespace ScreenshotDrag.Windows
             FileLogger.Log("🔗 Subscribing to ImageChanged event...");
             _editorWindow.ImageChanged += EditorWindow_ImageChanged;
             FileLogger.Log("✅ ImageChanged event subscribed");
+            
+            // Subscribe to file path change events (예: _edited.png로 저장 시)
+            _editorWindow.FilePathChanged += EditorWindow_FilePathChanged;
+            FileLogger.Log("✅ FilePathChanged event subscribed");
             
             // Handle window close
             _editorWindow.Closed += (s, e) =>
@@ -7687,6 +7765,7 @@ namespace ScreenshotDrag.Windows
                 if (_editorWindow != null)
                 {
                     _editorWindow.ImageChanged -= EditorWindow_ImageChanged;
+                    _editorWindow.FilePathChanged -= EditorWindow_FilePathChanged;
                     _currentEditorWindow = null; // 레이어 동기화 참조 정리
                 }
                 _editorWindow = null;
@@ -7813,11 +7892,70 @@ namespace ScreenshotDrag.Windows
                     thumbnailBitmap = (System.Drawing.Bitmap)updatedBitmap.Clone();
                 }
                 
-                // 썸네일 비트맵 업데이트
-                _thumbnailBitmaps[selectedIndex]?.Dispose();
-                _thumbnailBitmaps[selectedIndex] = thumbnailBitmap;
+                // ★★★★★★★★★★★★★★★★★★★★★★★
+                // ★ 디스크에서 파일을 다시 읽어서 썸네일 업데이트 (저장된 파일 반영) ★
+                // ★★★★★★★★★★★★★★★★★★★★★★★
+                string? filePath = null;
+                if (selectedIndex < _thumbnailFilePaths.Count)
+                {
+                    filePath = _thumbnailFilePaths[selectedIndex];
+                }
                 
-                FileLogger.Log($"📸 Thumbnail {selectedIndex} bitmap updated in memory (resized to {thumbnailWidth}x{thumbnailHeight})");
+                // 디스크에서 파일을 안전하게 다시 로드
+                if (!string.IsNullOrEmpty(filePath) && File.Exists(filePath))
+                {
+                    try
+                    {
+                        // File.ReadAllBytes로 파일을 읽어서 파일 핸들 즉시 해제
+                        byte[] fileBytes = File.ReadAllBytes(filePath);
+                        using (MemoryStream memoryStream = new MemoryStream(fileBytes))
+                        {
+                            // 썸네일 크기로 디코딩 (메모리 절약)
+                            var reloadSizeInfo = CalculateThumbnailSize();
+                            var reloadThumbnailWidth = reloadSizeInfo.ThumbnailWidth;
+                            var reloadThumbnailHeight = reloadSizeInfo.ThumbnailHeight;
+                            
+                            BitmapImage bitmapImage = new BitmapImage();
+                            bitmapImage.BeginInit();
+                            bitmapImage.DecodePixelWidth = (int)reloadThumbnailWidth; // 썸네일 크기로 디코딩
+                            bitmapImage.CacheOption = BitmapCacheOption.OnLoad;
+                            bitmapImage.StreamSource = memoryStream;
+                            bitmapImage.EndInit();
+                            bitmapImage.Freeze();
+                            
+                            // BitmapImage를 System.Drawing.Bitmap으로 변환
+                            using (MemoryStream pngStream = new MemoryStream())
+                            {
+                                PngBitmapEncoder encoder = new PngBitmapEncoder();
+                                encoder.Frames.Add(BitmapFrame.Create(bitmapImage));
+                                encoder.Save(pngStream);
+                                pngStream.Position = 0;
+                                
+                                // 기존 썸네일 비트맵 Dispose
+                                _thumbnailBitmaps[selectedIndex]?.Dispose();
+                                
+                                // 디스크에서 로드한 이미지로 썸네일 비트맵 생성
+                                _thumbnailBitmaps[selectedIndex] = new Bitmap(pngStream);
+                                
+                                FileLogger.Log($"📸 Thumbnail {selectedIndex} reloaded from disk: {filePath}");
+                            }
+                        }
+                    }
+                    catch (Exception reloadEx)
+                    {
+                        FileLogger.Log($"⚠️ [Thumbnail Reload] 디스크에서 다시 로드 실패, 메모리 비트맵 사용: {reloadEx.Message}");
+                        // 폴백: 메모리 비트맵 사용
+                        _thumbnailBitmaps[selectedIndex]?.Dispose();
+                        _thumbnailBitmaps[selectedIndex] = thumbnailBitmap;
+                    }
+                }
+                else
+                {
+                    // 파일 경로가 없으면 메모리 비트맵 사용
+                    _thumbnailBitmaps[selectedIndex]?.Dispose();
+                    _thumbnailBitmaps[selectedIndex] = thumbnailBitmap;
+                    FileLogger.Log($"📸 Thumbnail {selectedIndex} bitmap updated in memory (resized to {thumbnailWidth}x{thumbnailHeight})");
+                }
                 
                 // 썸네일 UI 업데이트 (UI 스레드에서)
                 Dispatcher.Invoke(() =>
@@ -7827,33 +7965,49 @@ namespace ScreenshotDrag.Windows
                 });
                 
                 // 파일에도 저장 (파일 경로가 있는 경우)
-                if (selectedIndex < _thumbnailFilePaths.Count)
-                {
-                    string filePath = _thumbnailFilePaths[selectedIndex];
-                    if (!string.IsNullOrEmpty(filePath) && File.Exists(filePath))
-                    {
-                        try
-                        {
-                            // 기존 파일에 편집된 이미지 저장
-                            updatedBitmap.Save(filePath, ImageFormat.Png);
-                            FileLogger.Log($"✅ File saved to: {filePath}");
-                        }
-                        catch (Exception saveEx)
-                        {
-                            FileLogger.Log($"❌ Failed to save file: {saveEx.Message}");
-                        }
-                    }
-                    else
-                    {
-                        FileLogger.Log($"⚠️ No file path or file doesn't exist: {filePath}");
-                    }
-                }
+                // ★★★★★★★★★★★★★★★★★★★★★★★
+                // ★ EditorWindow에서 이미 저장했으므로 여기서는 저장하지 않음 ★
+                // ★ (중복 저장 방지 및 파일 잠금 방지) ★
+                // ★★★★★★★★★★★★★★★★★★★★★★★
+                // EditorWindow의 Save_Click에서 이미 디스크에 저장했으므로
+                // 여기서는 썸네일만 업데이트하고 파일 저장은 건너뜀
                 
                 FileLogger.Log($"✅ EditorWindow_ImageChanged complete for thumbnail {selectedIndex}");
             }
             catch (Exception ex)
             {
                 FileLogger.Log($"❌ EditorWindow_ImageChanged error: {ex.Message}\n{ex.StackTrace}");
+            }
+        }
+        
+        private void EditorWindow_FilePathChanged(string newFilePath)
+        {
+            try
+            {
+                FileLogger.Log($"📂 EditorWindow_FilePathChanged called: {newFilePath}");
+                
+                // 편집 중인 썸네일 인덱스 사용
+                int selectedIndex = _editingThumbnailIndex;
+                
+                if (selectedIndex < 0)
+                {
+                    FileLogger.Log($"❌ No editing thumbnail index for FilePathChanged: {selectedIndex}");
+                    return;
+                }
+                
+                if (selectedIndex >= _thumbnailFilePaths.Count)
+                {
+                    FileLogger.Log($"❌ Invalid index for FilePathChanged: {selectedIndex} >= {_thumbnailFilePaths.Count}");
+                    return;
+                }
+                
+                // 파일 경로 업데이트
+                _thumbnailFilePaths[selectedIndex] = newFilePath;
+                FileLogger.Log($"✅ Updated _thumbnailFilePaths[{selectedIndex}] to: {newFilePath}");
+            }
+            catch (Exception ex)
+            {
+                FileLogger.Log($"❌ EditorWindow_FilePathChanged error: {ex.Message}\n{ex.StackTrace}");
             }
         }
         
@@ -7897,12 +8051,19 @@ namespace ScreenshotDrag.Windows
                     return;
                 }
                 
-                using (var memory = new MemoryStream())
+                // ★★★★★★★★★★★★★★★★★★★★★★★
+                // ★ MemoryStream을 using 밖에서 생성하여 BitmapImage가 완전히 로드될 때까지 유지 ★
+                // ★ CacheOption.OnLoad로 설정해도 스트림이 닫히면 문제가 될 수 있음 ★
+                // ★★★★★★★★★★★★★★★★★★★★★★★
+                MemoryStream? memory = null;
+                try
                 {
+                    memory = new MemoryStream();
                     try
                     {
                         bitmap.Save(memory, ImageFormat.Png);
                         System.Diagnostics.Debug.WriteLine($"💾 Bitmap saved to memory stream for index {index}");
+                        FileLogger.Log($"💾 [UpdateThumbnailImage] Bitmap saved to memory stream for index {index}");
                     }
                     catch (Exception saveEx)
                     {
@@ -7910,6 +8071,12 @@ namespace ScreenshotDrag.Windows
                         System.Diagnostics.Debug.WriteLine($"   인덱스: {index}");
                         System.Diagnostics.Debug.WriteLine($"   예외 타입: {saveEx.GetType().Name}");
                         System.Diagnostics.Debug.WriteLine($"   메시지: {saveEx.Message}");
+                        FileLogger.Log($"❌ [UpdateThumbnailImage] Bitmap.Save 실패: {saveEx.Message}");
+                        if (memory != null)
+                        {
+                            memory.Dispose();
+                            memory = null;
+                        }
                         return;
                     }
                     
@@ -7920,9 +8087,18 @@ namespace ScreenshotDrag.Windows
                     {
                         bitmapImage.BeginInit();
                         bitmapImage.StreamSource = memory;
-                        bitmapImage.CacheOption = BitmapCacheOption.OnLoad;
+                        bitmapImage.CacheOption = BitmapCacheOption.OnLoad; // 메모리에 모두 로드
                         bitmapImage.EndInit();
-                        bitmapImage.Freeze();
+                        bitmapImage.Freeze(); // 다른 스레드에서 접근 가능하도록 고정
+                        
+                        // ★★★★★★★★★★★★★★★★★★★★★★★
+                        // ★ CacheOption.OnLoad로 설정했으므로 EndInit() 후 메모리에 로드됨 ★
+                        // ★ 이제 MemoryStream을 Dispose해도 BitmapImage는 정상 작동함 ★
+                        // ★★★★★★★★★★★★★★★★★★★★★★★
+                        memory.Dispose();
+                        memory = null;
+                        
+                        FileLogger.Log($"✅ [UpdateThumbnailImage] BitmapImage created and frozen for index {index}");
                     }
                     catch (Exception bitmapEx)
                     {
@@ -7930,15 +8106,54 @@ namespace ScreenshotDrag.Windows
                         System.Diagnostics.Debug.WriteLine($"   인덱스: {index}");
                         System.Diagnostics.Debug.WriteLine($"   예외 타입: {bitmapEx.GetType().Name}");
                         System.Diagnostics.Debug.WriteLine($"   메시지: {bitmapEx.Message}");
+                        FileLogger.Log($"❌ [UpdateThumbnailImage] BitmapImage 생성 실패: {bitmapEx.Message}");
+                        if (memory != null)
+                        {
+                            memory.Dispose();
+                            memory = null;
+                        }
                         return;
                     }
                     
-                    // UI 스레드에서 이미지 업데이트
-                    Dispatcher.Invoke(() =>
+                    // ★★★★★★★★★★★★★★★★★★★★★★★
+                    // ★ 이미 UI 스레드에서 호출되므로 Dispatcher.Invoke 불필요 ★
+                    // ★ EditorWindow_ImageChanged에서 이미 Dispatcher.Invoke()로 호출됨 ★
+                    // ★★★★★★★★★★★★★★★★★★★★★★★
+                    imageControl.Source = bitmapImage;
+                    
+                    // ★★★★★★★★★★★★★★★★★★★★★★★
+                    // ★ UI 업데이트 강제 (렌더링 보장) ★
+                    // ★★★★★★★★★★★★★★★★★★★★★★★
+                    imageControl.InvalidateVisual();
+                    imageControl.UpdateLayout();
+                    
+                    // 부모 컨테이너도 업데이트
+                    if (grid != null)
                     {
-                        imageControl.Source = bitmapImage;
-                        System.Diagnostics.Debug.WriteLine($"✅ Thumbnail {index} image updated successfully");
-                    });
+                        grid.InvalidateVisual();
+                        grid.UpdateLayout();
+                    }
+                    if (border != null)
+                    {
+                        border.InvalidateVisual();
+                        border.UpdateLayout();
+                    }
+                    
+                    System.Diagnostics.Debug.WriteLine($"✅ Thumbnail {index} image updated successfully");
+                    FileLogger.Log($"✅ [UpdateThumbnailImage] Thumbnail {index} image Source set successfully");
+                }
+                catch (Exception ex)
+                {
+                    System.Diagnostics.Debug.WriteLine($"❌ UpdateThumbnailImage 전체 실패:");
+                    System.Diagnostics.Debug.WriteLine($"   인덱스: {index}");
+                    System.Diagnostics.Debug.WriteLine($"   예외 타입: {ex.GetType().Name}");
+                    System.Diagnostics.Debug.WriteLine($"   메시지: {ex.Message}");
+                    FileLogger.Log($"❌ [UpdateThumbnailImage] 전체 실패: {ex.Message}");
+                    if (memory != null)
+                    {
+                        memory.Dispose();
+                        memory = null;
+                    }
                 }
             }
             catch (Exception ex)

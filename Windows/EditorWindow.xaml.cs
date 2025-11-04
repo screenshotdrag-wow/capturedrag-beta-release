@@ -29,7 +29,11 @@ namespace ScreenshotDrag.Windows
         private System.Drawing.Bitmap _originalBitmap;  // 현재 작업 기준 원본 (Undo/Redo용)
         private System.Drawing.Bitmap _workingBitmap;   // 현재 편집 중인 이미지
         
+        // ✅ 편집 중인 이미지의 원본 파일 경로 (디스크 저장용)
+        private string _currentEditingFilePath = string.Empty;
+        
         public event Action<System.Drawing.Bitmap>? ImageChanged;
+        public event Action<string>? FilePathChanged; // 파일 경로가 변경되었을 때 (예: _edited.png로 저장)
         public event Action<bool>? ToolsReady;
         
         private MainWindow? _mainWindow = null;
@@ -96,7 +100,7 @@ namespace ScreenshotDrag.Windows
         
         // ✅ MatrixTransform 기반 줌/팬 설정값
         private const double ZOOM_FACTOR = 1.1; // 10%씩 줌
-        private const double MIN_ZOOM = 0.1;    // 최소 10%
+        private const double MIN_ZOOM = 0.2;    // 최소 20% (줌 아웃 5배 제한)
         private const double MAX_ZOOM = 10.0;   // 최대 1000%
         private const double PAN_SPEED = 0.2;   // 휠 스크롤 속도 (e.Delta * 0.2)
         
@@ -107,17 +111,59 @@ namespace ScreenshotDrag.Windows
         
         private List<Point> _penPoints = new List<Point>();
         private UIElement? _currentPenPath = null;
+        private List<List<Point>> _completedPenPaths = new List<List<Point>>(); // 완료된 펜 경로들
         
         private List<Point> _eraserPoints = new List<Point>();
         private UIElement? _currentEraserPath = null;
+        private List<List<Point>> _completedEraserPaths = new List<List<Point>>(); // 완료된 지우개 경로들
         
-        public EditorWindow(System.Drawing.Bitmap bitmap)
+        public EditorWindow(System.Drawing.Bitmap bitmap, string? filePath = null)
         {
             InitializeComponent();
             
-            _initialBitmap = (System.Drawing.Bitmap)bitmap.Clone();   // 최초 원본 저장
+            // ✅ 원본 파일 경로 저장 (디스크 저장용) - LoadImage() 전에 반드시 설정
+            _currentEditingFilePath = filePath ?? string.Empty;
+            
+            // ★★★ 디버그: 파일 경로가 제대로 전달되었는지 확인 ★★★
+            System.Diagnostics.Debug.WriteLine($"[EditorWindow Constructor] _currentEditingFilePath = '{_currentEditingFilePath}'");
+            FileLogger.Log($"[EditorWindow Constructor] _currentEditingFilePath = '{_currentEditingFilePath}'");
+            
+            // ★★★★★★★★★★★★★★★★★★★★★★★
+            // ★ 파일 잠금 방지: 파일 경로가 있으면 반드시 파일에서 직접 로드 ★
+            // ★ (bitmap 파라미터는 파일 경로가 없을 때만 사용) ★
+            // ★★★★★★★★★★★★★★★★★★★★★★★
+            if (!string.IsNullOrEmpty(_currentEditingFilePath) && File.Exists(_currentEditingFilePath))
+            {
+                // 파일 경로가 있으면 파일에서 직접 로드 (파일 핸들 즉시 해제)
+                try
+                {
+                    // File.ReadAllBytes는 파일을 읽고 "즉시" 파일 핸들을 닫습니다
+                    byte[] fileBytes = File.ReadAllBytes(_currentEditingFilePath);
+                    using (MemoryStream memoryStream = new MemoryStream(fileBytes))
+                    {
+                        _initialBitmap = new System.Drawing.Bitmap(memoryStream);
+                        _originalBitmap = (System.Drawing.Bitmap)_initialBitmap.Clone();
+                        _workingBitmap = (System.Drawing.Bitmap)_initialBitmap.Clone();
+                    }
+                    FileLogger.Log($"✅ [Constructor] 파일에서 직접 로드 완료 (파일 핸들 해제됨): {_currentEditingFilePath}");
+                }
+                catch (Exception ex)
+                {
+                    FileLogger.Log($"⚠️ [Constructor] 파일 로드 실패, bitmap 사용: {ex.Message}");
+                    // 폴백: 전달받은 bitmap 사용
+                    _initialBitmap = (System.Drawing.Bitmap)bitmap.Clone();
             _originalBitmap = (System.Drawing.Bitmap)bitmap.Clone();
             _workingBitmap = (System.Drawing.Bitmap)bitmap.Clone();
+                }
+            }
+            else
+            {
+                // 파일 경로가 없으면 전달받은 bitmap 사용
+                FileLogger.Log($"📂 [Constructor] 파일 경로 없음, bitmap 파라미터 사용");
+                _initialBitmap = (System.Drawing.Bitmap)bitmap.Clone();
+                _originalBitmap = (System.Drawing.Bitmap)bitmap.Clone();
+                _workingBitmap = (System.Drawing.Bitmap)bitmap.Clone();
+            }
             
             _mainWindow = Application.Current.Windows.OfType<MainWindow>().FirstOrDefault();
             
@@ -394,7 +440,33 @@ namespace ScreenshotDrag.Windows
         
         public void LoadImage()
         {
+            try
+            {
+                // ★★★ 이 로그를 확인하세요. "null"이라고 뜰 겁니다. ★★★
+                System.Diagnostics.Debug.WriteLine($"[LoadImage] 시도. 경로: '{_currentEditingFilePath}'");
+                FileLogger.Log($"[LoadImage] 시도. 경로: '{_currentEditingFilePath}'");
+                
             System.Diagnostics.Debug.WriteLine($"🖼️ LoadImage: Working bitmap size: {_workingBitmap?.Width}x{_workingBitmap?.Height}");
+                
+                // ★★★★★★★★★★★★★★★★★★★★★★★
+                // ★ 파일 잠금 방지: _currentEditingFilePath가 있으면 파일에서 직접 로드 ★
+                // ★ (파일 핸들을 즉시 해제하여 저장 시 덮어쓰기 가능하도록) ★
+                // ★★★★★★★★★★★★★★★★★★★★★★★
+                
+                BitmapImage bitmapImage;
+                int imageWidth;
+                int imageHeight;
+                
+                // ★★★★★★★★★★★★★★★★★★★★★★★
+                // ★ 파일 잠금 방지: 파일 경로가 있으면 반드시 File.ReadAllBytes 사용 ★
+                // ★ (File.ReadAllBytes는 파일을 읽고 "즉시" 파일 핸들을 닫습니다) ★
+                // ★★★★★★★★★★★★★★★★★★★★★★★
+                
+                if (string.IsNullOrEmpty(_currentEditingFilePath) || !File.Exists(_currentEditingFilePath))
+                {
+                    // 파일 경로가 없거나 파일이 존재하지 않으면 폴백 사용
+                    System.Diagnostics.Debug.WriteLine("[LoadImage] 파일 경로 없음. 메모리 비트맵에서 로드 (폴백)");
+                    FileLogger.Log($"📂 [LoadImage] 파일 경로가 없어 메모리 비트맵에서 로드 (경로: '{_currentEditingFilePath}')");
             
             // 원본 이미지 크기 그대로 사용 (리사이즈하지 않음 - 화질 유지)
             using (var memory = new MemoryStream())
@@ -402,7 +474,7 @@ namespace ScreenshotDrag.Windows
                 _workingBitmap.Save(memory, ImageFormat.Png);
                 memory.Position = 0;
                 
-                var bitmapImage = new BitmapImage();
+                        bitmapImage = new BitmapImage();
                 bitmapImage.BeginInit();
                 bitmapImage.StreamSource = memory;
                 bitmapImage.CacheOption = BitmapCacheOption.OnLoad;
@@ -411,11 +483,50 @@ namespace ScreenshotDrag.Windows
                 
                 ImageDisplay.Source = bitmapImage;
                 // ImageDisplay를 원본 이미지 크기로 설정
-                ImageDisplay.Width = _workingBitmap.Width;
-                ImageDisplay.Height = _workingBitmap.Height;
+                        imageWidth = _workingBitmap.Width;
+                        imageHeight = _workingBitmap.Height;
+                        ImageDisplay.Width = imageWidth;
+                        ImageDisplay.Height = imageHeight;
                 
                 System.Diagnostics.Debug.WriteLine($"🖼️ ImageDisplay size set to: {ImageDisplay.Width}x{ImageDisplay.Height}");
                 System.Diagnostics.Debug.WriteLine($"🖼️ BitmapImage size: {bitmapImage.PixelWidth}x{bitmapImage.PixelHeight}");
+                    }
+                }
+                else
+                {
+                    // ★★★★★★★★★★★★★★★★★★★★★★★
+                    // ★ 파일 경로가 있으면 반드시 File.ReadAllBytes 사용 (파일 핸들 즉시 해제) ★
+                    // ★★★★★★★★★★★★★★★★★★★★★★★
+                    FileLogger.Log($"📂 [LoadImage] 파일에서 직접 로드: {_currentEditingFilePath}");
+                    
+                    // 1. 파일을 통째로 바이트로 읽어 MemoryStream에 넣습니다.
+                    //    (File.ReadAllBytes는 파일을 읽고 "즉시" 닫습니다.)
+                    byte[] fileBytes = File.ReadAllBytes(_currentEditingFilePath);
+                    
+                    using (MemoryStream memoryStream = new MemoryStream(fileBytes))
+                    {
+                        // 2. MemoryStream을 소스로 BitmapImage를 초기화합니다.
+                        bitmapImage = new BitmapImage();
+                        bitmapImage.BeginInit();
+                        bitmapImage.CacheOption = BitmapCacheOption.OnLoad; // ★ 중요: 메모리에 모두 로드
+                        bitmapImage.StreamSource = memoryStream;
+                        bitmapImage.EndInit();
+                        bitmapImage.Freeze(); // 다른 스레드에서 접근할 수 있도록 고정
+                    }
+                    
+                    // 3. 이제 파일 핸들이 해제된 비트맵을 Image 소스로 사용
+                    ImageDisplay.Source = bitmapImage;
+                    
+                    // ImageDisplay를 원본 이미지 크기로 설정
+                    imageWidth = bitmapImage.PixelWidth;
+                    imageHeight = bitmapImage.PixelHeight;
+                    ImageDisplay.Width = imageWidth;
+                    ImageDisplay.Height = imageHeight;
+                    
+                    System.Diagnostics.Debug.WriteLine($"🖼️ ImageDisplay size set to: {ImageDisplay.Width}x{ImageDisplay.Height}");
+                    System.Diagnostics.Debug.WriteLine($"🖼️ BitmapImage size: {bitmapImage.PixelWidth}x{bitmapImage.PixelHeight}");
+                    
+                    FileLogger.Log($"✅ [Load Success] 파일 잠금 없이 로드 완료: {_currentEditingFilePath}");
             }
             
             // 캡처본 크기에 따라 에디터 창 크기 및 줌 레벨 자동 조정
@@ -425,10 +536,48 @@ namespace ScreenshotDrag.Windows
             
             if (ImageSizeText != null)
             {
-                ImageSizeText.Text = $"{_workingBitmap.Width} x {_workingBitmap.Height} px";
+                    ImageSizeText.Text = $"{imageWidth} x {imageHeight} px";
             }
             
             ResetZoomAndPan();
+            }
+            catch (Exception ex)
+            {
+                FileLogger.Log($"❌ [Load Error] 파일 로드 실패: {ex.ToString()}");
+                System.Diagnostics.Debug.WriteLine($"❌ [Load Error] 파일 로드 실패: {ex.Message}");
+                
+                // 폴백: 기존 방식으로 시도
+                try
+                {
+                    using (var memory = new MemoryStream())
+                    {
+                        _workingBitmap.Save(memory, ImageFormat.Png);
+                        memory.Position = 0;
+                        
+                        var bitmapImage = new BitmapImage();
+                        bitmapImage.BeginInit();
+                        bitmapImage.StreamSource = memory;
+                        bitmapImage.CacheOption = BitmapCacheOption.OnLoad;
+                        bitmapImage.EndInit();
+                        bitmapImage.Freeze();
+                        
+                        ImageDisplay.Source = bitmapImage;
+                        ImageDisplay.Width = _workingBitmap.Width;
+                        ImageDisplay.Height = _workingBitmap.Height;
+                        
+                        if (ImageSizeText != null)
+                        {
+                            ImageSizeText.Text = $"{_workingBitmap.Width} x {_workingBitmap.Height} px";
+                        }
+                    }
+                    FileLogger.Log($"✅ [Load Fallback] 메모리 비트맵에서 로드 성공");
+                }
+                catch (Exception fallbackEx)
+                {
+                    FileLogger.Log($"❌ [Load Fallback Error] 폴백 로드도 실패: {fallbackEx.Message}");
+                    MessageBox.Show($"이미지를 여는 데 실패했습니다: {ex.Message}", "로드 오류", MessageBoxButton.OK, MessageBoxImage.Error);
+                }
+            }
         }
         
         /// <summary>
@@ -846,6 +995,10 @@ namespace ScreenshotDrag.Windows
                     matrix.ScaleAt(scale, scale, mousePos.X, mousePos.Y);
                     ImageMatrixTransform.Matrix = matrix;
                     
+                    // ★★★★★★★★★★★★★★★★★★★
+                    ConstrainMatrixTranslation(); // ★ 보정 함수 호출
+                    // ★★★★★★★★★★★★★★★★★★★
+                    
                     e.Handled = true;
                     return;
                 }
@@ -857,6 +1010,10 @@ namespace ScreenshotDrag.Windows
                     matrix.Translate(delta, 0);
                     ImageMatrixTransform.Matrix = matrix;
                     
+                    // ★★★★★★★★★★★★★★★★★★★
+                    ConstrainMatrixTranslation(); // ★ 보정 함수 호출
+                    // ★★★★★★★★★★★★★★★★★★★
+                    
                     e.Handled = true;
                 }
                 
@@ -866,6 +1023,10 @@ namespace ScreenshotDrag.Windows
                     double delta = e.Delta * PAN_SPEED;
                     matrix.Translate(0, delta);
                     ImageMatrixTransform.Matrix = matrix;
+                    
+                    // ★★★★★★★★★★★★★★★★★★★
+                    ConstrainMatrixTranslation(); // ★ 보정 함수 호출
+                    // ★★★★★★★★★★★★★★★★★★★
                     
                     e.Handled = true;
                 }
@@ -888,7 +1049,7 @@ namespace ScreenshotDrag.Windows
                     _isMiddleButtonPanning = true;
                     EditorCanvas.CaptureMouse(); // 마우스가 캔버스 밖으로 나가도 이벤트 받기
                     Cursor = Cursors.Hand; // 패닝 중임을 커서로 표시
-                    e.Handled = true;
+                        e.Handled = true;
                 }
             }
             catch (Exception ex)
@@ -907,7 +1068,7 @@ namespace ScreenshotDrag.Windows
                     _isMiddleButtonPanning = false;
                     EditorCanvas.ReleaseMouseCapture();
                     Cursor = Cursors.Arrow; // 커서 복원
-                    e.Handled = true;
+                e.Handled = true;
                 }
             }
             catch (Exception ex)
@@ -923,17 +1084,13 @@ namespace ScreenshotDrag.Windows
         {
             try
             {
-                // ✅ 터치패드 제스처 지원: 캔버스 자체를 기준으로 조작
-                e.ManipulationContainer = (UIElement)sender;
+                // 제스처의 기준을 부모인 ScrollViewer로 설정
+                e.ManipulationContainer = ImageScrollViewer;
                 
-                // 조작 모드 설정: 줌과 팬 모두 지원
-                e.Mode = ManipulationModes.All;
+                // 줌과 패닝만 허용합니다. (회전은 제외)
+                e.Mode = ManipulationModes.Scale | ManipulationModes.Translate;
                 
-                // 조작이 시작될 때 이벤트 처리
                 e.Handled = true;
-                
-                // ManipulationOrigin은 ManipulationDelta에서만 사용 가능
-                FileLogger.Log($"👆 Manipulation starting");
             }
             catch (Exception ex)
             {
@@ -941,109 +1098,196 @@ namespace ScreenshotDrag.Windows
             }
         }
         
+        // ---------------------------------------------------------------------
+        // ★ 노트북 핀치 줌 & 두 손가락 패닝 ★ (MatrixTransform 방식)
+        // ---------------------------------------------------------------------
         private void EditorCanvas_ManipulationDelta(object sender, ManipulationDeltaEventArgs e)
         {
             try
             {
-                // ✅ 터치패드 제스처: 핀치 줌 (두 손가락 벌리기/오므리기)
-                if (e.DeltaManipulation.Scale.X != 1.0 || e.DeltaManipulation.Scale.Y != 1.0)
+                // 손바닥 툴(휠클릭) 사용 중이면 터치 제스처는 무시
+                if (ImageMatrixTransform == null || _isMiddleButtonPanning) return;
+
+                var matrix = ImageMatrixTransform.Matrix;
+                var delta = e.DeltaManipulation;    // 이번 "틱"의 변화량
+                var origin = e.ManipulationOrigin;  // 제스처의 중심점 (두 손가락 중앙)
+
+                // (2-1) 핀치 줌 (ScaleAt) - 손가락을 벌리거나 오므릴 때
+                if (delta.Scale.X != 1.0 || delta.Scale.Y != 1.0)
                 {
-                    // 스케일 변화 감지 (핀치)
-                    double deltaScaleFactor = (e.DeltaManipulation.Scale.X + e.DeltaManipulation.Scale.Y) / 2.0;
+                    double scaleX = delta.Scale.X;
+                    double scaleY = delta.Scale.Y;
                     
-                    // 줌 레벨 계산
-                    double newZoom = _zoomLevel * deltaScaleFactor;
-                    // 줌 범위 제한: 합리적인 최소/최대 범위로 제한하여 사용자에게 통제감 제공
-                    double minZoom = Math.Max(Constants.MIN_ZOOM, _initialZoomLevel * 0.9); // 최소 5% 또는 초기 줌의 90%
-                    newZoom = Math.Max(minZoom, Math.Min(Constants.MAX_ZOOM, newZoom));
-                    
-                    if (Math.Abs(newZoom - _zoomLevel) > 0.01) // 작은 변화는 무시
+                    // 줌 한도 체크
+                    double newScale = matrix.M11 * scaleX;
+                    if (newScale < MIN_ZOOM)
                     {
-                        // 터치 위치를 가져오기 (두 손가락의 중간 지점)
-                        Point manipulationOrigin = e.ManipulationOrigin;
-                        
-                        // ✅ 터치 줌: 마우스 커서 중심 줌 솔루션 적용
-                        double oldZoom = _zoomLevel;
-                        double finalScaleFactor = newZoom / oldZoom;
-                        
-                        // 1. 줌 전 터치 위치 (이미지 좌표계로 변환)
-                        Point imagePointBefore;
-                        if (oldZoom > 0)
-                        {
-                            // 터치 위치를 이미지 좌표로 변환 (팬 오프셋 고려)
-                            imagePointBefore = new Point(
-                                (manipulationOrigin.X - _panOffset.X) / oldZoom,
-                                (manipulationOrigin.Y - _panOffset.Y) / oldZoom
-                            );
-                        }
-                        else
-                        {
-                            imagePointBefore = new Point(0, 0);
-                        }
-                        
-                        // 2. 줌 레벨 변경
-                        _zoomLevel = newZoom;
-                        
-                        // 3. TranslateTransform 역보정 (핵심)
-                        if (_zoomLevel > _initialZoomLevel)
-                        {
-                            // 줌 인 상태: 터치 위치 중심으로 줌
-                            double newTouchX = imagePointBefore.X * newZoom + _panOffset.X;
-                            double newTouchY = imagePointBefore.Y * newZoom + _panOffset.Y;
-                            
-                            // 터치 위치 아래의 픽셀이 고정되도록 팬 오프셋 보정
-                            _panOffset.X -= (newTouchX - manipulationOrigin.X);
-                            _panOffset.Y -= (newTouchY - manipulationOrigin.Y);
-                            
-                            _zoomCenter = manipulationOrigin;
-                        }
-                        else if (newZoom <= _initialZoomLevel && oldZoom > _initialZoomLevel)
-                        {
-                            // 줌 아웃하여 초기 상태(Fit to Window)로 돌아갈 때 팬 오프셋 리셋
-                            _panOffset = new Point(0, 0);
-                            _zoomCenter = new Point(0, 0);
-                        }
-                        else if (newZoom >= Constants.MIN_ZOOM && newZoom < _initialZoomLevel)
-                        {
-                            // 초기 줌 레벨보다 작지만 최소 줌(5%) 이상인 경우도 터치 위치 중심으로 유지
-                            double newTouchX = imagePointBefore.X * newZoom + _panOffset.X;
-                            double newTouchY = imagePointBefore.Y * newZoom + _panOffset.Y;
-                            
-                            _panOffset.X -= (newTouchX - manipulationOrigin.X);
-                            _panOffset.Y -= (newTouchY - manipulationOrigin.Y);
-                            
-                            _zoomCenter = manipulationOrigin;
-                        }
-                        
-                        ApplyZoomAndPan();
-                        FileLogger.Log($"👆 Pinch zoom: {_zoomLevel:F2}x (range: {Constants.MIN_ZOOM*100:F0}%~{Constants.MAX_ZOOM*100:F0}%, scale: {finalScaleFactor:F2})");
+                        scaleX = MIN_ZOOM / matrix.M11;
+                        scaleY = MIN_ZOOM / matrix.M11;
                     }
+                    else if (newScale > MAX_ZOOM)
+                    {
+                        scaleX = MAX_ZOOM / matrix.M11;
+                        scaleY = MAX_ZOOM / matrix.M11;
+                    }
+
+                    // 제스처 중심(origin)을 기준으로 줌 적용
+                    matrix.ScaleAt(scaleX, scaleY, origin.X, origin.Y);
                 }
+
+                // (2-2) 두 손가락 패닝 (Translate) - 두 손가락으로 드래그할 때
+                if (delta.Translation.X != 0 || delta.Translation.Y != 0)
+                {
+                    matrix.Translate(delta.Translation.X, delta.Translation.Y);
+                }
+
+                ImageMatrixTransform.Matrix = matrix;
                 
-                // ✅ 터치패드 제스처: 두 손가락 드래그로 팬(이동)
-                if (e.DeltaManipulation.Translation.X != 0 || e.DeltaManipulation.Translation.Y != 0)
-                {
-                    // 줌 인 상태에서만 팬 이동 가능
-                    if (_zoomLevel > _initialZoomLevel)
-                    {
-                        _panOffset.X += e.DeltaManipulation.Translation.X;
-                        _panOffset.Y += e.DeltaManipulation.Translation.Y;
-                        
-                        ApplyZoomAndPan();
-                        FileLogger.Log($"👆 Touch pan: offset ({_panOffset.X:F0}, {_panOffset.Y:F0})");
-                    }
-                    else
-                    {
-                        // 초기 상태에서는 팬 이동 무시
-                        FileLogger.Log($"👆 Touch pan ignored (zoom level: {_zoomLevel:F2}x)");
-                    }
-                }
+                // ★★★★★★★★★★★★★★★★★★★
+                ConstrainMatrixTranslation(); // ★ 보정 함수 호출
+                // ★★★★★★★★★★★★★★★★★★★
                 
                 e.Handled = true;
             }
             catch (Exception ex)
             {
                 FileLogger.Log($"❌ ManipulationDelta error: {ex.Message}");
+            }
+        }
+        
+        /// <summary>
+        /// 화면 좌표를 원본 이미지 좌표로 변환합니다.
+        /// </summary>
+        /// <param name="screenPoint">화면 좌표 (EditorCanvas 기준)</param>
+        /// <returns>원본 이미지 좌표</returns>
+        private Point GetImagePoint(Point screenPoint)
+        {
+            try
+            {
+                if (ImageMatrixTransform == null || ImageDisplay?.Source == null)
+                {
+                    return screenPoint; // 변환 불가 시 원본 반환
+                }
+                
+                var matrix = ImageMatrixTransform.Matrix;
+                Matrix inverseMatrix = matrix;
+                inverseMatrix.Invert();
+                
+                // 화면 좌표를 원본 이미지 좌표로 변환
+                return inverseMatrix.Transform(screenPoint);
+            }
+            catch (Exception ex)
+            {
+                FileLogger.Log($"❌ GetImagePoint error: {ex.Message}");
+                return screenPoint; // 에러 시 원본 반환
+            }
+        }
+        
+        private void ConstrainMatrixTranslation()
+        {
+            try
+            {
+                if (ImageMatrixTransform == null) return;
+
+                var matrix = ImageMatrixTransform.Matrix;
+                
+                // 1. 뷰포트(화면)와 이미지 원본 크기를 가져옵니다.
+                var viewport = new Rect(0, 0, ImageScrollViewer.ActualWidth, ImageScrollViewer.ActualHeight);
+                
+                // ImageDisplay.Source가 로드되어야 정확한 원본 크기를 알 수 있습니다.
+                var bmp = ImageDisplay.Source as BitmapSource;
+                if (bmp == null || viewport.IsEmpty) return; 
+
+                var contentBounds = new Rect(0, 0, bmp.PixelWidth, bmp.PixelHeight);
+                
+                // 2. 현재 줌/팬이 적용된 이미지의 실제 영역을 계산합니다.
+                // Matrix의 TransformBounds는 MatrixTransform을 통해 계산해야 합니다.
+                var tempTransform = new MatrixTransform(matrix);
+                var transformedBounds = tempTransform.TransformBounds(contentBounds);
+
+                double deltaX = 0;
+                double deltaY = 0;
+
+                // 3. --- 가로(X) 한도 보정 ---
+                // 이미지가 화면보다 좁을 때 (줌 아웃 상태)
+                if (transformedBounds.Width < viewport.Width)
+                {
+                    // 왼쪽으로 너무 갔으면 -> 오른쪽으로 민다 (왼쪽 정렬)
+                    if (transformedBounds.Left < 0)
+                        deltaX = -transformedBounds.Left; 
+                    // 오른쪽으로 너무 갔으면 -> 왼쪽으로 민다 (오른쪽 정렬)
+                    else if (transformedBounds.Right > viewport.Width)
+                        deltaX = viewport.Width - transformedBounds.Right; 
+                }
+                // 이미지가 화면보다 넓을 때 (줌 인 상태)
+                        else
+                        {
+                    // 왼쪽으로 너무 갔으면 (오른쪽에 빈 공간) -> 왼쪽으로 민다
+                    if (transformedBounds.Right < viewport.Width)
+                        deltaX = viewport.Width - transformedBounds.Right;
+                    // 오른쪽으로 너무 갔으면 (왼쪽에 빈 공간) -> 오른쪽으로 민다
+                    else if (transformedBounds.Left > 0)
+                        deltaX = -transformedBounds.Left;
+                }
+
+                // 4. --- 세로(Y) 한도 보정 ---
+                // 이미지가 화면보다 짧을 때 (줌 아웃 상태)
+                if (transformedBounds.Height < viewport.Height)
+                {
+                    // 위로 너무 갔으면 -> 아래로 민다 (위쪽 정렬)
+                    if (transformedBounds.Top < 0)
+                        deltaY = -transformedBounds.Top;
+                    // 아래로 너무 갔으면 -> 위로 민다 (아래쪽 정렬)
+                    else if (transformedBounds.Bottom > viewport.Height)
+                        deltaY = viewport.Height - transformedBounds.Bottom;
+                }
+                // 이미지가 화면보다 길 때 (줌 인 상태)
+                else
+                {
+                    // 위로 너무 갔으면 (아래에 빈 공간) -> 위로 민다
+                    if (transformedBounds.Bottom < viewport.Height)
+                        deltaY = viewport.Height - transformedBounds.Bottom;
+                    // 아래로 너무 갔으면 (위에 빈 공간) -> 아래로 민다
+                    else if (transformedBounds.Top > 0)
+                        deltaY = -transformedBounds.Top;
+                }
+
+                // 5. 보정값 적용
+                if (Math.Abs(deltaX) > 0.01 || Math.Abs(deltaY) > 0.01)
+                {
+                    matrix.Translate(deltaX, deltaY);
+                    ImageMatrixTransform.Matrix = matrix;
+                }
+            }
+            catch (Exception ex)
+            {
+                FileLogger.Log($"❌ ConstrainMatrixTranslation error: {ex.Message}");
+            }
+        }
+        
+        // ---------------------------------------------------------------------
+        // ★ 노트북 터치패드 관성 효과 (손가락을 뗐을 때 미끄러지는 효과) ★
+        // ---------------------------------------------------------------------
+        private void EditorCanvas_ManipulationInertiaStarting(object sender, ManipulationInertiaStartingEventArgs e)
+        {
+            try
+            {
+                // 손가락을 뗐을 때 미끄러지는(관성) 효과 설정
+                e.TranslationBehavior = new InertiaTranslationBehavior()
+                {
+                    InitialVelocity = e.InitialVelocities.LinearVelocity,
+                    DesiredDeceleration = 0.001
+                };
+                e.ExpansionBehavior = new InertiaExpansionBehavior()
+                {
+                    InitialVelocity = e.InitialVelocities.ExpansionVelocity,
+                    DesiredDeceleration = 0.001
+                };
+                e.Handled = true;
+            }
+            catch (Exception ex)
+            {
+                FileLogger.Log($"❌ ManipulationInertiaStarting error: {ex.Message}");
             }
         }
         
@@ -1059,7 +1303,8 @@ namespace ScreenshotDrag.Windows
             {
                 canvasContainer.RenderTransform = scaleTransform;
             }
-            StatusText.Text = $"Zoom: {_zoomLevel:F1}x (Wheel: Zoom, Ctrl+Drag: Pan)";
+            // StatusText는 기본 메시지만 표시 (줌 정보는 제거)
+            // StatusText.Text = $"Zoom: {_zoomLevel:F1}x (Wheel: Zoom, Ctrl+Drag: Pan)";
         }
         
         private void ResetZoomAndPan()
@@ -1424,7 +1669,8 @@ namespace ScreenshotDrag.Windows
                 // 줌 레벨 변경 시 캔버스 크기 업데이트
                 UpdateCanvasSize();
                 
-                StatusText.Text = $"Zoom: {_zoomLevel:F1}x (Ctrl+Wheel: Zoom, Wheel Click+Drag: Pan)";
+                // StatusText는 기본 메시지만 표시 (줌 정보는 제거)
+                // StatusText.Text = $"Zoom: {_zoomLevel:F1}x (Ctrl+Wheel: Zoom, Wheel Click+Drag: Pan)";
             }
             catch (Exception ex)
             {
@@ -2354,10 +2600,16 @@ namespace ScreenshotDrag.Windows
             }
             
             _isDrawing = true;
-            _startPoint = ClampToCanvas(e.GetPosition(EditorCanvas));
+            
+            // ★★★★★★★★★★★★★★★★★★★★★★★
+            // ★ 화면 좌표를 원본 이미지 좌표로 변환 (줌/팬 보정) ★
+            // ★★★★★★★★★★★★★★★★★★★★★★★
+            Point screenPoint = e.GetPosition(EditorCanvas);
+            Point imagePoint = GetImagePoint(screenPoint);
+            _startPoint = ClampToCanvas(imagePoint); // 원본 이미지 좌표로 클램핑
             _endPoint = _startPoint;
             EditorCanvas.CaptureMouse();
-            FileLogger.Log($"🎨 Drawing started at ({_startPoint.X:F1}, {_startPoint.Y:F1})");
+            FileLogger.Log($"🎨 Drawing started at screen ({screenPoint.X:F1}, {screenPoint.Y:F1}) -> image ({_startPoint.X:F1}, {_startPoint.Y:F1})");
             
             // 블러/모자이크/자르기는 비트맵도 함께 저장
             if (_currentTool == "Mosaic" || _currentTool == "Blur" || _currentTool == "Crop")
@@ -2378,15 +2630,20 @@ namespace ScreenshotDrag.Windows
                 // Ctrl 키가 눌려있으면 직선 모드
                 bool isStraightLine = Keyboard.Modifiers.HasFlag(ModifierKeys.Control);
                 
+                // ★★★★★★★★★★★★★★★★★★★★★★★
+                // ★ UI 요소는 화면 좌표로 표시 (원본 좌표를 화면 좌표로 변환) ★
+                // ★★★★★★★★★★★★★★★★★★★★★★★
+                Point screenStartPoint = GetScreenPoint(_startPoint);
+                
                 if (isStraightLine)
                 {
-                    // 직선 모드: 단순한 Line 사용
+                    // 직선 모드: 단순한 Line 사용 (화면 좌표)
                     _currentPenPath = new Line
                     {
-                        X1 = _startPoint.X,
-                        Y1 = _startPoint.Y,
-                        X2 = _startPoint.X,
-                        Y2 = _startPoint.Y,
+                        X1 = screenStartPoint.X,
+                        Y1 = screenStartPoint.Y,
+                        X2 = screenStartPoint.X,
+                        Y2 = screenStartPoint.Y,
                         Stroke = _currentBrush,
                         StrokeThickness = _strokeWidth,
                         StrokeLineJoin = PenLineJoin.Round,
@@ -2396,7 +2653,7 @@ namespace ScreenshotDrag.Windows
                 }
                 else
                 {
-                    // 자유 그리기 모드: Polyline 사용
+                    // 자유 그리기 모드: Polyline 사용 (화면 좌표)
                     _currentPenPath = new Polyline
                     {
                         Stroke = _currentBrush,
@@ -2430,32 +2687,60 @@ namespace ScreenshotDrag.Windows
                 _eraserPoints.Add(_startPoint);
                 
                 // 지우개는 Polyline으로 표시 (드래그 경로) - 반투명 흰색
+                // UI는 화면 좌표로 표시
+                Point screenStartPoint = GetScreenPoint(_startPoint);
                 _currentEraserPath = new Polyline
                 {
                     Stroke = new SolidColorBrush(Color.FromArgb(100, 255, 255, 255)), // 더 투명한 흰색 (100)
                     StrokeThickness = _strokeWidth * 1.5, // 실제 지우기 범위와 비슷하게 표시
                     StrokeLineJoin = PenLineJoin.Round,
                     StrokeEndLineCap = PenLineCap.Round,
-                    StrokeStartLineCap = PenLineCap.Round
+                    StrokeStartLineCap = PenLineCap.Round,
+                    Points = new PointCollection(new[] { screenStartPoint }) // 화면 좌표로 초기화
                 };
                 
                 EditorCanvas.Children.Add(_currentEraserPath);
                 
-                // 시작 지점에서 즉시 지우기 시작
+                // 시작 지점에서 즉시 지우기 시작 (원본 좌표 사용)
                 EraseAtPoint(_startPoint);
             }
         }
         
-        // 포인트를 캔버스 경계 내로 제한하는 함수
+        // 포인트를 원본 이미지 경계 내로 제한하는 함수
         private Point ClampToCanvas(Point point)
         {
-            // ✅ 실제 이미지 영역으로 제한 (줌과 무관하게 원본 이미지 크기 기준)
-            double imageWidth = _workingBitmap != null ? _workingBitmap.Width : EditorCanvas.ActualWidth;
-            double imageHeight = _workingBitmap != null ? _workingBitmap.Height : EditorCanvas.ActualHeight;
+            // ✅ 실제 이미지 영역으로 제한 (원본 이미지 크기 기준)
+            // 이미 원본 이미지 좌표이므로 _workingBitmap 또는 ImageDisplay.Source 크기로 제한
+            double imageWidth = _workingBitmap != null ? _workingBitmap.Width : (ImageDisplay?.Source as BitmapSource)?.PixelWidth ?? EditorCanvas.ActualWidth;
+            double imageHeight = _workingBitmap != null ? _workingBitmap.Height : (ImageDisplay?.Source as BitmapSource)?.PixelHeight ?? EditorCanvas.ActualHeight;
             
             double clampedX = Math.Max(0, Math.Min(point.X, imageWidth));
             double clampedY = Math.Max(0, Math.Min(point.Y, imageHeight));
             return new Point(clampedX, clampedY);
+        }
+        
+        /// <summary>
+        /// 원본 이미지 좌표를 화면 좌표로 변환합니다 (UI 요소 표시용).
+        /// </summary>
+        private Point GetScreenPoint(Point imagePoint)
+        {
+            try
+            {
+                if (ImageMatrixTransform == null || ImageDisplay?.Source == null)
+                {
+                    return imagePoint; // 변환 불가 시 원본 반환
+                }
+                
+                var matrix = ImageMatrixTransform.Matrix;
+                
+                // 원본 이미지 좌표를 화면 좌표로 변환
+                return matrix.Transform(imagePoint);
+            }
+            catch (Exception ex)
+            {
+                FileLogger.Log($"❌ GetScreenPoint error: {ex.Message}");
+                return imagePoint; // 에러 시 원본 반환
+            }
         }
         
         /// <summary>
@@ -2490,6 +2775,10 @@ namespace ScreenshotDrag.Windows
                 var matrix = ImageMatrixTransform.Matrix;
                 matrix.Translate(delta.X, delta.Y); // 이동한 거리만큼 이미지 평행 이동
                 ImageMatrixTransform.Matrix = matrix;
+                
+                // ★★★★★★★★★★★★★★★★★★★
+                ConstrainMatrixTranslation(); // ★ 보정 함수 호출
+                // ★★★★★★★★★★★★★★★★★★★
                 
                 e.Handled = true;
                 return;
@@ -2612,7 +2901,12 @@ namespace ScreenshotDrag.Windows
             if (!_isDrawing || string.IsNullOrEmpty(_currentTool))
                 return;
             
-            _endPoint = ClampToCanvas(e.GetPosition(EditorCanvas));
+            // ★★★★★★★★★★★★★★★★★★★★★★★
+            // ★ 화면 좌표를 원본 이미지 좌표로 변환 (줌/팬 보정) ★
+            // ★★★★★★★★★★★★★★★★★★★★★★★
+            Point screenPoint = e.GetPosition(EditorCanvas);
+            Point imagePoint = GetImagePoint(screenPoint);
+            _endPoint = ClampToCanvas(imagePoint); // 원본 이미지 좌표로 클램핑
             
             // 펜 도구나 하이라이터 도구인 경우 연속된 선 그리기
             if ((_currentTool == "Pen" || _currentTool == "Highlighter") && _currentPenPath != null)
@@ -2620,17 +2914,29 @@ namespace ScreenshotDrag.Windows
                 // Ctrl 키가 눌려있으면 직선 모드
                 bool isStraightLine = Keyboard.Modifiers.HasFlag(ModifierKeys.Control);
                 
+                // ★★★★★★★★★★★★★★★★★★★★★★★
+                // ★ UI 요소는 화면 좌표로 표시 (원본 좌표를 화면 좌표로 변환) ★
+                // ★★★★★★★★★★★★★★★★★★★★★★★
+                Point screenEndPoint = GetScreenPoint(_endPoint);
+                
                 if (isStraightLine && _currentPenPath is Line line)
                 {
-                    // 직선 모드: 시작점에서 현재 점까지 직선
-                    line.X2 = _endPoint.X;
-                    line.Y2 = _endPoint.Y;
+                    // 직선 모드: 시작점에서 현재 점까지 직선 (화면 좌표)
+                    line.X2 = screenEndPoint.X;
+                    line.Y2 = screenEndPoint.Y;
                 }
                 else if (!isStraightLine && _currentPenPath is Polyline polyline)
                 {
-                    // 자유 그리기 모드: 연속된 점들 추가
-                    _penPoints.Add(_endPoint);
-                    polyline.Points = new PointCollection(_penPoints);
+                    // 자유 그리기 모드: 연속된 점들 추가 (원본 좌표 저장 + 화면 좌표로 UI 표시)
+                    _penPoints.Add(_endPoint); // ★★★ 원본 이미지 좌표 저장 (MouseMove에서도 추가) ★★★
+                    
+                    // 화면 좌표로 변환하여 UI에 표시
+                    var screenPoints = new List<Point>();
+                    foreach (var point in _penPoints)
+                    {
+                        screenPoints.Add(GetScreenPoint(point));
+                    }
+                    polyline.Points = new PointCollection(screenPoints);
                 }
                 return;
             }
@@ -2638,13 +2944,20 @@ namespace ScreenshotDrag.Windows
             // 지우개 도구인 경우 연속된 경로 그리기 + 실시간 지우기
             if (_currentTool == "Eraser" && _currentEraserPath != null)
             {
-                _eraserPoints.Add(_endPoint);
+                _eraserPoints.Add(_endPoint); // 원본 이미지 좌표 저장
+                
                 if (_currentEraserPath is Polyline eraserPolyline)
                 {
-                    eraserPolyline.Points = new PointCollection(_eraserPoints);
+                    // UI는 화면 좌표로 표시
+                    var screenEraserPoints = new List<Point>();
+                    foreach (var point in _eraserPoints)
+                    {
+                        screenEraserPoints.Add(GetScreenPoint(point));
+                    }
+                    eraserPolyline.Points = new PointCollection(screenEraserPoints);
                 }
                 
-                // 마우스가 지나가는 경로를 따라 실시간으로 지우기
+                // 마우스가 지나가는 경로를 따라 실시간으로 지우기 (원본 좌표 사용)
                 EraseAtPoint(_endPoint);
                 
                 return;
@@ -2681,7 +2994,14 @@ namespace ScreenshotDrag.Windows
                 return;
             
             _isDrawing = false;
-            _endPoint = ClampToCanvas(e.GetPosition(EditorCanvas));
+            
+            // ★★★★★★★★★★★★★★★★★★★★★★★
+            // ★ 화면 좌표를 원본 이미지 좌표로 변환 (줌/팬 보정) ★
+            // ★★★★★★★★★★★★★★★★★★★★★★★
+            Point screenPoint = e.GetPosition(EditorCanvas);
+            Point imagePoint = GetImagePoint(screenPoint);
+            _endPoint = ClampToCanvas(imagePoint); // 원본 이미지 좌표로 클램핑
+            
             EditorCanvas.ReleaseMouseCapture();
             
             // 펜 도구나 하이라이터 도구인 경우 경로 완성
@@ -2690,21 +3010,40 @@ namespace ScreenshotDrag.Windows
                 // Ctrl 키가 눌려있으면 직선 모드
                 bool isStraightLine = Keyboard.Modifiers.HasFlag(ModifierKeys.Control);
                 
+                // ★★★★★★★★★★★★★★★★★★★★★★★
+                // ★ UI 요소는 화면 좌표로 표시 (원본 좌표를 화면 좌표로 변환) ★
+                // ★★★★★★★★★★★★★★★★★★★★★★★
+                Point screenEndPoint = GetScreenPoint(_endPoint);
+                
                 if (isStraightLine && _currentPenPath is Line line)
                 {
-                    // 직선 모드: 최종 점 설정
-                    line.X2 = _endPoint.X;
-                    line.Y2 = _endPoint.Y;
+                    // 직선 모드: 최종 점 설정 (화면 좌표)
+                    line.X2 = screenEndPoint.X;
+                    line.Y2 = screenEndPoint.Y;
                 }
                 else if (!isStraightLine && _currentPenPath is Polyline polyline)
                 {
-                    // 자유 그리기 모드: 마지막 점 추가
-                    _penPoints.Add(_endPoint);
-                    polyline.Points = new PointCollection(_penPoints);
+                    // 자유 그리기 모드: 마지막 점 추가 (원본 좌표는 _penPoints에 저장, UI는 화면 좌표로 표시)
+                    _penPoints.Add(_endPoint); // 원본 이미지 좌표 저장
+                    
+                    // 화면 좌표로 변환하여 UI에 표시
+                    var screenPoints = new List<Point>();
+                    foreach (var point in _penPoints)
+                    {
+                        screenPoints.Add(GetScreenPoint(point));
+                    }
+                    polyline.Points = new PointCollection(screenPoints);
+                }
+                
+                // ★★★ 완료된 펜 경로 저장 (깊은 복사) ★★★
+                if (_penPoints.Count > 0)
+                {
+                    _completedPenPaths.Add(new List<Point>(_penPoints));
+                    FileLogger.Log($"✅ [MouseUp] 펜 경로 저장 완료: {_penPoints.Count}개 점");
                 }
                 
                 _currentPenPath = null;
-                _penPoints.Clear();
+                _penPoints.Clear(); // 현재 작업용 리스트만 초기화
                 // NotifyImageChanged(); // ❌ 실시간 반영 제거 - Save 버튼만 사용
                 return;
             }
@@ -2715,8 +3054,15 @@ namespace ScreenshotDrag.Windows
                 // 지우개 경로 표시 제거
                 EditorCanvas.Children.Remove(_currentEraserPath);
                 
+                // ★★★ 완료된 지우개 경로 저장 (깊은 복사) ★★★
+                if (_eraserPoints.Count > 0)
+                {
+                    _completedEraserPaths.Add(new List<Point>(_eraserPoints));
+                    FileLogger.Log($"✅ [MouseUp] 지우개 경로 저장 완료: {_eraserPoints.Count}개 점");
+                }
+                
                 _currentEraserPath = null;
-                _eraserPoints.Clear();
+                _eraserPoints.Clear(); // 현재 작업용 리스트만 초기화
                 
                 if (StatusText != null)
                     StatusText.Text = "지우개 사용 완료";
@@ -6658,6 +7004,12 @@ namespace ScreenshotDrag.Windows
                 bitmaps.original?.Dispose();
             }
             
+            // 완료된 그리기 경로 초기화
+            _completedPenPaths.Clear();
+            _completedEraserPaths.Clear();
+            _penPoints.Clear();
+            _eraserPoints.Clear();
+            
             _selectedTextBorder = null;
             
             // 에디터창을 처음 열었을 때의 상태로 복원 (_initialBitmap 사용)
@@ -6678,7 +7030,7 @@ namespace ScreenshotDrag.Windows
         }
         
         // Save 버튼 클릭 이벤트 핸들러
-        private void Save_Click(object sender, RoutedEventArgs e)
+        private async void Save_Click(object sender, RoutedEventArgs e)
         {
             try
             {
@@ -6687,33 +7039,351 @@ namespace ScreenshotDrag.Windows
                 // 텍스트 편집 중이면 완료 처리
                 FinishTextEditing();
                 
-                // 현재 비트맵을 가져와서 저장
-                FileLogger.Log("💾 Getting current bitmap for save...");
-                var savedBitmap = GetCurrentBitmap();
+                // ★★★★★★★★★★★★★★★★★★★★★★★
+                // ★ RenderTargetBitmap으로 캔버스 직접 캡처 (버그 수정) ★
+                // ★★★★★★★★★★★★★★★★★★★★★★★
                 
-                if (savedBitmap != null)
+                if (string.IsNullOrEmpty(_currentEditingFilePath))
                 {
-                    FileLogger.Log($"💾 Got bitmap: {savedBitmap.Width}x{savedBitmap.Height}");
-                    
-                    // 원본 비트맵 업데이트
-                    _originalBitmap?.Dispose();
-                    _originalBitmap = (System.Drawing.Bitmap)savedBitmap.Clone();
-                    
-                    // 작업 비트맵 업데이트
-                    _workingBitmap?.Dispose();
-                    _workingBitmap = (System.Drawing.Bitmap)savedBitmap.Clone();
-                    
-                    // 이미지 변경 이벤트 발생 (썸네일 및 파일 업데이트를 위해)
-                    if (ImageChanged != null)
+                    FileLogger.Log("❌ [Save Error] _currentEditingFilePath가 null입니다.");
+                    if (StatusText != null)
+                        StatusText.Text = "저장 실패: 파일 경로를 찾을 수 없습니다.";
+                    return;
+                }
+                
+                // ★★★★★★★★★★★★★★★★★★★★★★★
+                // ★ 레이어 병합: 원본 이미지 + 편집 내용 병합 ★
+                // ★★★★★★★★★★★★★★★★★★★★★★★
+                
+                // --- 1. 원본 이미지 정보 가져오기 (렌더링 전에) ---
+                BitmapSource? originalImage = null;
+                int imageWidth = 0;
+                int imageHeight = 0;
+                double dpiX = 96;
+                double dpiY = 96;
+                
+                // 원본 이미지 정보만 가져오기 (렌더링을 위해 ImageDisplay.Source는 유지)
+                if (ImageDisplay != null && ImageDisplay.Source != null)
+                {
+                    var sourceBitmap = ImageDisplay.Source as BitmapSource;
+                    if (sourceBitmap != null)
                     {
-                        FileLogger.Log("💾 Invoking ImageChanged event from Save_Click");
-                        ImageChanged.Invoke(savedBitmap);
-                        FileLogger.Log("✅ ImageChanged event invoked from Save_Click");
+                        imageWidth = sourceBitmap.PixelWidth;
+                        imageHeight = sourceBitmap.PixelHeight;
+                        dpiX = sourceBitmap.DpiX;
+                        dpiY = sourceBitmap.DpiY;
+                        originalImage = sourceBitmap; // 참조만 저장 (렌더링 후에 복사)
+                        FileLogger.Log($"✅ [Save] 원본 이미지 정보 가져오기: {imageWidth}x{imageHeight}, DPI: {dpiX}x{dpiY}");
+                    }
+                }
+                
+                // 원본 이미지가 없으면 _workingBitmap에서 가져오기 시도
+                if (originalImage == null && _workingBitmap != null)
+                {
+                    imageWidth = _workingBitmap.Width;
+                    imageHeight = _workingBitmap.Height;
+                    FileLogger.Log($"✅ [Save] _workingBitmap에서 원본 이미지 크기 가져오기: {imageWidth}x{imageHeight}");
+                }
+                
+                if (imageWidth == 0 || imageHeight == 0)
+                {
+                    FileLogger.Log("❌ [Save Error] 원본 이미지 크기를 찾을 수 없습니다.");
+                    if (StatusText != null)
+                        StatusText.Text = "저장 실패: 원본 이미지 크기를 찾을 수 없습니다.";
+                    return;
+                }
+                
+                // --- 2. EditorCanvas 전체를 렌더링 (모든 편집 요소 포함) - ImageDisplay.Source가 아직 설정되어 있을 때 ---
+                
+                // 저장 전에 회전 아이콘과 X 표시 숨기기
+                var iconsToHide = EditorCanvas.Children.OfType<TextBlock>()
+                    .Where(tb => (tb.Text == "⟲" || tb.Text == "✕") && tb.Tag != null)
+                    .ToList();
+                
+                foreach (var icon in iconsToHide)
+                {
+                    icon.Visibility = Visibility.Collapsed;
+                }
+                
+                // UI 업데이트 강제 적용
+                EditorCanvas.UpdateLayout();
+                
+                // 캔버스 크기 가져오기
+                var canvas = this.EditorCanvas;
+                System.Windows.Size canvasSize = new System.Windows.Size(canvas.ActualWidth, canvas.ActualHeight);
+                
+                FileLogger.Log($"💾 Canvas size: {canvasSize.Width}x{canvasSize.Height}");
+                
+                // 캔버스 전체를 렌더링
+                RenderTargetBitmap canvasBitmap = new RenderTargetBitmap(
+                    (int)canvasSize.Width,
+                    (int)canvasSize.Height,
+                    96d, 96d,
+                    PixelFormats.Pbgra32);
+                
+                canvasBitmap.Render(canvas);
+                canvasBitmap.Freeze();
+                
+                FileLogger.Log($"💾 Canvas rendered: {canvasBitmap.PixelWidth}x{canvasBitmap.PixelHeight}");
+                
+                // 렌더링 완료 후 아이콘들 다시 표시
+                foreach (var icon in iconsToHide)
+                {
+                    icon.Visibility = Visibility.Visible;
+                }
+                
+                // --- 3. 원본 이미지 영역만 잘라내기 및 리사이징 ---
+                
+                BitmapSource finalBitmapSource;
+                
+                if (ImageMatrixTransform != null && originalImage != null)
+                {
+                    // 화면 좌표를 원본 이미지 좌표로 변환
+                    Point imageOrigin = GetImagePoint(new Point(0, 0));
+                    Point imageOneX = GetImagePoint(new Point(1, 0));
+                    double pixelScale = (imageOneX - imageOrigin).Length;
+                    
+                    if (pixelScale <= 0)
+                    {
+                        pixelScale = 1.0;
+                    }
+                    
+                    FileLogger.Log($"💾 Image origin: ({imageOrigin.X:F2}, {imageOrigin.Y:F2}), Pixel scale: {pixelScale:F4}");
+                    
+                    // 렌더링된 비트맵에서 원본 이미지 영역만 잘라내기
+                    int cropX = (int)(imageOrigin.X / pixelScale);
+                    int cropY = (int)(imageOrigin.Y / pixelScale);
+                    int cropWidth = (int)(imageWidth / pixelScale);
+                    int cropHeight = (int)(imageHeight / pixelScale);
+                    
+                    // 클리핑
+                    cropX = Math.Max(0, Math.Min(cropX, canvasBitmap.PixelWidth - 1));
+                    cropY = Math.Max(0, Math.Min(cropY, canvasBitmap.PixelHeight - 1));
+                    cropWidth = Math.Min(cropWidth, canvasBitmap.PixelWidth - cropX);
+                    cropHeight = Math.Min(cropHeight, canvasBitmap.PixelHeight - cropY);
+                    
+                    FileLogger.Log($"💾 Cropping: X={cropX}, Y={cropY}, W={cropWidth}, H={cropHeight} (original: {imageWidth}x{imageHeight})");
+                    
+                    if (cropWidth > 0 && cropHeight > 0)
+                    {
+                        finalBitmapSource = new CroppedBitmap(
+                            canvasBitmap,
+                            new Int32Rect(cropX, cropY, cropWidth, cropHeight));
+                        
+                        // 원본 크기로 리사이징
+                        if (finalBitmapSource.PixelWidth != imageWidth || 
+                            finalBitmapSource.PixelHeight != imageHeight)
+                        {
+                            FileLogger.Log($"⚠️ Cropped size mismatch: {finalBitmapSource.PixelWidth}x{finalBitmapSource.PixelHeight} vs {imageWidth}x{imageHeight}, resizing...");
+                            
+                            var scaleTransform = new ScaleTransform(
+                                (double)imageWidth / finalBitmapSource.PixelWidth,
+                                (double)imageHeight / finalBitmapSource.PixelHeight);
+                            
+                            finalBitmapSource = new TransformedBitmap(finalBitmapSource, scaleTransform);
+                            FileLogger.Log($"✅ Resized to original size: {finalBitmapSource.PixelWidth}x{finalBitmapSource.PixelHeight}");
+                        }
                     }
                     else
                     {
-                        FileLogger.Log("⚠️ ImageChanged has no subscribers in Save_Click");
+                        FileLogger.Log($"⚠️ Invalid crop area, using full canvas bitmap");
+                        finalBitmapSource = canvasBitmap;
                     }
+                }
+                else
+                {
+                    // MatrixTransform이 없으면 전체 캔버스 비트맵 사용
+                    finalBitmapSource = canvasBitmap;
+                }
+                
+                finalBitmapSource.Freeze();
+                
+                FileLogger.Log($"✅ [Save] 레이어 병합 완료: {finalBitmapSource.PixelWidth}x{finalBitmapSource.PixelHeight}");
+                
+                // --- 파일 잠금 방지: ImageDisplay.Source를 null로 설정하여 파일 핸들 해제 (렌더링 후) ---
+                try
+                {
+                    if (ImageDisplay != null)
+                    {
+                        ImageDisplay.Source = null;
+                        System.GC.Collect();
+                        System.GC.WaitForPendingFinalizers();
+                        FileLogger.Log("✅ [Save] ImageDisplay.Source 해제 완료 (파일 핸들 해제)");
+                    }
+                }
+                catch (Exception sourceEx)
+                {
+                    FileLogger.Log($"⚠️ [Save] ImageDisplay.Source 해제 실패 (무시): {sourceEx.Message}");
+                }
+                
+                // --- 3. 디스크의 원본 파일에 덮어쓰기 ---
+                
+                try
+                {
+                    // 폴더가 없으면 생성
+                    string? directory = System.IO.Path.GetDirectoryName(_currentEditingFilePath);
+                    if (!string.IsNullOrEmpty(directory) && !Directory.Exists(directory))
+                    {
+                        Directory.CreateDirectory(directory);
+                        FileLogger.Log($"💾 Created directory: {directory}");
+                    }
+                    
+                    // ★★★ 핵심: 디스크에 덮어쓰기 (파일 잠금 방지: 임시 파일로 저장 후 교체) ★★★
+                    string tempFilePath = _currentEditingFilePath + ".tmp";
+                    
+                    try
+                    {
+                        // 1. 임시 파일로 저장 (원본 파일을 건드리지 않음)
+                        using (var fileStream = new FileStream(tempFilePath, FileMode.Create, FileAccess.Write, FileShare.None))
+                        {
+                            BitmapEncoder encoder = new PngBitmapEncoder();
+                            
+                            // '캔버스 렌더샷'이 아닌 '잘라낸 최종본'을 저장합니다.
+                            encoder.Frames.Add(BitmapFrame.Create(finalBitmapSource));
+                            encoder.Save(fileStream);
+                        }
+                        
+                        // ★★★★★★★★★★★★★★★★★★★★★★★
+                        // ★ 파일 잠금 해제: GC 강제 실행 (파일 삭제/이동 직전) ★
+                        // ★★★★★★★★★★★★★★★★★★★★★★★
+                        System.GC.Collect();
+                        System.GC.WaitForPendingFinalizers();
+                        FileLogger.Log("✅ [Save] GC 강제 실행으로 파일 핸들 해제 시도");
+                        
+                        // 짧은 지연 (GC가 파일 핸들을 완전히 해제할 시간 확보)
+                        System.Threading.Thread.Sleep(100);
+                        
+                        // 2. 원본 파일을 백업 파일로 이름 변경 (삭제 대신)
+                        // 파일이 잠겨있어도 이름 변경은 가능할 수 있음
+                        string backupFilePath = _currentEditingFilePath + ".bak";
+                        bool renamed = false;
+                        
+                        try
+                        {
+                            // 기존 백업 파일이 있으면 삭제
+                            if (File.Exists(backupFilePath))
+                            {
+                                File.Delete(backupFilePath);
+                            }
+                            
+                            // 원본 파일을 백업 파일로 이름 변경 시도
+                            if (File.Exists(_currentEditingFilePath))
+                            {
+                                File.Move(_currentEditingFilePath, backupFilePath);
+                                renamed = true;
+                                FileLogger.Log($"✅ [Save] 원본 파일을 백업 파일로 이름 변경: {backupFilePath}");
+                            }
+                            else
+                            {
+                                renamed = true; // 파일이 없으면 이미 삭제된 상태
+                            }
+                        }
+                        catch (IOException ioEx)
+                        {
+                            FileLogger.Log($"⚠️ [Save] 파일 이름 변경 실패: {ioEx.Message}");
+                            // 이름 변경 실패 시 삭제 시도
+                            try
+                            {
+                                if (File.Exists(_currentEditingFilePath))
+                                {
+                                    File.Delete(_currentEditingFilePath);
+                                    renamed = true;
+                                    FileLogger.Log($"✅ [Save] 파일 삭제 성공");
+                                }
+                                else
+                                {
+                                    renamed = true;
+                                }
+                            }
+                            catch (Exception delEx)
+                            {
+                                FileLogger.Log($"❌ [Save] 파일 삭제도 실패: {delEx.Message}");
+                                // 삭제 실패 시에도 계속 진행 (임시 파일을 새 이름으로 저장)
+                                renamed = false;
+                            }
+                        }
+                        
+                        // 3. 임시 파일을 원본 파일로 교체 (Atomic operation)
+                        if (renamed || !File.Exists(_currentEditingFilePath))
+                        {
+                            File.Move(tempFilePath, _currentEditingFilePath);
+                            FileLogger.Log($"✅ [Save] 임시 파일을 원본 파일로 교체 완료");
+                            
+                            // 백업 파일 정리 (성공 후)
+                            try
+                            {
+                                if (File.Exists(backupFilePath))
+                                {
+                                    File.Delete(backupFilePath);
+                                    FileLogger.Log($"✅ [Save] 백업 파일 정리 완료");
+                                }
+                            }
+                            catch { }
+                        }
+                        else
+                        {
+                            // 파일 이름 변경/삭제 실패 시 임시 파일을 새 이름으로 저장 (성공으로 처리)
+                            string newFilePath = _currentEditingFilePath.Replace(".png", "_edited.png");
+                            try
+                            {
+                                // 기존 _edited.png 파일이 있으면 먼저 삭제
+                                if (File.Exists(newFilePath))
+                                {
+                                    try
+                                    {
+                                        File.Delete(newFilePath);
+                                        FileLogger.Log($"✅ [Save] 기존 _edited.png 파일 삭제 완료: {newFilePath}");
+                                    }
+                                    catch (Exception delEx)
+                                    {
+                                        FileLogger.Log($"⚠️ [Save] 기존 _edited.png 파일 삭제 실패 (무시): {delEx.Message}");
+                                    }
+                                }
+                                
+                                File.Move(tempFilePath, newFilePath);
+                                FileLogger.Log($"⚠️ [Save] 원본 파일이 잠겨있어 새 파일로 저장: {newFilePath}");
+                                
+                                // 새 파일 경로로 업데이트
+                                _currentEditingFilePath = newFilePath;
+                                FileLogger.Log($"✅ [Save] 새 파일로 저장 완료: {newFilePath}");
+                                
+                                // MainWindow에 파일 경로 변경 알림
+                                if (FilePathChanged != null)
+                                {
+                                    FilePathChanged.Invoke(newFilePath);
+                                    FileLogger.Log($"✅ [Save] FilePathChanged event fired: {newFilePath}");
+                                }
+                                
+                                // 사용자에게 알림 (성공 메시지)
+                                System.Windows.MessageBox.Show(
+                                    $"원본 파일이 사용 중이어서 새 파일로 저장했습니다:\n{newFilePath}",
+                                    "저장 완료",
+                                    System.Windows.MessageBoxButton.OK,
+                                    System.Windows.MessageBoxImage.Information);
+                            }
+                            catch (Exception moveEx)
+                            {
+                                // 새 파일로 저장도 실패한 경우에만 예외 throw
+                                FileLogger.Log($"❌ [Save Error] 새 파일로 저장 실패: {moveEx.Message}");
+                                throw;
+                            }
+                        }
+                    }
+                    catch (Exception saveEx)
+                    {
+                        // 임시 파일 정리
+                        try 
+                        { 
+                            if (File.Exists(tempFilePath)) 
+                                File.Delete(tempFilePath); 
+                        } 
+                        catch { }
+                        
+                        FileLogger.Log($"❌ [Save Error] 파일 저장 중 예외 발생: {saveEx.Message}");
+                        throw;
+                    }
+                    
+                    FileLogger.Log($"✅ [Save Success] 파일 덮어쓰기 완료: {_currentEditingFilePath}");
                     
                     // 상태 메시지 업데이트
                     if (StatusText != null)
@@ -6722,21 +7392,67 @@ namespace ScreenshotDrag.Windows
                     // 편집 상태 초기화 (저장 완료)
                     _hasUnsavedChanges = false;
                     
-                    FileLogger.Log("✅ 이미지 저장 완료");
+                    // 이미지 변경 이벤트 발생 (썸네일 갱신을 위해)
+                    // BitmapSource를 System.Drawing.Bitmap으로 변환
+                    System.Drawing.Bitmap? savedBitmap = null;
+                    try
+                    {
+                        // BitmapSource를 MemoryStream으로 인코딩한 후 Bitmap으로 변환
+                        var encoder = new PngBitmapEncoder();
+                        encoder.Frames.Add(BitmapFrame.Create(finalBitmapSource));
+                        
+                        using (var memoryStream = new MemoryStream())
+                        {
+                            encoder.Save(memoryStream);
+                            memoryStream.Position = 0;
+                            savedBitmap = new System.Drawing.Bitmap(memoryStream);
+                        }
+                        
+                        if (ImageChanged != null && savedBitmap != null)
+                        {
+                            FileLogger.Log("💾 Invoking ImageChanged event from Save_Click");
+                            ImageChanged.Invoke(savedBitmap);
+                            FileLogger.Log("✅ ImageChanged event invoked from Save_Click");
+                        }
+                    }
+                    catch (Exception convertEx)
+                    {
+                        FileLogger.Log($"⚠️ BitmapSource to Bitmap conversion failed: {convertEx.Message}");
+                    }
                     
                     // 저장 성공 시 에디터 창 자동으로 닫기
                     Dispatcher.BeginInvoke(new Action(() =>
                     {
                         FileLogger.Log("💾 Closing editor window after save");
+                    
+                    // ★★★★★★★★★★★★★★★★★★★★★★★
+                    // ★ 저장 성공 시 DialogResult 설정 (MainWindow에서 저장 여부 확인용) ★
+                    // ★★★★★★★★★★★★★★★★★★★★★★★
+                    // 주의: ShowDialog()로 열었을 때만 DialogResult가 의미가 있음
+                    // 현재는 Show()로 열고 있지만, 향후 ShowDialog() 전환 시 대비
+                    try
+                    {
+                        this.DialogResult = true;
+                        FileLogger.Log("✅ [Save] DialogResult = true 설정 완료");
+                    }
+                    catch (Exception dialogEx)
+                    {
+                        // Show()로 열린 창에서는 DialogResult를 설정할 수 없음 (예외 발생 가능)
+                        FileLogger.Log($"⚠️ [Save] DialogResult 설정 실패 (무시): {dialogEx.Message}");
+                    }
+                    
                         this.Close();
                     }), System.Windows.Threading.DispatcherPriority.Normal);
                 }
-                else
+                catch (Exception ex)
                 {
-                    if (StatusText != null)
-                        StatusText.Text = "저장에 실패했습니다.";
+                    FileLogger.Log($"❌ [Save Error] 파일 덮어쓰기 실패: {ex.ToString()}");
+                    System.Diagnostics.Debug.WriteLine($"❌ [Save Error] 파일 덮어쓰기 실패: {ex.Message}");
                     
-                    FileLogger.Log("❌ 이미지 저장 실패 - savedBitmap is null");
+                    if (StatusText != null)
+                        StatusText.Text = "저장 중 오류가 발생했습니다.";
+                    
+                    MessageBox.Show($"이미지 저장에 실패했습니다: {ex.Message}", "저장 오류", MessageBoxButton.OK, MessageBoxImage.Error);
                 }
             }
             catch (Exception ex)

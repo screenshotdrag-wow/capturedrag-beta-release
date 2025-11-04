@@ -356,6 +356,7 @@
                             Focusable="True"
                             ManipulationStarting="EditorCanvas_ManipulationStarting"
                             ManipulationDelta="EditorCanvas_ManipulationDelta"
+                            ManipulationInertiaStarting="EditorCanvas_ManipulationInertiaStarting"
             MouseLeftButtonDown="EditorCanvas_MouseLeftButtonDown"
             MouseMove="EditorCanvas_MouseMove"
             MouseLeftButtonUp="EditorCanvas_MouseLeftButtonUp"
@@ -381,10 +382,12 @@
             <!-- 하단 상태 바 -->
             <Border Grid.Row="2" Background="White" Padding="15,8" BorderBrush="#E0E0E0" BorderThickness="0,1,0,0">
                 <Grid>
-                    <TextBlock Name="StatusText" Text="Select a tool" Foreground="#6B7280" FontSize="11"/>
+                    <TextBlock Name="StatusText" Text="Select a tool" Foreground="#6B7280" FontSize="11" Visibility="Collapsed"/>
                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
-                        <TextBlock Text="⚡ Ctrl+Wheel: Zoom" Foreground="#6B7280" FontSize="11" Margin="0,0,20,0" FontWeight="Medium"/>
-                        <TextBlock Text="✋ Wheel Click+Drag: Pan" Foreground="#6B7280" FontSize="11" FontWeight="Medium"/>
+                        <TextBlock Text="⚡ Ctrl+Wheel: Zoom" Foreground="#6B7280" FontSize="11" Margin="0,0,15,0" FontWeight="Medium"/>
+                        <TextBlock Text="✋ Wheel Click+Drag: Pan" Foreground="#6B7280" FontSize="11" Margin="0,0,15,0" FontWeight="Medium"/>
+                        <TextBlock Text="👆 Pinch: Zoom" Foreground="#6B7280" FontSize="11" Margin="0,0,15,0" FontWeight="Medium"/>
+                        <TextBlock Text="👆 Two-Finger: Pan" Foreground="#6B7280" FontSize="11" FontWeight="Medium"/>
                     </StackPanel>
                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
                         <TextBlock Name="CurrentToolText" Text="Selected tool: None" Foreground="#374151" FontSize="11" Margin="0,0,15,0"/>
