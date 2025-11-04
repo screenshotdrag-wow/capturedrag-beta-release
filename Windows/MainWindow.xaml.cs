@@ -71,7 +71,7 @@ namespace ScreenshotDrag.Windows
         private int _selectedThumbnailIndex = -1;
         private readonly List<System.Windows.Controls.Border> _thumbnailBorders = new List<System.Windows.Controls.Border>(8);
         private readonly List<string> _thumbnailFilePaths = new List<string>(8);
-        private readonly List<System.Drawing.Bitmap> _thumbnailBitmaps = new List<System.Drawing.Bitmap>(8);
+        private readonly List<System.Drawing.Bitmap?> _thumbnailBitmaps = new List<System.Drawing.Bitmap?>(8); // ★ nullable로 변경 (메모리 최적화를 위해 null 저장)
         private readonly HashSet<int> _selectedThumbnailIndices = new HashSet<int>();
         
         // ✅ UI 가상화를 위한 데이터 모델 (향후 ItemsControl ItemsSource 바인딩용)
@@ -410,33 +410,56 @@ namespace ScreenshotDrag.Windows
                 bool startWithWindows = true;
                 bool minimizeToTray = true;
                 
-                using (var key = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(Utils.Constants.REGISTRY_KEY))
+                // ★ Registry 작업을 try-catch로 감싸기
+                try
                 {
-                    if (key != null)
+                    using (var key = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(Utils.Constants.REGISTRY_KEY))
                     {
-                        var startWithWindowsValue = key.GetValue(Utils.Constants.REGISTRY_VALUE_START_WITH_WINDOWS);
-                        if (startWithWindowsValue != null)
+                        if (key != null)
                         {
-                            startWithWindows = (bool)startWithWindowsValue;
-                        }
-                        
-                        var minimizeToTrayValue = key.GetValue(Utils.Constants.REGISTRY_VALUE_MINIMIZE_TO_TRAY);
-                        if (minimizeToTrayValue != null)
-                        {
-                            if (minimizeToTrayValue is int intValue)
+                            try
                             {
-                                minimizeToTray = intValue != 0;
+                                var startWithWindowsValue = key.GetValue(Utils.Constants.REGISTRY_VALUE_START_WITH_WINDOWS);
+                                if (startWithWindowsValue != null)
+                                {
+                                    startWithWindows = (bool)startWithWindowsValue;
+                                }
                             }
-                            else if (minimizeToTrayValue is bool boolValue)
+                            catch (Exception regEx)
                             {
-                                minimizeToTray = boolValue;
+                                System.Diagnostics.Debug.WriteLine($"❌ Registry 읽기 실패 (StartWithWindows): {regEx.Message}");
                             }
-                            else
+                            
+                            try
                             {
-                                minimizeToTray = (bool)minimizeToTrayValue;
+                                var minimizeToTrayValue = key.GetValue(Utils.Constants.REGISTRY_VALUE_MINIMIZE_TO_TRAY);
+                                if (minimizeToTrayValue != null)
+                                {
+                                    if (minimizeToTrayValue is int intValue)
+                                    {
+                                        minimizeToTray = intValue != 0;
+                                    }
+                                    else if (minimizeToTrayValue is bool boolValue)
+                                    {
+                                        minimizeToTray = boolValue;
+                                    }
+                                    else
+                                    {
+                                        minimizeToTray = (bool)minimizeToTrayValue;
+                                    }
+                                }
+                            }
+                            catch (Exception regEx)
+                            {
+                                System.Diagnostics.Debug.WriteLine($"❌ Registry 읽기 실패 (MinimizeToTray): {regEx.Message}");
                             }
                         }
                     }
+                }
+                catch (Exception ex)
+                {
+                    System.Diagnostics.Debug.WriteLine($"❌ Registry 접근 실패: {ex.Message}");
+                    // 기본값 사용 (startWithWindows = true, minimizeToTray = true)
                 }
                 
                 // Windows 시작 시 자동 시작되고, 트레이로 최소화 설정이 켜져 있으면
@@ -2461,13 +2484,22 @@ namespace ScreenshotDrag.Windows
                 string? originalFilePath = null;
                 try
                 {
-                    if (filePath != null && File.Exists(filePath))
+                    try
                     {
-                        // 이미 설정 경로에 저장된 경우 그 경로 사용
-                        originalFilePath = filePath;
-                        System.Diagnostics.Debug.WriteLine($"✅ Using existing saved file: {originalFilePath}");
+                        if (filePath != null && File.Exists(filePath))
+                        {
+                            // 이미 설정 경로에 저장된 경우 그 경로 사용
+                            originalFilePath = filePath;
+                            System.Diagnostics.Debug.WriteLine($"✅ Using existing saved file: {originalFilePath}");
+                        }
                     }
-                    else
+                    catch (Exception fileEx)
+                    {
+                        System.Diagnostics.Debug.WriteLine($"❌ File.Exists 체크 실패: {fileEx.Message}");
+                        // 계속 진행 (파일 경로가 없으면 나중에 새로 생성)
+                    }
+                    
+                    if (originalFilePath == null)
                     {
                         // 설정 경로 확인 (우선적으로 설정 경로 사용)
                         var screenshotFolder = SettingsWindow.GetScreenshotFolder();
@@ -2476,20 +2508,56 @@ namespace ScreenshotDrag.Windows
                             try
                             {
                                 // 설정 경로에 저장
-                                var now = DateTime.Now;
-                                // ✅ 역순 타임스탬프: 최신 파일이 파일 탐색기에서 맨 위에 오도록
-                                long reverseTimestamp = long.MaxValue - now.Ticks;
-                                var fileName = $"{reverseTimestamp}_Screenshot_{now:yyyyMMdd_HHmmss}_{Guid.NewGuid():N}.png";
+                                // ✅ 파일 이름 단순화: Screenshot_{14자리 역순 타임스탬프}.png
+                                long unixTimestampMs = DateTimeOffset.Now.ToUnixTimeMilliseconds();
+                                long reverseTimestamp = 99999999999999 - unixTimestampMs; // 14자리 역순
+                                var fileName = $"Screenshot_{reverseTimestamp}.png";
                                 originalFilePath = Path.Combine(screenshotFolder, fileName);
                                 
-                                // 디렉토리가 없으면 생성
-                                if (!Directory.Exists(screenshotFolder))
+                                // ★ 디렉토리 생성 (GDI+ 오류 방지)
+                                // Directory.CreateDirectory()는 이미 폴더가 있으면 아무것도 하지 않으므로 안전하게 호출 가능
+                                try
                                 {
                                     Directory.CreateDirectory(screenshotFolder);
+                                    System.Diagnostics.Debug.WriteLine($"📁 Screenshot folder ready: {screenshotFolder}");
+                                }
+                                catch (Exception dirEx)
+                                {
+                                    System.Diagnostics.Debug.WriteLine($"❌ Failed to create screenshot folder: {dirEx.Message}");
+                                    throw; // 상위 catch로 전달
                                 }
                                 
-                                bitmap.Save(originalFilePath, System.Drawing.Imaging.ImageFormat.Png);
-                                System.Diagnostics.Debug.WriteLine($"💾 Original bitmap saved to configured folder: {originalFilePath}");
+                                // ★ 파일 경로의 디렉토리도 생성 (중첩 경로 대비)
+                                try
+                                {
+                                    var directory = Path.GetDirectoryName(originalFilePath);
+                                    if (!string.IsNullOrEmpty(directory))
+                                    {
+                                        Directory.CreateDirectory(directory);
+                                        System.Diagnostics.Debug.WriteLine($"📁 Directory for file ready: {directory}");
+                                    }
+                                }
+                                catch (Exception dirEx)
+                                {
+                                    System.Diagnostics.Debug.WriteLine($"❌ Failed to create directory for file: {dirEx.Message}");
+                                    throw; // 상위 catch로 전달
+                                }
+                                
+                                // ★ bitmap.Save를 try-catch로 감싸기 (싱글 캡처)
+                                try
+                                {
+                                    bitmap.Save(originalFilePath, System.Drawing.Imaging.ImageFormat.Png);
+                                    System.Diagnostics.Debug.WriteLine($"💾 Original bitmap saved to configured folder: {originalFilePath}");
+                                }
+                                catch (Exception saveEx)
+                                {
+                                    System.Diagnostics.Debug.WriteLine($"❌ Bitmap.Save in 싱글 캡처 실패:");
+                                    System.Diagnostics.Debug.WriteLine($"   경로: {originalFilePath}");
+                                    System.Diagnostics.Debug.WriteLine($"   예외 타입: {saveEx.GetType().Name}");
+                                    System.Diagnostics.Debug.WriteLine($"   메시지: {saveEx.Message}");
+                                    System.Diagnostics.Debug.WriteLine($"   스택 트레이스: {saveEx.StackTrace}");
+                                    throw; // 상위 catch로 전달하여 폴백 처리
+                                }
                                 
                                 // ✅ 자동 정리 실행 (AutoCleanup이 활성화되어 있을 때만)
                                 try
@@ -2592,7 +2660,7 @@ namespace ScreenshotDrag.Windows
                     try
                     {
                         bitmap?.Dispose();
-                        bitmap = null;
+                        // bitmap = null; 제거됨 - nullable 경고 방지
                     }
                     catch (Exception ex)
                     {
@@ -2619,7 +2687,7 @@ namespace ScreenshotDrag.Windows
                 try
                 {
                     thumbnailBitmap?.Dispose();
-                    thumbnailBitmap = null;
+                    // thumbnailBitmap = null; 제거됨 - nullable 경고 방지
                     System.Diagnostics.Debug.WriteLine("✅ Thumbnail bitmap disposed after BitmapSource conversion");
                 }
                 catch (Exception ex)
@@ -2878,10 +2946,37 @@ namespace ScreenshotDrag.Windows
                         try
                         {
                             string? originalFilePath = _thumbnailFilePaths[idx];
-                            if (!string.IsNullOrEmpty(originalFilePath) && File.Exists(originalFilePath))
+                            
+                            // ★ File.Exists 체크를 try-catch로 감싸기
+                            bool fileExists = false;
+                            try
                             {
-                                originalBitmap = new Bitmap(originalFilePath);
-                                System.Diagnostics.Debug.WriteLine($"📂 Loaded original bitmap from file: {originalFilePath}");
+                                if (!string.IsNullOrEmpty(originalFilePath))
+                                {
+                                    fileExists = File.Exists(originalFilePath);
+                                }
+                            }
+                            catch (Exception fileCheckEx)
+                            {
+                                System.Diagnostics.Debug.WriteLine($"❌ File.Exists 체크 실패 (index {idx}): {fileCheckEx.Message}");
+                                fileExists = false;
+                            }
+                            
+                            if (fileExists)
+                            {
+                                try
+                                {
+                                    originalBitmap = new Bitmap(originalFilePath);
+                                    System.Diagnostics.Debug.WriteLine($"📂 Loaded original bitmap from file: {originalFilePath}");
+                                }
+                                catch (Exception bitmapEx)
+                                {
+                                    System.Diagnostics.Debug.WriteLine($"❌ Bitmap 생성 실패 (index {idx}):");
+                                    System.Diagnostics.Debug.WriteLine($"   경로: {originalFilePath}");
+                                    System.Diagnostics.Debug.WriteLine($"   예외 타입: {bitmapEx.GetType().Name}");
+                                    System.Diagnostics.Debug.WriteLine($"   메시지: {bitmapEx.Message}");
+                                    throw;
+                                }
                             }
                             else
                             {
@@ -2898,6 +2993,7 @@ namespace ScreenshotDrag.Windows
                         catch (Exception ex)
                         {
                             System.Diagnostics.Debug.WriteLine($"❌ Error loading original bitmap: {ex.Message}");
+                            System.Diagnostics.Debug.WriteLine($"   스택 트레이스: {ex.StackTrace}");
                             return;
                         }
                         
@@ -3696,26 +3792,83 @@ namespace ScreenshotDrag.Windows
                             if (index >= 0 && index < _thumbnailFilePaths.Count)
                             {
                                 string? originalFilePath = _thumbnailFilePaths[index];
-                                if (!string.IsNullOrEmpty(originalFilePath) && File.Exists(originalFilePath))
+                                
+                                // ★ File.Exists와 new Bitmap을 try-catch로 감싸기
+                                try
                                 {
-                                    zoomBitmap = new Bitmap(originalFilePath);
+                                    bool fileExists = false;
+                                    try
+                                    {
+                                        if (!string.IsNullOrEmpty(originalFilePath))
+                                        {
+                                            fileExists = File.Exists(originalFilePath);
+                                        }
+                                    }
+                                    catch (Exception fileCheckEx)
+                                    {
+                                        System.Diagnostics.Debug.WriteLine($"❌ File.Exists 체크 실패 (zoom, index {index}): {fileCheckEx.Message}");
+                                        fileExists = false;
+                                    }
+                                    
+                                    if (fileExists)
+                                    {
+                                        try
+                                        {
+                                            zoomBitmap = new Bitmap(originalFilePath);
+                                            System.Diagnostics.Debug.WriteLine($"📂 Loaded original bitmap for zoom: {originalFilePath}");
+                                        }
+                                        catch (Exception bitmapEx)
+                                        {
+                                            System.Diagnostics.Debug.WriteLine($"❌ Bitmap 생성 실패 (zoom, index {index}): {bitmapEx.Message}");
+                                        }
+                                    }
+                                }
+                                catch (Exception ex)
+                                {
+                                    System.Diagnostics.Debug.WriteLine($"❌ Error loading bitmap for zoom: {ex.Message}");
                                 }
                             }
                             // 폴백: 원본 파일에서 다시 로드 시도 (썸네일 비트맵은 메모리에 저장하지 않음)
                             if (zoomBitmap == null && index >= 0 && index < _thumbnailFilePaths.Count)
                             {
                                 string? originalFilePath = _thumbnailFilePaths[index];
-                                if (!string.IsNullOrEmpty(originalFilePath) && File.Exists(originalFilePath))
+                                
+                                // ★ File.Exists와 new Bitmap을 try-catch로 감싸기 (폴백)
+                                try
                                 {
+                                    bool fileExists = false;
                                     try
                                     {
-                                        zoomBitmap = new Bitmap(originalFilePath);
-                                        System.Diagnostics.Debug.WriteLine($"📂 Loaded original bitmap from file for zoom (fallback): {originalFilePath}");
+                                        if (!string.IsNullOrEmpty(originalFilePath))
+                                        {
+                                            fileExists = File.Exists(originalFilePath);
+                                        }
                                     }
-                                    catch (Exception ex)
+                                    catch (Exception fileCheckEx)
                                     {
-                                        System.Diagnostics.Debug.WriteLine($"❌ Error loading original bitmap for zoom (fallback): {ex.Message}");
+                                        System.Diagnostics.Debug.WriteLine($"❌ File.Exists 체크 실패 (zoom fallback, index {index}): {fileCheckEx.Message}");
+                                        fileExists = false;
                                     }
+                                    
+                                    if (fileExists)
+                                    {
+                                        try
+                                        {
+                                            zoomBitmap = new Bitmap(originalFilePath);
+                                            System.Diagnostics.Debug.WriteLine($"📂 Loaded original bitmap from file for zoom (fallback): {originalFilePath}");
+                                        }
+                                        catch (Exception bitmapEx)
+                                        {
+                                            System.Diagnostics.Debug.WriteLine($"❌ Bitmap 생성 실패 (zoom fallback, index {index}):");
+                                            System.Diagnostics.Debug.WriteLine($"   경로: {originalFilePath}");
+                                            System.Diagnostics.Debug.WriteLine($"   예외 타입: {bitmapEx.GetType().Name}");
+                                            System.Diagnostics.Debug.WriteLine($"   메시지: {bitmapEx.Message}");
+                                        }
+                                    }
+                                }
+                                catch (Exception ex)
+                                {
+                                    System.Diagnostics.Debug.WriteLine($"❌ Error loading original bitmap for zoom (fallback): {ex.Message}");
                                 }
                             }
                         }
@@ -3756,16 +3909,50 @@ namespace ScreenshotDrag.Windows
                             if (index >= 0 && index < _thumbnailFilePaths.Count)
                             {
                                 string? originalFilePath = _thumbnailFilePaths[index];
-                                if (!string.IsNullOrEmpty(originalFilePath) && File.Exists(originalFilePath))
+                                
+                                // ★ File.Exists와 new Bitmap을 try-catch로 감싸기
+                                try
                                 {
-                                    _currentBitmap = new Bitmap(originalFilePath);
-                                    System.Diagnostics.Debug.WriteLine($"📂 Loaded original bitmap from file for drag: {originalFilePath}");
+                                    bool fileExists = false;
+                                    try
+                                    {
+                                        if (!string.IsNullOrEmpty(originalFilePath))
+                                        {
+                                            fileExists = File.Exists(originalFilePath);
+                                        }
+                                    }
+                                    catch (Exception fileCheckEx)
+                                    {
+                                        System.Diagnostics.Debug.WriteLine($"❌ File.Exists 체크 실패 (drag, index {index}): {fileCheckEx.Message}");
+                                        fileExists = false;
+                                    }
+                                    
+                                    if (fileExists)
+                                    {
+                                        try
+                                        {
+                                            _currentBitmap = new Bitmap(originalFilePath);
+                                            System.Diagnostics.Debug.WriteLine($"📂 Loaded original bitmap from file for drag: {originalFilePath}");
+                                        }
+                                        catch (Exception bitmapEx)
+                                        {
+                                            System.Diagnostics.Debug.WriteLine($"❌ Bitmap 생성 실패 (drag, index {index}):");
+                                            System.Diagnostics.Debug.WriteLine($"   경로: {originalFilePath}");
+                                            System.Diagnostics.Debug.WriteLine($"   예외 타입: {bitmapEx.GetType().Name}");
+                                            System.Diagnostics.Debug.WriteLine($"   메시지: {bitmapEx.Message}");
+                                        }
+                                    }
+                                }
+                                catch (Exception innerEx)
+                                {
+                                    System.Diagnostics.Debug.WriteLine($"❌ Error loading original bitmap for drag: {innerEx.Message}");
                                 }
                             }
                         }
                         catch (Exception ex)
                         {
                             System.Diagnostics.Debug.WriteLine($"❌ Error loading original bitmap for drag: {ex.Message}");
+                            System.Diagnostics.Debug.WriteLine($"   스택 트레이스: {ex.StackTrace}");
                         }
                     }
                     
@@ -3826,10 +4013,37 @@ namespace ScreenshotDrag.Windows
                                 if (index >= 0 && index < _thumbnailFilePaths.Count)
                                 {
                                     string? originalFilePath = _thumbnailFilePaths[index];
-                                    if (!string.IsNullOrEmpty(originalFilePath) && File.Exists(originalFilePath))
+                                    
+                                    // ★ File.Exists와 new Bitmap을 try-catch로 감싸기
+                                    bool fileExists = false;
+                                    try
                                     {
-                                        _currentBitmap = new Bitmap(originalFilePath);
-                                        System.Diagnostics.Debug.WriteLine($"📂 Loaded original bitmap from file for drag start: {originalFilePath}");
+                                        if (!string.IsNullOrEmpty(originalFilePath))
+                                        {
+                                            fileExists = File.Exists(originalFilePath);
+                                        }
+                                    }
+                                    catch (Exception fileCheckEx)
+                                    {
+                                        System.Diagnostics.Debug.WriteLine($"❌ File.Exists 체크 실패 (drag start, index {index}): {fileCheckEx.Message}");
+                                        fileExists = false;
+                                    }
+                                    
+                                    if (fileExists)
+                                    {
+                                        try
+                                        {
+                                            _currentBitmap = new Bitmap(originalFilePath);
+                                            System.Diagnostics.Debug.WriteLine($"📂 Loaded original bitmap from file for drag start: {originalFilePath}");
+                                        }
+                                        catch (Exception bitmapEx)
+                                        {
+                                            System.Diagnostics.Debug.WriteLine($"❌ Bitmap 생성 실패 (drag start, index {index}):");
+                                            System.Diagnostics.Debug.WriteLine($"   경로: {originalFilePath}");
+                                            System.Diagnostics.Debug.WriteLine($"   예외 타입: {bitmapEx.GetType().Name}");
+                                            System.Diagnostics.Debug.WriteLine($"   메시지: {bitmapEx.Message}");
+                                            _currentBitmap = bitmap; // 폴백
+                                        }
                                     }
                                     else
                                     {
@@ -3844,6 +4058,7 @@ namespace ScreenshotDrag.Windows
                             catch (Exception ex)
                             {
                                 System.Diagnostics.Debug.WriteLine($"❌ Error loading original bitmap for drag start: {ex.Message}, using fallback");
+                                System.Diagnostics.Debug.WriteLine($"   스택 트레이스: {ex.StackTrace}");
                                 _currentBitmap = bitmap; // 폴백
                             }
                             
@@ -4252,11 +4467,33 @@ namespace ScreenshotDrag.Windows
                 System.Diagnostics.Debug.WriteLine($"📐 Resizing from {originalWidth}x{originalHeight} to {newWidth}x{newHeight} (target: {targetWidth}x{targetHeight}, ratio: {ratio:F3})");
                 
                 // 고품질 리사이즈 (업스케일/다운스케일 모두 고품질 보간 사용)
-                var resizedBitmap = new Bitmap(newWidth, newHeight, originalBitmap.PixelFormat);
-                using (var graphics = Graphics.FromImage(resizedBitmap))
+                Bitmap resizedBitmap;
+                try
                 {
-                    BitmapHelper.SetHighQualityGraphics(graphics);
-                    graphics.DrawImage(originalBitmap, 0, 0, newWidth, newHeight);
+                    resizedBitmap = new Bitmap(newWidth, newHeight, originalBitmap.PixelFormat);
+                }
+                catch (Exception bitmapEx)
+                {
+                    System.Diagnostics.Debug.WriteLine($"❌ Bitmap 생성 실패 (ResizeBitmapIfNeeded):");
+                    System.Diagnostics.Debug.WriteLine($"   크기: {newWidth}x{newHeight}");
+                    System.Diagnostics.Debug.WriteLine($"   예외 타입: {bitmapEx.GetType().Name}");
+                    System.Diagnostics.Debug.WriteLine($"   메시지: {bitmapEx.Message}");
+                    return originalBitmap; // 에러 시 원본 반환
+                }
+                
+                try
+                {
+                    using (var graphics = Graphics.FromImage(resizedBitmap))
+                    {
+                        BitmapHelper.SetHighQualityGraphics(graphics);
+                        graphics.DrawImage(originalBitmap, 0, 0, newWidth, newHeight);
+                    }
+                }
+                catch (Exception graphicsEx)
+                {
+                    System.Diagnostics.Debug.WriteLine($"❌ Graphics 작업 실패 (ResizeBitmapIfNeeded): {graphicsEx.Message}");
+                    resizedBitmap.Dispose();
+                    return originalBitmap; // 에러 시 원본 반환
                 }
                 
                 return resizedBitmap;
@@ -4270,18 +4507,47 @@ namespace ScreenshotDrag.Windows
 
         private System.Windows.Media.Imaging.BitmapImage ConvertBitmapToBitmapImage(Bitmap bitmap)
         {
-            using var memory = new MemoryStream();
-            bitmap.Save(memory, System.Drawing.Imaging.ImageFormat.Png);
-            memory.Position = 0;
+            try
+            {
+                using var memory = new MemoryStream();
+                try
+                {
+                    bitmap.Save(memory, System.Drawing.Imaging.ImageFormat.Png);
+                }
+                catch (Exception saveEx)
+                {
+                    System.Diagnostics.Debug.WriteLine($"❌ Bitmap.Save in ConvertBitmapToBitmapImage 실패:");
+                    System.Diagnostics.Debug.WriteLine($"   예외 타입: {saveEx.GetType().Name}");
+                    System.Diagnostics.Debug.WriteLine($"   메시지: {saveEx.Message}");
+                    throw;
+                }
+                
+                memory.Position = 0;
 
-            var bitmapImage = new System.Windows.Media.Imaging.BitmapImage();
-            bitmapImage.BeginInit();
-            bitmapImage.StreamSource = memory;
-            bitmapImage.CacheOption = System.Windows.Media.Imaging.BitmapCacheOption.OnLoad;
-            bitmapImage.EndInit();
-            bitmapImage.Freeze();
+                var bitmapImage = new System.Windows.Media.Imaging.BitmapImage();
+                try
+                {
+                    bitmapImage.BeginInit();
+                    bitmapImage.StreamSource = memory;
+                    bitmapImage.CacheOption = System.Windows.Media.Imaging.BitmapCacheOption.OnLoad;
+                    bitmapImage.EndInit();
+                    bitmapImage.Freeze();
+                }
+                catch (Exception bitmapEx)
+                {
+                    System.Diagnostics.Debug.WriteLine($"❌ BitmapImage 생성 실패:");
+                    System.Diagnostics.Debug.WriteLine($"   예외 타입: {bitmapEx.GetType().Name}");
+                    System.Diagnostics.Debug.WriteLine($"   메시지: {bitmapEx.Message}");
+                    throw;
+                }
 
-            return bitmapImage;
+                return bitmapImage;
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"❌ ConvertBitmapToBitmapImage 전체 실패: {ex.Message}");
+                throw;
+            }
         }
 
         /// <summary>
@@ -4340,10 +4606,52 @@ namespace ScreenshotDrag.Windows
                     var fileName = $"{reverseTimestamp}_Screenshot_{now:yyyyMMdd_HHmmss}.png";
                     var fullPath = Path.Combine(screenshotFolder, fileName);
                     
-                    // Save original bitmap without padding for better compatibility
-                    bitmap.Save(fullPath, System.Drawing.Imaging.ImageFormat.Png);
+                    // ★ 폴더가 존재하지 않으면 생성 (GDI+ 오류 방지)
+                    try
+                    {
+                        if (!Directory.Exists(screenshotFolder))
+                        {
+                            Directory.CreateDirectory(screenshotFolder);
+                            System.Diagnostics.Debug.WriteLine($"📁 Created screenshot folder: {screenshotFolder}");
+                        }
+                    }
+                    catch (Exception dirEx)
+                    {
+                        System.Diagnostics.Debug.WriteLine($"❌ Failed to create screenshot folder: {dirEx.Message}");
+                        return null;
+                    }
                     
-                    System.Diagnostics.Debug.WriteLine($"💾 Screenshot saved to: {fullPath}");
+                    // ★ 파일 경로의 디렉토리도 확인
+                    try
+                    {
+                        var directory = Path.GetDirectoryName(fullPath);
+                        if (!string.IsNullOrEmpty(directory) && !Directory.Exists(directory))
+                        {
+                            Directory.CreateDirectory(directory);
+                            System.Diagnostics.Debug.WriteLine($"📁 Created directory for file: {directory}");
+                        }
+                    }
+                    catch (Exception dirEx)
+                    {
+                        System.Diagnostics.Debug.WriteLine($"❌ Failed to create directory for file: {dirEx.Message}");
+                        return null;
+                    }
+                    
+                    // Save original bitmap without padding for better compatibility
+                    try
+                    {
+                        bitmap.Save(fullPath, System.Drawing.Imaging.ImageFormat.Png);
+                        System.Diagnostics.Debug.WriteLine($"💾 Screenshot saved to: {fullPath}");
+                    }
+                    catch (Exception saveEx)
+                    {
+                        System.Diagnostics.Debug.WriteLine($"❌ Bitmap.Save in SaveScreenshotToFolder 실패:");
+                        System.Diagnostics.Debug.WriteLine($"   경로: {fullPath}");
+                        System.Diagnostics.Debug.WriteLine($"   예외 타입: {saveEx.GetType().Name}");
+                        System.Diagnostics.Debug.WriteLine($"   메시지: {saveEx.Message}");
+                        System.Diagnostics.Debug.WriteLine($"   스택 트레이스: {saveEx.StackTrace}");
+                        return null;
+                    }
                     
                     return fullPath;
                 }
@@ -4659,37 +4967,132 @@ namespace ScreenshotDrag.Windows
             try
             {
                 var tempDir = Path.GetTempPath();
-                var fileName = $"Screenshot_{DateTime.Now:yyyyMMdd_HHmmss}_{Guid.NewGuid():N}.png";
+                
+                // ★ 임시 디렉토리 존재 확인 및 생성
+                try
+                {
+                    if (!Directory.Exists(tempDir))
+                    {
+                        Directory.CreateDirectory(tempDir);
+                        System.Diagnostics.Debug.WriteLine($"📁 Created temp directory: {tempDir}");
+                    }
+                }
+                catch (Exception dirEx)
+                {
+                    System.Diagnostics.Debug.WriteLine($"❌ Failed to create temp directory: {dirEx.Message}");
+                    return null;
+                }
+                
+                // ✅ 파일 이름 단순화: Screenshot_{14자리 역순 타임스탬프}.png
+                long unixTimestampMs = DateTimeOffset.Now.ToUnixTimeMilliseconds();
+                long reverseTimestamp = 99999999999999 - unixTimestampMs; // 14자리 역순
+                var fileName = $"Screenshot_{reverseTimestamp}.png";
                 var fullPath = Path.Combine(tempDir, fileName);
                 
                 // Save original bitmap without padding for better compatibility
-                bitmap.Save(fullPath, System.Drawing.Imaging.ImageFormat.Png);
+                try
+                {
+                    bitmap.Save(fullPath, System.Drawing.Imaging.ImageFormat.Png);
+                    System.Diagnostics.Debug.WriteLine($"💾 Temp file saved: {fullPath}");
+                }
+                catch (Exception saveEx)
+                {
+                    System.Diagnostics.Debug.WriteLine($"❌ Bitmap.Save in CreateTempFileFromBitmap 실패:");
+                    System.Diagnostics.Debug.WriteLine($"   경로: {fullPath}");
+                    System.Diagnostics.Debug.WriteLine($"   예외 타입: {saveEx.GetType().Name}");
+                    System.Diagnostics.Debug.WriteLine($"   메시지: {saveEx.Message}");
+                    throw;
+                }
                 
                 return fullPath;
             }
             catch (Exception ex)
             {
                 System.Diagnostics.Debug.WriteLine($"❌ Failed to create temp file from bitmap: {ex.Message}");
+                System.Diagnostics.Debug.WriteLine($"   스택 트레이스: {ex.StackTrace}");
                 return null;
             }
         }
 
         // Optimized temp file creation for multi-drag operations
+        // ★ 멀티 캡처용 캐시 폴더 사용 (ApplicationData\CaptureDrag\Cache)
         private string? CreateTempFileFromBitmapFast(System.Drawing.Bitmap bitmap)
         {
             try
             {
-                var tempDir = Path.GetTempPath();
-                var fileName = $"Screenshot_{Guid.NewGuid():N}.png";
+                // ★ 멀티 캡처용 캐시 폴더 경로 생성 (ApplicationData\CaptureDrag\Cache)
+                var appDataPath = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
+                var cacheDirectory = Path.Combine(appDataPath, "CaptureDrag", "Cache");
+                
+                // ★★★★★★★★★★★★★★★★
+                // ★ 이 코드가 핵심: 폴더가 없으면 생성, 있으면 아무것도 안 함
+                // ★ Directory.CreateDirectory()는 이미 폴더가 있으면 아무것도 하지 않습니다
+                try
+                {
+                    Directory.CreateDirectory(cacheDirectory);
+                    System.Diagnostics.Debug.WriteLine($"📁 Cache directory ready: {cacheDirectory}");
+                }
+                catch (Exception dirEx)
+                {
+                    System.Diagnostics.Debug.WriteLine($"❌ Failed to create cache directory: {dirEx.Message}");
+                    return null;
+                }
+                // ★★★★★★★★★★★★★★★★
+                
+                var tempDir = cacheDirectory;
+                // ✅ 파일 이름 단순화: Screenshot_{14자리 역순 타임스탬프}.png
+                long unixTimestampMs = DateTimeOffset.Now.ToUnixTimeMilliseconds();
+                long reverseTimestamp = 99999999999999 - unixTimestampMs; // 14자리 역순
+                var fileName = $"Screenshot_{reverseTimestamp}.png";
                 var fullPath = Path.Combine(tempDir, fileName);
                 
+                // ★ 파일 경로의 디렉토리도 다시 확인 (Task.Run 내부에서도 확인)
+                try
+                {
+                    var directory = Path.GetDirectoryName(fullPath);
+                    if (!string.IsNullOrEmpty(directory) && !Directory.Exists(directory))
+                    {
+                        Directory.CreateDirectory(directory);
+                        System.Diagnostics.Debug.WriteLine($"📁 Created directory in CreateTempFileFromBitmapFast: {directory}");
+                    }
+                }
+                catch (Exception dirEx)
+                {
+                    System.Diagnostics.Debug.WriteLine($"❌ Failed to create directory for file: {dirEx.Message}");
+                    return null;
+                }
+                
                 // Save with optimized settings for speed
-                bitmap.Save(fullPath, System.Drawing.Imaging.ImageFormat.Png);
+                try
+                {
+                    bitmap.Save(fullPath, System.Drawing.Imaging.ImageFormat.Png);
+                    System.Diagnostics.Debug.WriteLine($"💾 Temp file saved successfully (multi-capture cache): {fullPath}");
+                }
+                catch (Exception saveEx)
+                {
+                    System.Diagnostics.Debug.WriteLine($"❌ Bitmap.Save in CreateTempFileFromBitmapFast 실패:");
+                    System.Diagnostics.Debug.WriteLine($"   경로: {fullPath}");
+                    System.Diagnostics.Debug.WriteLine($"   예외 타입: {saveEx.GetType().Name}");
+                    System.Diagnostics.Debug.WriteLine($"   메시지: {saveEx.Message}");
+                    System.Diagnostics.Debug.WriteLine($"   스택 트레이스: {saveEx.StackTrace}");
+                    return null;
+                }
+                
+                // ★ 저장된 파일이 실제로 존재하는지 확인
+                if (!File.Exists(fullPath))
+                {
+                    System.Diagnostics.Debug.WriteLine($"❌ Saved file does not exist: {fullPath}");
+                    return null;
+                }
                 
                 return fullPath;
             }
-            catch
+            catch (Exception ex)
             {
+                System.Diagnostics.Debug.WriteLine($"❌ CreateTempFileFromBitmapFast 전체 실패:");
+                System.Diagnostics.Debug.WriteLine($"   예외 타입: {ex.GetType().Name}");
+                System.Diagnostics.Debug.WriteLine($"   메시지: {ex.Message}");
+                System.Diagnostics.Debug.WriteLine($"   스택 트레이스: {ex.StackTrace}");
                 return null;
             }
         }
@@ -4706,12 +5109,56 @@ namespace ScreenshotDrag.Windows
                 {
                     // Create temporary file in temp directory
                     var tempPath = Path.GetTempPath();
+                    
+                    // ★ 임시 디렉토리 존재 확인 및 생성
+                    try
+                    {
+                        if (!Directory.Exists(tempPath))
+                        {
+                            Directory.CreateDirectory(tempPath);
+                            System.Diagnostics.Debug.WriteLine($"📁 Created temp directory: {tempPath}");
+                        }
+                    }
+                    catch (Exception dirEx)
+                    {
+                        System.Diagnostics.Debug.WriteLine($"❌ Failed to create temp directory: {dirEx.Message}");
+                        return null;
+                    }
+                    
                     var fileName = $"Screenshot_{DateTime.Now:yyyyMMdd_HHmmss}.png";
                     var fullPath = Path.Combine(tempPath, fileName);
                     
                     // Save original bitmap without padding for better compatibility
-                    _currentBitmap.Save(fullPath, System.Drawing.Imaging.ImageFormat.Png);
+                    try
+                    {
+                        _currentBitmap.Save(fullPath, System.Drawing.Imaging.ImageFormat.Png);
+                        System.Diagnostics.Debug.WriteLine($"💾 Temp file saved: {fullPath}");
+                    }
+                    catch (Exception saveEx)
+                    {
+                        System.Diagnostics.Debug.WriteLine($"❌ Bitmap.Save in CreateTempFile (temp) 실패:");
+                        System.Diagnostics.Debug.WriteLine($"   경로: {fullPath}");
+                        System.Diagnostics.Debug.WriteLine($"   예외 타입: {saveEx.GetType().Name}");
+                        System.Diagnostics.Debug.WriteLine($"   메시지: {saveEx.Message}");
+                        return null;
+                    }
+                    
                     return fullPath;
+                }
+
+                // ★ 폴더가 존재하지 않으면 생성 (GDI+ 오류 방지)
+                try
+                {
+                    if (!Directory.Exists(screenshotFolder))
+                    {
+                        Directory.CreateDirectory(screenshotFolder);
+                        System.Diagnostics.Debug.WriteLine($"📁 Created screenshot folder: {screenshotFolder}");
+                    }
+                }
+                catch (Exception dirEx)
+                {
+                    System.Diagnostics.Debug.WriteLine($"❌ Failed to create screenshot folder: {dirEx.Message}");
+                    return null;
                 }
 
                 // Save to configured folder
@@ -4720,13 +5167,44 @@ namespace ScreenshotDrag.Windows
                 long reverseTimestamp2 = long.MaxValue - now2.Ticks;
                 var fileName2 = $"{reverseTimestamp2}_Screenshot_{now2:yyyyMMdd_HHmmss}.png";
                 var fullPath2 = Path.Combine(screenshotFolder, fileName2);
+                
+                // ★ 파일 경로의 디렉토리도 확인
+                try
+                {
+                    var directory = Path.GetDirectoryName(fullPath2);
+                    if (!string.IsNullOrEmpty(directory) && !Directory.Exists(directory))
+                    {
+                        Directory.CreateDirectory(directory);
+                        System.Diagnostics.Debug.WriteLine($"📁 Created directory for file: {directory}");
+                    }
+                }
+                catch (Exception dirEx)
+                {
+                    System.Diagnostics.Debug.WriteLine($"❌ Failed to create directory for file: {dirEx.Message}");
+                    return null;
+                }
 
                 // Save original bitmap without padding for better compatibility
-                _currentBitmap.Save(fullPath2, System.Drawing.Imaging.ImageFormat.Png);
+                try
+                {
+                    _currentBitmap.Save(fullPath2, System.Drawing.Imaging.ImageFormat.Png);
+                    System.Diagnostics.Debug.WriteLine($"💾 Screenshot saved to: {fullPath2}");
+                }
+                catch (Exception saveEx)
+                {
+                    System.Diagnostics.Debug.WriteLine($"❌ Bitmap.Save in CreateTempFile (folder) 실패:");
+                    System.Diagnostics.Debug.WriteLine($"   경로: {fullPath2}");
+                    System.Diagnostics.Debug.WriteLine($"   예외 타입: {saveEx.GetType().Name}");
+                    System.Diagnostics.Debug.WriteLine($"   메시지: {saveEx.Message}");
+                    return null;
+                }
+                
                 return fullPath2;
             }
-            catch
+            catch (Exception ex)
             {
+                System.Diagnostics.Debug.WriteLine($"❌ CreateTempFile 전체 실패: {ex.Message}");
+                System.Diagnostics.Debug.WriteLine($"   스택 트레이스: {ex.StackTrace}");
                 return null;
             }
         }
@@ -4740,15 +5218,46 @@ namespace ScreenshotDrag.Windows
                 
                 // Use temp directory for fastest performance
                 var tempPath = Path.GetTempPath();
+                
+                // ★ 임시 디렉토리 존재 확인 및 생성
+                try
+                {
+                    if (!Directory.Exists(tempPath))
+                    {
+                        Directory.CreateDirectory(tempPath);
+                        System.Diagnostics.Debug.WriteLine($"📁 Created temp directory: {tempPath}");
+                    }
+                }
+                catch (Exception dirEx)
+                {
+                    System.Diagnostics.Debug.WriteLine($"❌ Failed to create temp directory: {dirEx.Message}");
+                    return null;
+                }
+                
                 var fileName = $"Screenshot_{Guid.NewGuid():N}.png";
                 var fullPath = Path.Combine(tempPath, fileName);
                 
                 // Save with optimized settings for speed
-                _currentBitmap.Save(fullPath, System.Drawing.Imaging.ImageFormat.Png);
+                try
+                {
+                    _currentBitmap.Save(fullPath, System.Drawing.Imaging.ImageFormat.Png);
+                    System.Diagnostics.Debug.WriteLine($"💾 Temp file saved (fast): {fullPath}");
+                }
+                catch (Exception saveEx)
+                {
+                    System.Diagnostics.Debug.WriteLine($"❌ Bitmap.Save in CreateTempFileFast 실패:");
+                    System.Diagnostics.Debug.WriteLine($"   경로: {fullPath}");
+                    System.Diagnostics.Debug.WriteLine($"   예외 타입: {saveEx.GetType().Name}");
+                    System.Diagnostics.Debug.WriteLine($"   메시지: {saveEx.Message}");
+                    return null;
+                }
+                
                 return fullPath;
             }
-            catch
+            catch (Exception ex)
             {
+                System.Diagnostics.Debug.WriteLine($"❌ CreateTempFileFast 전체 실패: {ex.Message}");
+                System.Diagnostics.Debug.WriteLine($"   스택 트레이스: {ex.StackTrace}");
                 return null;
             }
         }
@@ -5534,16 +6043,45 @@ namespace ScreenshotDrag.Windows
                 }
 
                 // Save bitmap to temp file
-                bitmap.Save(tempFile, System.Drawing.Imaging.ImageFormat.Png);
+                try
+                {
+                    // ★ 파일 경로의 디렉토리 확인 및 생성
+                    var directory = Path.GetDirectoryName(tempFile);
+                    if (!string.IsNullOrEmpty(directory) && !Directory.Exists(directory))
+                    {
+                        Directory.CreateDirectory(directory);
+                        System.Diagnostics.Debug.WriteLine($"📁 Created directory for temp file: {directory}");
+                    }
+                    
+                    bitmap.Save(tempFile, System.Drawing.Imaging.ImageFormat.Png);
+                    System.Diagnostics.Debug.WriteLine($"💾 Temp file saved: {tempFile}");
+                }
+                catch (Exception saveEx)
+                {
+                    System.Diagnostics.Debug.WriteLine($"❌ Bitmap.Save in ShowImageInDefaultViewer 실패:");
+                    System.Diagnostics.Debug.WriteLine($"   경로: {tempFile}");
+                    System.Diagnostics.Debug.WriteLine($"   예외 타입: {saveEx.GetType().Name}");
+                    System.Diagnostics.Debug.WriteLine($"   메시지: {saveEx.Message}");
+                    return;
+                }
 
                 // Open with default image viewer
-                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
+                try
                 {
-                    FileName = tempFile,
-                    UseShellExecute = true
-                });
-
-                System.Diagnostics.Debug.WriteLine($"✅ Image opened in default viewer: {tempFile}");
+                    System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
+                    {
+                        FileName = tempFile,
+                        UseShellExecute = true
+                    });
+                    System.Diagnostics.Debug.WriteLine($"✅ Image opened in default viewer: {tempFile}");
+                }
+                catch (Exception processEx)
+                {
+                    System.Diagnostics.Debug.WriteLine($"❌ Process.Start in ShowImageInDefaultViewer 실패:");
+                    System.Diagnostics.Debug.WriteLine($"   파일: {tempFile}");
+                    System.Diagnostics.Debug.WriteLine($"   예외 타입: {processEx.GetType().Name}");
+                    System.Diagnostics.Debug.WriteLine($"   메시지: {processEx.Message}");
+                }
             }
             catch (Exception ex)
             {
@@ -7353,17 +7891,47 @@ namespace ScreenshotDrag.Windows
                 
                 // 비트맵을 BitmapImage로 변환
                 var bitmap = _thumbnailBitmaps[index];
+                if (bitmap == null)
+                {
+                    System.Diagnostics.Debug.WriteLine($"❌ Bitmap is null for index {index}");
+                    return;
+                }
+                
                 using (var memory = new MemoryStream())
                 {
-                    bitmap.Save(memory, ImageFormat.Png);
+                    try
+                    {
+                        bitmap.Save(memory, ImageFormat.Png);
+                        System.Diagnostics.Debug.WriteLine($"💾 Bitmap saved to memory stream for index {index}");
+                    }
+                    catch (Exception saveEx)
+                    {
+                        System.Diagnostics.Debug.WriteLine($"❌ Bitmap.Save in UpdateThumbnailImage 실패:");
+                        System.Diagnostics.Debug.WriteLine($"   인덱스: {index}");
+                        System.Diagnostics.Debug.WriteLine($"   예외 타입: {saveEx.GetType().Name}");
+                        System.Diagnostics.Debug.WriteLine($"   메시지: {saveEx.Message}");
+                        return;
+                    }
+                    
                     memory.Position = 0;
                     
                     var bitmapImage = new BitmapImage();
-                    bitmapImage.BeginInit();
-                    bitmapImage.StreamSource = memory;
-                    bitmapImage.CacheOption = BitmapCacheOption.OnLoad;
-                    bitmapImage.EndInit();
-                    bitmapImage.Freeze();
+                    try
+                    {
+                        bitmapImage.BeginInit();
+                        bitmapImage.StreamSource = memory;
+                        bitmapImage.CacheOption = BitmapCacheOption.OnLoad;
+                        bitmapImage.EndInit();
+                        bitmapImage.Freeze();
+                    }
+                    catch (Exception bitmapEx)
+                    {
+                        System.Diagnostics.Debug.WriteLine($"❌ BitmapImage 생성 실패:");
+                        System.Diagnostics.Debug.WriteLine($"   인덱스: {index}");
+                        System.Diagnostics.Debug.WriteLine($"   예외 타입: {bitmapEx.GetType().Name}");
+                        System.Diagnostics.Debug.WriteLine($"   메시지: {bitmapEx.Message}");
+                        return;
+                    }
                     
                     // UI 스레드에서 이미지 업데이트
                     Dispatcher.Invoke(() =>
@@ -8821,11 +9389,35 @@ namespace ScreenshotDrag.Windows
                 
                 // 1. 임시 폴더에서 오래된 Screenshot_*.png 파일 삭제 (24시간 이상 된 파일)
                 var tempPath = Path.GetTempPath();
-                if (Directory.Exists(tempPath))
+                
+                // ★ Directory.Exists 체크를 try-catch로 감싸기
+                bool tempPathExists = false;
+                try
+                {
+                    tempPathExists = Directory.Exists(tempPath);
+                }
+                catch (Exception dirCheckEx)
+                {
+                    System.Diagnostics.Debug.WriteLine($"❌ Directory.Exists 체크 실패 (tempPath): {dirCheckEx.Message}");
+                    tempPathExists = false;
+                }
+                
+                if (tempPathExists)
                 {
                     try
                     {
-                        var tempFiles = Directory.GetFiles(tempPath, "Screenshot_*.png", SearchOption.TopDirectoryOnly);
+                        // ★ Directory.GetFiles를 try-catch로 감싸기
+                        string[] tempFiles;
+                        try
+                        {
+                            tempFiles = Directory.GetFiles(tempPath, "Screenshot_*.png", SearchOption.TopDirectoryOnly);
+                        }
+                        catch (Exception getFilesEx)
+                        {
+                            System.Diagnostics.Debug.WriteLine($"❌ Directory.GetFiles 실패 (tempPath): {getFilesEx.Message}");
+                            tempFiles = Array.Empty<string>();
+                        }
+                        
                         var cutoffTime = DateTime.Now.AddHours(-24); // 24시간 이상 된 파일만 삭제
                         
                         foreach (var file in tempFiles)
@@ -8854,15 +9446,40 @@ namespace ScreenshotDrag.Windows
                 
                 // 2. 설정 경로에서 고아 파일 삭제 (_thumbnailFilePaths에 없는 파일)
                 var screenshotFolder = SettingsWindow.GetScreenshotFolder();
-                if (!string.IsNullOrEmpty(screenshotFolder) && Directory.Exists(screenshotFolder))
+                
+                // ★ Directory.Exists 체크를 try-catch로 감싸기
+                bool screenshotFolderExists = false;
+                try
+                {
+                    if (!string.IsNullOrEmpty(screenshotFolder))
+                    {
+                        screenshotFolderExists = Directory.Exists(screenshotFolder);
+                    }
+                }
+                catch (Exception dirCheckEx)
+                {
+                    System.Diagnostics.Debug.WriteLine($"❌ Directory.Exists 체크 실패 (screenshotFolder): {dirCheckEx.Message}");
+                    screenshotFolderExists = false;
+                }
+                
+                if (screenshotFolderExists)
                 {
                     try
                     {
                         // 현재 썸네일 리스트에 있는 파일 경로 집합 생성
                         var validFilePaths = new HashSet<string>(_thumbnailFilePaths.Where(fp => !string.IsNullOrEmpty(fp)), StringComparer.OrdinalIgnoreCase);
                         
-                        // 설정 경로의 모든 Screenshot_*.png 파일 확인
-                        var folderFiles = Directory.GetFiles(screenshotFolder, "*_Screenshot_*.png", SearchOption.TopDirectoryOnly);
+                        // ★ Directory.GetFiles를 try-catch로 감싸기
+                        string[] folderFiles;
+                        try
+                        {
+                            folderFiles = Directory.GetFiles(screenshotFolder, "*_Screenshot_*.png", SearchOption.TopDirectoryOnly);
+                        }
+                        catch (Exception getFilesEx)
+                        {
+                            System.Diagnostics.Debug.WriteLine($"❌ Directory.GetFiles 실패 (screenshotFolder): {getFilesEx.Message}");
+                            folderFiles = Array.Empty<string>();
+                        }
                         
                         foreach (var file in folderFiles)
                         {

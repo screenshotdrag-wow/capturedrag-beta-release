@@ -93,6 +93,10 @@ namespace ScreenshotDrag
 
         protected override void OnStartup(StartupEventArgs e)
         {
+            // ★ 전역 예외 처리기 등록 (앱이 죽기 직전에 crash_log.txt 저장)
+            DispatcherUnhandledException += App_DispatcherUnhandledException;
+            AppDomain.CurrentDomain.UnhandledException += CurrentDomain_UnhandledException;
+            
             WM_SHOW_CAPTURE = RegisterWindowMessage("ScreenshotDrag_ShowCapture");
 
             _mutex = new Mutex(true, MutexName, out bool isNewInstance);
@@ -288,6 +292,110 @@ namespace ScreenshotDrag
             var selectionWindow = new Windows.SelectionOverlayWindow();
             selectionWindow.CaptureCompleted += (s, bitmap) => { };
             selectionWindow.Show();
+        }
+        
+        /// <summary>
+        /// WPF UI 스레드에서 발생한 처리되지 않은 예외를 처리합니다.
+        /// 앱이 죽기 직전에 crash_log.txt 파일에 로그를 남깁니다.
+        /// </summary>
+        private void App_DispatcherUnhandledException(object sender, System.Windows.Threading.DispatcherUnhandledExceptionEventArgs e)
+        {
+            try
+            {
+                // ★ crash_log.txt 파일에 예외 정보 저장
+                var appDataPath = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
+                var appFolder = Path.Combine(appDataPath, "CaptureDrag");
+                var crashLogPath = Path.Combine(appFolder, "crash_log.txt");
+                
+                // 폴더가 없으면 생성
+                if (!Directory.Exists(appFolder))
+                {
+                    Directory.CreateDirectory(appFolder);
+                }
+                
+                // 예외 정보를 파일에 기록
+                var logEntry = $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss.fff}] WPF UI 스레드 예외 발생\n";
+                logEntry += $"예외 타입: {e.Exception.GetType().Name}\n";
+                logEntry += $"예외 메시지: {e.Exception.Message}\n";
+                logEntry += $"스택 트레이스:\n{e.Exception.StackTrace}\n";
+                logEntry += $"내부 예외: {(e.Exception.InnerException != null ? e.Exception.InnerException.Message : "없음")}\n";
+                logEntry += new string('-', 80) + "\n\n";
+                
+                File.AppendAllText(crashLogPath, logEntry, System.Text.Encoding.UTF8);
+                
+                // 디버그 콘솔에도 출력
+                System.Diagnostics.Debug.WriteLine("❌❌❌ 처리되지 않은 예외 발생 (WPF UI 스레드)");
+                System.Diagnostics.Debug.WriteLine($"예외 타입: {e.Exception.GetType().Name}");
+                System.Diagnostics.Debug.WriteLine($"예외 메시지: {e.Exception.Message}");
+                System.Diagnostics.Debug.WriteLine($"스택 트레이스: {e.Exception.StackTrace}");
+                System.Diagnostics.Debug.WriteLine($"크래시 로그 저장 위치: {crashLogPath}");
+            }
+            catch (Exception logEx)
+            {
+                // 크래시 로그 저장 실패 시에도 최소한 디버그 콘솔에 출력
+                System.Diagnostics.Debug.WriteLine($"❌ 크래시 로그 저장 실패: {logEx.Message}");
+                System.Diagnostics.Debug.WriteLine($"원본 예외: {e.Exception.Message}");
+            }
+            
+            // 예외를 처리했다고 표시 (앱이 계속 실행되도록)
+            // 주의: 치명적인 예외인 경우 앱을 종료하는 것이 나을 수 있음
+            e.Handled = true; // 앱이 계속 실행되도록 설정 (필요시 false로 변경)
+        }
+        
+        /// <summary>
+        /// 비 UI 스레드에서 발생한 처리되지 않은 예외를 처리합니다.
+        /// 앱이 죽기 직전에 crash_log.txt 파일에 로그를 남깁니다.
+        /// </summary>
+        private void CurrentDomain_UnhandledException(object sender, UnhandledExceptionEventArgs e)
+        {
+            try
+            {
+                var exception = e.ExceptionObject as Exception;
+                
+                // ★ crash_log.txt 파일에 예외 정보 저장
+                var appDataPath = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
+                var appFolder = Path.Combine(appDataPath, "CaptureDrag");
+                var crashLogPath = Path.Combine(appFolder, "crash_log.txt");
+                
+                // 폴더가 없으면 생성
+                if (!Directory.Exists(appFolder))
+                {
+                    Directory.CreateDirectory(appFolder);
+                }
+                
+                // 예외 정보를 파일에 기록
+                var logEntry = $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss.fff}] 비 UI 스레드 예외 발생 (종료 예정: {e.IsTerminating})\n";
+                if (exception != null)
+                {
+                    logEntry += $"예외 타입: {exception.GetType().Name}\n";
+                    logEntry += $"예외 메시지: {exception.Message}\n";
+                    logEntry += $"스택 트레이스:\n{exception.StackTrace}\n";
+                    logEntry += $"내부 예외: {(exception.InnerException != null ? exception.InnerException.Message : "없음")}\n";
+                }
+                else
+                {
+                    logEntry += $"예외 객체: {e.ExceptionObject}\n";
+                }
+                logEntry += new string('-', 80) + "\n\n";
+                
+                File.AppendAllText(crashLogPath, logEntry, System.Text.Encoding.UTF8);
+                
+                // 디버그 콘솔에도 출력
+                System.Diagnostics.Debug.WriteLine("❌❌❌ 처리되지 않은 예외 발생 (비 UI 스레드)");
+                if (exception != null)
+                {
+                    System.Diagnostics.Debug.WriteLine($"예외 타입: {exception.GetType().Name}");
+                    System.Diagnostics.Debug.WriteLine($"예외 메시지: {exception.Message}");
+                    System.Diagnostics.Debug.WriteLine($"스택 트레이스: {exception.StackTrace}");
+                }
+                System.Diagnostics.Debug.WriteLine($"종료 예정: {e.IsTerminating}");
+                System.Diagnostics.Debug.WriteLine($"크래시 로그 저장 위치: {crashLogPath}");
+            }
+            catch (Exception logEx)
+            {
+                // 크래시 로그 저장 실패 시에도 최소한 디버그 콘솔에 출력
+                System.Diagnostics.Debug.WriteLine($"❌ 크래시 로그 저장 실패: {logEx.Message}");
+            }
         }
     }
 }
