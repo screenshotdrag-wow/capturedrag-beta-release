@@ -12,7 +12,7 @@
         Loaded="EditorWindow_Loaded"
         KeyDown="EditorWindow_KeyDown"
         IsManipulationEnabled="True"
-        Icon="pack://application:,,,/appicon3.ico">
+        Icon="pack://application:,,,/appicon10.ico">
 
 
     <Window.Resources>
@@ -354,6 +354,7 @@
                             ClipToBounds="False"
                             IsManipulationEnabled="True"
                             Focusable="True"
+                            ManipulationStarting="EditorCanvas_ManipulationStarting"
                             ManipulationDelta="EditorCanvas_ManipulationDelta"
                             MouseLeftButtonDown="EditorCanvas_MouseLeftButtonDown"
                             MouseMove="EditorCanvas_MouseMove"

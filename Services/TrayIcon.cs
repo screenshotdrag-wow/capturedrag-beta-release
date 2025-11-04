@@ -82,7 +82,7 @@ namespace ScreenshotDrag.Services
             try
             {
                 var appDirectory = System.AppContext.BaseDirectory;
-                var userIconPath = System.IO.Path.Combine(appDirectory, "appicon3.ico");
+                var userIconPath = System.IO.Path.Combine(appDirectory, "appicon10.ico");
                 
                 if (System.IO.File.Exists(userIconPath))
                 {

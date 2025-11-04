@@ -10,7 +10,7 @@
         ResizeMode="CanResize"
         Background="#F8F9FA"
         FontSize="15" FontWeight="SemiBold" FontFamily="Segoe UI Variable Display"
-        Icon="pack://application:,,,/appicon3.ico"
+        Icon="pack://application:,,,/appicon10.ico"
         Loaded="Window_Loaded"
         KeyDown="Window_KeyDown">
     

@@ -775,58 +775,43 @@ namespace ScreenshotDrag.Windows
                 
                         if (newZoom != _zoomLevel)
                         {
-                            // 현재 줌 레벨에서 마우스 커서가 가리키는 실제 이미지 좌표 계산
-                            // Transform을 역으로 적용하여 이미지 좌표 계산
+                            // ✅ 마우스 커서 중심 줌: 솔루션 적용
                             double oldZoom = _zoomLevel;
+                            double scaleFactor = newZoom / oldZoom; // 줌 비율 (1.1 또는 0.9 등)
                             
-                            // 현재 팬 오프셋과 줌 중심점을 고려한 이미지 좌표 계산
-                            Point imagePoint;
-                            if (_zoomLevel > _initialZoomLevel && _zoomCenter.X != 0 && _zoomCenter.Y != 0)
+                            // 1. 줌 전 마우스 커서 위치 (이미지 좌표계로 변환)
+                            // 현재 팬 오프셋과 줌 레벨을 고려하여 이미지 좌표 계산
+                            Point imagePointBefore;
+                            if (oldZoom > 0)
                             {
-                                // 줌 인 상태: 줌 중심점 기준 변환 적용
-                                Point relativeToZoomCenter = new Point(
-                                    mousePosition.X - _zoomCenter.X,
-                                    mousePosition.Y - _zoomCenter.Y
-                                );
-                                // 줌 중심점 기준 이미지 좌표 계산
-                                Point imageRelativeToZoomCenter = new Point(
-                                    relativeToZoomCenter.X / oldZoom,
-                                    relativeToZoomCenter.Y / oldZoom
-                                );
-                                // 전체 이미지 좌표로 변환
-                                imagePoint = new Point(
-                                    _zoomCenter.X / oldZoom + imageRelativeToZoomCenter.X,
-                                    _zoomCenter.Y / oldZoom + imageRelativeToZoomCenter.Y
+                                // 마우스 위치를 이미지 좌표로 변환 (팬 오프셋 고려)
+                                imagePointBefore = new Point(
+                                    (mousePosition.X - _panOffset.X) / oldZoom,
+                                    (mousePosition.Y - _panOffset.Y) / oldZoom
                                 );
                             }
                             else
                             {
-                                // 초기 상태: 단순하게 EditorCanvas 기준으로 계산
-                                // 초기 상태에서는 EditorCanvas에 단순 Scale Transform이 적용되므로
-                                // 마우스 위치를 직접 줌 레벨로 나누면 이미지 좌표가 됨
-                                imagePoint = new Point(
-                                    mousePosition.X / oldZoom,
-                                    mousePosition.Y / oldZoom
-                                );
+                                imagePointBefore = new Point(0, 0);
                             }
                             
-                            // 줌 레벨 변경
+                            // 2. 줌 레벨 변경
                             _zoomLevel = newZoom;
                             
-                            // 줌 중심점 처리: 마우스 커서가 위치한 곳을 중심으로 확대/축소
-                            // 이렇게 하면 사용자가 편집하려는 특정 영역에 커서를 두고 줌인했을 때, 
-                            // 그 영역이 화면 중앙으로 오도록 하여 매우 전문적이고 직관적인 경험을 제공
+                            // 3. TranslateTransform 역보정 (핵심)
+                            // 줌을 하면 마우스 아래의 지점이 멀어지거나 가까워짐. 그 차이를 보정
                             if (_zoomLevel > _initialZoomLevel)
                             {
-                                // 줌 인 상태: 마우스 커서 위치를 줌 중심점으로 설정
-                                _zoomCenter = mousePosition;
+                                // 줌 인 상태: 마우스 커서 중심으로 줌
+                                // 새 줌 레벨에서 같은 이미지 좌표가 어디에 표시되는지 계산
+                                double newMouseX = imagePointBefore.X * newZoom + _panOffset.X;
+                                double newMouseY = imagePointBefore.Y * newZoom + _panOffset.Y;
                                 
-                                // 마우스 커서 위치에서 이미지 좌표만큼 이동한 위치로 팬 오프셋 조정
-                                // 이렇게 하면 줌인했을 때 마우스 커서 아래의 이미지 위치가 그대로 유지됨
-                                _panOffset = new Point(
-                                    mousePosition.X - imagePoint.X * newZoom,
-                                    mousePosition.Y - imagePoint.Y * newZoom
-                                );
+                                // 마우스 커서 아래의 픽셀이 고정되도록 팬 오프셋 보정
+                                _panOffset.X -= (newMouseX - mousePosition.X);
+                                _panOffset.Y -= (newMouseY - mousePosition.Y);
+                                
+                                _zoomCenter = mousePosition;
                             }
                             else if (newZoom <= _initialZoomLevel && oldZoom > _initialZoomLevel)
                             {
@@ -837,15 +822,17 @@ namespace ScreenshotDrag.Windows
                             else if (newZoom >= Constants.MIN_ZOOM && newZoom < _initialZoomLevel)
                             {
                                 // 초기 줌 레벨보다 작지만 최소 줌(5%) 이상인 경우도 마우스 커서 중심으로 유지
+                                double newMouseX = imagePointBefore.X * newZoom + _panOffset.X;
+                                double newMouseY = imagePointBefore.Y * newZoom + _panOffset.Y;
+                                
+                                _panOffset.X -= (newMouseX - mousePosition.X);
+                                _panOffset.Y -= (newMouseY - mousePosition.Y);
+                                
                                 _zoomCenter = mousePosition;
-                                _panOffset = new Point(
-                                    mousePosition.X - imagePoint.X * newZoom,
-                                    mousePosition.Y - imagePoint.Y * newZoom
-                                );
                             }
                             
                             ApplyZoomAndPan();
-                            FileLogger.Log($"🔍 Zoom: {_zoomLevel:F2}x (range: {Constants.MIN_ZOOM*100:F0}%~{Constants.MAX_ZOOM*100:F0}%) at cursor ({mousePosition.X:F0}, {mousePosition.Y:F0}), imagePoint=({imagePoint.X:F0}, {imagePoint.Y:F0})");
+                            FileLogger.Log($"🔍 Zoom: {_zoomLevel:F2}x (range: {Constants.MIN_ZOOM*100:F0}%~{Constants.MAX_ZOOM*100:F0}%) at cursor ({mousePosition.X:F0}, {mousePosition.Y:F0}), scaleFactor={scaleFactor:F3}");
                         }
                     }
                 }
@@ -929,55 +916,43 @@ namespace ScreenshotDrag.Windows
                         
                         if (newZoom != _zoomLevel)
                         {
-                            // 현재 줌 레벨에서 마우스 커서가 가리키는 실제 이미지 좌표 계산
-                            // Transform을 역으로 적용하여 이미지 좌표 계산
+                            // ✅ 마우스 커서 중심 줌: 솔루션 적용
                             double oldZoom = _zoomLevel;
+                            double scaleFactor = newZoom / oldZoom; // 줌 비율 (1.1 또는 0.9 등)
                             
-                            // 현재 팬 오프셋과 줌 중심점을 고려한 이미지 좌표 계산
-                            Point imagePoint;
-                            if (_zoomLevel > _initialZoomLevel && _zoomCenter.X != 0 && _zoomCenter.Y != 0)
+                            // 1. 줌 전 마우스 커서 위치 (이미지 좌표계로 변환)
+                            // 현재 팬 오프셋과 줌 레벨을 고려하여 이미지 좌표 계산
+                            Point imagePointBefore;
+                            if (oldZoom > 0)
                             {
-                                // 줌 인 상태: 줌 중심점 기준 변환 적용
-                                Point relativeToZoomCenter = new Point(
-                                    mousePosition.X - _zoomCenter.X,
-                                    mousePosition.Y - _zoomCenter.Y
-                                );
-                                // 줌 중심점 기준 이미지 좌표 계산
-                                Point imageRelativeToZoomCenter = new Point(
-                                    relativeToZoomCenter.X / oldZoom,
-                                    relativeToZoomCenter.Y / oldZoom
-                                );
-                                // 전체 이미지 좌표로 변환
-                                imagePoint = new Point(
-                                    _zoomCenter.X / oldZoom + imageRelativeToZoomCenter.X,
-                                    _zoomCenter.Y / oldZoom + imageRelativeToZoomCenter.Y
+                                // 마우스 위치를 이미지 좌표로 변환 (팬 오프셋 고려)
+                                imagePointBefore = new Point(
+                                    (mousePosition.X - _panOffset.X) / oldZoom,
+                                    (mousePosition.Y - _panOffset.Y) / oldZoom
                                 );
                             }
                             else
                             {
-                                // 초기 상태: 단순하게 EditorCanvas 기준으로 계산
-                                // 초기 상태에서는 EditorCanvas에 단순 Scale Transform이 적용되므로
-                                // 마우스 위치를 직접 줌 레벨로 나누면 이미지 좌표가 됨
-                                imagePoint = new Point(
-                                    mousePosition.X / oldZoom,
-                                    mousePosition.Y / oldZoom
-                                );
+                                imagePointBefore = new Point(0, 0);
                             }
                             
-                            // 줌 레벨 변경
+                            // 2. 줌 레벨 변경
                             _zoomLevel = newZoom;
                             
-                            // 줌 중심점 처리: 마우스 커서가 위치한 곳을 중심으로 확대/축소
+                            // 3. TranslateTransform 역보정 (핵심)
+                            // 줌을 하면 마우스 아래의 지점이 멀어지거나 가까워짐. 그 차이를 보정
                             if (_zoomLevel > _initialZoomLevel)
                             {
-                                // 줌 인 상태: 마우스 커서 위치를 줌 중심점으로 설정
-                                _zoomCenter = mousePosition;
+                                // 줌 인 상태: 마우스 커서 중심으로 줌
+                                // 새 줌 레벨에서 같은 이미지 좌표가 어디에 표시되는지 계산
+                                double newMouseX = imagePointBefore.X * newZoom + _panOffset.X;
+                                double newMouseY = imagePointBefore.Y * newZoom + _panOffset.Y;
                                 
-                                // 마우스 커서 위치에서 이미지 좌표만큼 이동한 위치로 팬 오프셋 조정
-                                _panOffset = new Point(
-                                    mousePosition.X - imagePoint.X * newZoom,
-                                    mousePosition.Y - imagePoint.Y * newZoom
-                                );
+                                // 마우스 커서 아래의 픽셀이 고정되도록 팬 오프셋 보정
+                                _panOffset.X -= (newMouseX - mousePosition.X);
+                                _panOffset.Y -= (newMouseY - mousePosition.Y);
+                                
+                                _zoomCenter = mousePosition;
                             }
                             else if (newZoom <= _initialZoomLevel && oldZoom > _initialZoomLevel)
                             {
@@ -988,15 +963,17 @@ namespace ScreenshotDrag.Windows
                             else if (newZoom >= Constants.MIN_ZOOM && newZoom < _initialZoomLevel)
                             {
                                 // 초기 줌 레벨보다 작지만 최소 줌(5%) 이상인 경우도 마우스 커서 중심으로 유지
+                                double newMouseX = imagePointBefore.X * newZoom + _panOffset.X;
+                                double newMouseY = imagePointBefore.Y * newZoom + _panOffset.Y;
+                                
+                                _panOffset.X -= (newMouseX - mousePosition.X);
+                                _panOffset.Y -= (newMouseY - mousePosition.Y);
+                                
                                 _zoomCenter = mousePosition;
-                                _panOffset = new Point(
-                                    mousePosition.X - imagePoint.X * newZoom,
-                                    mousePosition.Y - imagePoint.Y * newZoom
-                                );
                             }
                             
                             ApplyZoomAndPan();
-                            FileLogger.Log($"🔍 Canvas wheel zoom: {_zoomLevel:F2}x (range: {Constants.MIN_ZOOM*100:F0}%~{Constants.MAX_ZOOM*100:F0}%) at cursor ({mousePosition.X:F0}, {mousePosition.Y:F0}), imagePoint=({imagePoint.X:F0}, {imagePoint.Y:F0})");
+                            FileLogger.Log($"🔍 Canvas wheel zoom: {_zoomLevel:F2}x (range: {Constants.MIN_ZOOM*100:F0}%~{Constants.MAX_ZOOM*100:F0}%) at cursor ({mousePosition.X:F0}, {mousePosition.Y:F0}), scaleFactor={scaleFactor:F3}");
                         }
                     }
                 }
@@ -1049,75 +1026,86 @@ namespace ScreenshotDrag.Windows
             }
         }
         
+        /// <summary>
+        /// 터치패드 제스처 시작 시 호출 - 조작 컨테이너 설정
+        /// </summary>
+        private void EditorCanvas_ManipulationStarting(object sender, ManipulationStartingEventArgs e)
+        {
+            try
+            {
+                // ✅ 터치패드 제스처 지원: 캔버스 자체를 기준으로 조작
+                e.ManipulationContainer = (UIElement)sender;
+                
+                // 조작 모드 설정: 줌과 팬 모두 지원
+                e.Mode = ManipulationModes.All;
+                
+                // 조작이 시작될 때 이벤트 처리
+                e.Handled = true;
+                
+                // ManipulationOrigin은 ManipulationDelta에서만 사용 가능
+                FileLogger.Log($"👆 Manipulation starting");
+            }
+            catch (Exception ex)
+            {
+                FileLogger.Log($"❌ ManipulationStarting error: {ex.Message}");
+            }
+        }
+        
         private void EditorCanvas_ManipulationDelta(object sender, ManipulationDeltaEventArgs e)
         {
             try
             {
-                // 핀치 제스처로 줌 인/아웃
+                // ✅ 터치패드 제스처: 핀치 줌 (두 손가락 벌리기/오므리기)
                 if (e.DeltaManipulation.Scale.X != 1.0 || e.DeltaManipulation.Scale.Y != 1.0)
                 {
                     // 스케일 변화 감지 (핀치)
-                    double scaleFactor = (e.DeltaManipulation.Scale.X + e.DeltaManipulation.Scale.Y) / 2.0;
+                    double deltaScaleFactor = (e.DeltaManipulation.Scale.X + e.DeltaManipulation.Scale.Y) / 2.0;
                     
                     // 줌 레벨 계산
-                    double newZoom = _zoomLevel * scaleFactor;
+                    double newZoom = _zoomLevel * deltaScaleFactor;
                     // 줌 범위 제한: 합리적인 최소/최대 범위로 제한하여 사용자에게 통제감 제공
                     double minZoom = Math.Max(Constants.MIN_ZOOM, _initialZoomLevel * 0.9); // 최소 5% 또는 초기 줌의 90%
                     newZoom = Math.Max(minZoom, Math.Min(Constants.MAX_ZOOM, newZoom));
                     
                     if (Math.Abs(newZoom - _zoomLevel) > 0.01) // 작은 변화는 무시
                     {
-                        // 터치 위치를 가져오기
+                        // 터치 위치를 가져오기 (두 손가락의 중간 지점)
                         Point manipulationOrigin = e.ManipulationOrigin;
                         
-                        // 현재 줌 레벨에서 터치 위치가 가리키는 실제 이미지 좌표 계산
+                        // ✅ 터치 줌: 마우스 커서 중심 줌 솔루션 적용
                         double oldZoom = _zoomLevel;
+                        double finalScaleFactor = newZoom / oldZoom;
                         
-                        // 현재 팬 오프셋과 줌 중심점을 고려한 이미지 좌표 계산
-                        Point imagePoint;
-                        if (_zoomLevel > _initialZoomLevel && _zoomCenter.X != 0 && _zoomCenter.Y != 0)
+                        // 1. 줌 전 터치 위치 (이미지 좌표계로 변환)
+                        Point imagePointBefore;
+                        if (oldZoom > 0)
                         {
-                            // 줌 인 상태: 줌 중심점 기준 변환 적용
-                            Point relativeToZoomCenter = new Point(
-                                manipulationOrigin.X - _zoomCenter.X,
-                                manipulationOrigin.Y - _zoomCenter.Y
-                            );
-                            // 줌 중심점 기준 이미지 좌표 계산
-                            Point imageRelativeToZoomCenter = new Point(
-                                relativeToZoomCenter.X / oldZoom,
-                                relativeToZoomCenter.Y / oldZoom
-                            );
-                            // 전체 이미지 좌표로 변환
-                            imagePoint = new Point(
-                                _zoomCenter.X / oldZoom + imageRelativeToZoomCenter.X,
-                                _zoomCenter.Y / oldZoom + imageRelativeToZoomCenter.Y
+                            // 터치 위치를 이미지 좌표로 변환 (팬 오프셋 고려)
+                            imagePointBefore = new Point(
+                                (manipulationOrigin.X - _panOffset.X) / oldZoom,
+                                (manipulationOrigin.Y - _panOffset.Y) / oldZoom
                             );
                         }
                         else
                         {
-                            // 초기 상태: 단순하게 EditorCanvas 기준으로 계산
-                            // 초기 상태에서는 EditorCanvas에 단순 Scale Transform이 적용되므로
-                            // 터치 위치를 직접 줌 레벨로 나누면 이미지 좌표가 됨
-                            imagePoint = new Point(
-                                manipulationOrigin.X / oldZoom,
-                                manipulationOrigin.Y / oldZoom
-                            );
+                            imagePointBefore = new Point(0, 0);
                         }
                         
-                        // 줌 레벨 변경
+                        // 2. 줌 레벨 변경
                         _zoomLevel = newZoom;
                         
-                        // 줌 중심점 처리: 터치 위치를 중심으로 확대/축소
+                        // 3. TranslateTransform 역보정 (핵심)
                         if (_zoomLevel > _initialZoomLevel)
                         {
-                            // 줌 인 상태: 터치 위치를 줌 중심점으로 설정
-                            _zoomCenter = manipulationOrigin;
+                            // 줌 인 상태: 터치 위치 중심으로 줌
+                            double newTouchX = imagePointBefore.X * newZoom + _panOffset.X;
+                            double newTouchY = imagePointBefore.Y * newZoom + _panOffset.Y;
                             
-                            // 터치 위치에서 이미지 좌표만큼 이동한 위치로 팬 오프셋 조정
-                            _panOffset = new Point(
-                                manipulationOrigin.X - imagePoint.X * newZoom,
-                                manipulationOrigin.Y - imagePoint.Y * newZoom
-                            );
+                            // 터치 위치 아래의 픽셀이 고정되도록 팬 오프셋 보정
+                            _panOffset.X -= (newTouchX - manipulationOrigin.X);
+                            _panOffset.Y -= (newTouchY - manipulationOrigin.Y);
+                            
+                            _zoomCenter = manipulationOrigin;
                         }
                         else if (newZoom <= _initialZoomLevel && oldZoom > _initialZoomLevel)
                         {
@@ -1128,26 +1116,37 @@ namespace ScreenshotDrag.Windows
                         else if (newZoom >= Constants.MIN_ZOOM && newZoom < _initialZoomLevel)
                         {
                             // 초기 줌 레벨보다 작지만 최소 줌(5%) 이상인 경우도 터치 위치 중심으로 유지
+                            double newTouchX = imagePointBefore.X * newZoom + _panOffset.X;
+                            double newTouchY = imagePointBefore.Y * newZoom + _panOffset.Y;
+                            
+                            _panOffset.X -= (newTouchX - manipulationOrigin.X);
+                            _panOffset.Y -= (newTouchY - manipulationOrigin.Y);
+                            
                             _zoomCenter = manipulationOrigin;
-                            _panOffset = new Point(
-                                manipulationOrigin.X - imagePoint.X * newZoom,
-                                manipulationOrigin.Y - imagePoint.Y * newZoom
-                            );
                         }
                         
                         ApplyZoomAndPan();
-                        FileLogger.Log($"👆 Pinch zoom: {_zoomLevel:F2}x (range: {Constants.MIN_ZOOM*100:F0}%~{Constants.MAX_ZOOM*100:F0}%, scale: {scaleFactor:F2})");
+                        FileLogger.Log($"👆 Pinch zoom: {_zoomLevel:F2}x (range: {Constants.MIN_ZOOM*100:F0}%~{Constants.MAX_ZOOM*100:F0}%, scale: {finalScaleFactor:F2})");
                     }
                 }
                 
-                // 두 손가락 드래그로 팬(이동)
+                // ✅ 터치패드 제스처: 두 손가락 드래그로 팬(이동)
                 if (e.DeltaManipulation.Translation.X != 0 || e.DeltaManipulation.Translation.Y != 0)
                 {
-                    _panOffset.X += e.DeltaManipulation.Translation.X;
-                    _panOffset.Y += e.DeltaManipulation.Translation.Y;
-                    
-                    ApplyZoomAndPan();
-                    FileLogger.Log($"👆 Touch pan: offset ({_panOffset.X:F0}, {_panOffset.Y:F0})");
+                    // 줌 인 상태에서만 팬 이동 가능
+                    if (_zoomLevel > _initialZoomLevel)
+                    {
+                        _panOffset.X += e.DeltaManipulation.Translation.X;
+                        _panOffset.Y += e.DeltaManipulation.Translation.Y;
+                        
+                        ApplyZoomAndPan();
+                        FileLogger.Log($"👆 Touch pan: offset ({_panOffset.X:F0}, {_panOffset.Y:F0})");
+                    }
+                    else
+                    {
+                        // 초기 상태에서는 팬 이동 무시
+                        FileLogger.Log($"👆 Touch pan ignored (zoom level: {_zoomLevel:F2}x)");
+                    }
                 }
                 
                 e.Handled = true;
@@ -1317,8 +1316,9 @@ namespace ScreenshotDrag.Windows
                     _zoomLevel = Math.Max(Constants.MIN_ZOOM, Math.Min(Constants.MAX_ZOOM, _zoomLevel));
                 }
                 
-                // 줌 레벨이 초기 줌 레벨(기본값) 이하일 때는 팬 오프셋을 원점으로 리셋
-                if (_zoomLevel <= _initialZoomLevel)
+                // 줌 레벨이 정확히 초기 줌 레벨일 때만 팬 오프셋을 원점으로 리셋
+                // 초기 줌 레벨보다 작을 때는 커서 중심 줌이 유지되도록 팬 오프셋을 보존
+                if (_zoomLevel == _initialZoomLevel)
                 {
                     // 초기 상태: 여백 없이 이미지가 EditorCanvas 전체를 채우도록 설정
                     if (_workingBitmap != null)

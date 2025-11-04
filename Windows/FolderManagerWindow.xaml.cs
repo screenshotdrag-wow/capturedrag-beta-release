@@ -439,35 +439,66 @@ namespace ScreenshotDrag.Windows
                 System.Diagnostics.Debug.WriteLine($"⚠️ Failed to save max file count setting: {ex.Message}");
             }
 
+                // ✅ 파일 정렬: LastWriteTime 기준 (더 정확한 수정 시간)
                 var files = Directory.GetFiles(folderPath, "*.png")
                     .Select(f => new FileInfo(f))
-                    .OrderBy(f => f.CreationTime)
+                    .OrderBy(f => f.LastWriteTime) // CreationTime 대신 LastWriteTime 사용 (더 정확)
                     .ToList();
 
                 int deletedCount = 0;
                 long totalSize = files.Sum(f => f.Length);
                 int fileCount = files.Count;
 
-                // 파일 개수 제한 초과 시
+                System.Diagnostics.Debug.WriteLine($"📊 Cleanup check - Files: {fileCount} (limit: {maxFileCount}), Size: {totalSize / (1024.0 * 1024.0):F2}MB (limit: {maxFolderSize / (1024.0 * 1024.0)}MB)");
+
+                // ✅ OR 조건: 파일 개수 또는 폴더 크기 중 하나라도 초과하면 정리 실행
+                bool shouldCleanup = fileCount > maxFileCount || totalSize > maxFolderSize;
+                
+                if (!shouldCleanup)
+                {
+                    System.Diagnostics.Debug.WriteLine("✅ No cleanup needed - limits not exceeded");
+                    return 0;
+                }
+
+                // 파일 개수 제한 초과 시 삭제
                 while (fileCount > maxFileCount && files.Count > 0)
                 {
                     var fileToDelete = files[0];
-                    fileToDelete.Delete();
+                    try
+                    {
+                        fileToDelete.Delete();
+                        deletedCount++;
+                        totalSize -= fileToDelete.Length;
+                        System.Diagnostics.Debug.WriteLine($"🗑️ Deleted file (count limit): {fileToDelete.Name}");
+                    }
+                    catch (Exception ex)
+                    {
+                        System.Diagnostics.Debug.WriteLine($"⚠️ Failed to delete file: {fileToDelete.Name}, Error: {ex.Message}");
+                    }
                     files.RemoveAt(0);
-                    deletedCount++;
                     fileCount--;
-                    totalSize -= fileToDelete.Length;
                 }
 
-                // 폴더 크기 제한 초과 시
+                // 폴더 크기 제한 초과 시 삭제 (파일 개수 정리 후에도 크기가 초과하면 계속 삭제)
                 while (totalSize > maxFolderSize && files.Count > 0)
                 {
                     var fileToDelete = files[0];
-                    totalSize -= fileToDelete.Length;
-                    fileToDelete.Delete();
+                    try
+                    {
+                        long fileSize = fileToDelete.Length;
+                        fileToDelete.Delete();
+                        deletedCount++;
+                        totalSize -= fileSize;
+                        System.Diagnostics.Debug.WriteLine($"🗑️ Deleted file (size limit): {fileToDelete.Name}");
+                    }
+                    catch (Exception ex)
+                    {
+                        System.Diagnostics.Debug.WriteLine($"⚠️ Failed to delete file: {fileToDelete.Name}, Error: {ex.Message}");
+                    }
                     files.RemoveAt(0);
-                    deletedCount++;
                 }
+                
+                System.Diagnostics.Debug.WriteLine($"✅ Cleanup completed - Deleted: {deletedCount} file(s), Remaining: {files.Count} file(s), Size: {totalSize / (1024.0 * 1024.0):F2}MB");
 
                 return deletedCount;
             }

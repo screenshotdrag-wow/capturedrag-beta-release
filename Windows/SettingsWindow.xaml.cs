@@ -399,11 +399,11 @@ namespace ScreenshotDrag.Windows
                 }
             else if (value >= 100)
                 {
-                // 빨간색
-                currentColor = Color.FromRgb(239, 68, 68); // #EF4444
-                currentColor2 = Color.FromRgb(220, 38, 38); // #DC2626
+                // 빨간색 (강도 연하게 조정)
+                currentColor = Color.FromRgb(248, 113, 113); // #F87171 (연한 빨강)
+                currentColor2 = Color.FromRgb(239, 68, 68); // #EF4444 (중간 빨강)
                 currentLight = Color.FromRgb(254, 242, 242); // #FEF2F2
-                currentBorder = Color.FromRgb(239, 68, 68); // #EF4444
+                currentBorder = Color.FromRgb(248, 113, 113); // #F87171 (연한 빨강)
                 }
             else
             {
@@ -431,15 +431,15 @@ namespace ScreenshotDrag.Windows
                 }
                 else
                 {
-                    // 노란 -> 빨강 (55~100)
+                    // 노란 -> 빨강 (55~100) (강도 연하게 조정)
                     ratio = (value - 55.0) / 45.0; // 0.0 (value=55) ~ 1.0 (value=100)
                     currentColor = InterpolateColor(
                         Color.FromRgb(245, 158, 11), // 노란
-                        Color.FromRgb(239, 68, 68), // 빨강
+                        Color.FromRgb(248, 113, 113), // 빨강 (연한 빨강)
                         ratio);
                     currentColor2 = InterpolateColor(
                         Color.FromRgb(217, 119, 6), // 노란 어두운
-                        Color.FromRgb(220, 38, 38), // 빨강 어두운
+                        Color.FromRgb(239, 68, 68), // 빨강 (중간 빨강)
                         ratio);
                     currentLight = InterpolateColor(
                         Color.FromRgb(255, 251, 235), // 노란 밝은

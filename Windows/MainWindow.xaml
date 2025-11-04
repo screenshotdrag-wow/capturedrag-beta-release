@@ -1,14 +1,14 @@
 <Window x:Class="ScreenshotDrag.Windows.MainWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="Capture Drag v1.5.9" 
+        Title="Capture Drag v1.8.2" 
         Width="500" Height="300" 
         MinWidth="550" MinHeight="300"
         WindowStyle="ThreeDBorderWindow"
         ResizeMode="CanResize"
         WindowStartupLocation="Manual"
         Closing="MainWindow_Closing"
-        Icon="pack://application:,,,/appicon3.ico">
+        Icon="pack://application:,,,/appicon10.ico">
     
     <!-- Window Resources for Modern Styling -->
     <Window.Resources>

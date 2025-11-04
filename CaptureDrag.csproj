@@ -4,13 +4,13 @@
     <OutputType>WinExe</OutputType>
     <TargetFramework>net8.0-windows</TargetFramework>
     <UseWPF>true</UseWPF>
-    <ApplicationIcon>appicon3.ico</ApplicationIcon>
+    <ApplicationIcon>appicon10.ico</ApplicationIcon>
     <Nullable>enable</Nullable>
     <UseWindowsForms>true</UseWindowsForms>
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <NoWarn>$(NoWarn);WFAC010</NoWarn>
-    <Version>1.8.0</Version>
+    <Version>1.8.2</Version>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <!-- Windows Store specific settings -->
     <WindowsAppSDKSelfContained>true</WindowsAppSDKSelfContained>
@@ -36,10 +36,10 @@
   </ItemGroup>
 
   <ItemGroup>
-    <Content Include="appicon3.ico">
+    <Content Include="appicon10.ico">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </Content>
-    <Resource Include="appicon3.ico" />
+    <Resource Include="appicon10.ico" />
   </ItemGroup>
 
   <ItemGroup>

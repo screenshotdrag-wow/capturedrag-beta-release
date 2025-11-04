@@ -6,7 +6,7 @@
         WindowStartupLocation="CenterScreen"
         ResizeMode="CanResize"
         KeyDown="Window_KeyDown"
-        Icon="pack://application:,,,/appicon3.ico">
+        Icon="pack://application:,,,/appicon10.ico">
     
     <Window.Resources>
         <!-- Unified Button Style (matching Single Capture Button) -->

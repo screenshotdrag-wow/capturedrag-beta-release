@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
@@ -30,6 +31,11 @@ namespace ScreenshotDrag
 
         [DllImport("user32.dll")]
         private static extern uint RegisterWindowMessage(string lpString);
+        
+        [DllImport("user32.dll")]
+        private static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
+        
+        private const int SW_SHOW = 5;
 
         public static uint WM_SHOW_CAPTURE = 0;
         public TrayIcon? _trayIcon;
@@ -149,6 +155,29 @@ namespace ScreenshotDrag
             };
 
             base.OnStartup(e);
+            
+            // ✅ 앱 시작 시 메인창이 표시되도록 보장
+            Dispatcher.BeginInvoke(new Action(() =>
+            {
+                if (MainWindow != null)
+                {
+                    System.Diagnostics.Debug.WriteLine("🚀 Ensuring main window is visible on startup");
+                    MainWindow.ShowInTaskbar = true;
+                    MainWindow.Visibility = Visibility.Visible;
+                    MainWindow.Show();
+                    MainWindow.WindowState = WindowState.Normal;
+                    MainWindow.Activate();
+                    
+                    // Windows API로 강제 표시
+                    var hwnd = new System.Windows.Interop.WindowInteropHelper(MainWindow).Handle;
+                    if (hwnd != IntPtr.Zero)
+                    {
+                        ShowWindow(hwnd, SW_SHOW);
+                        System.Diagnostics.Debug.WriteLine($"✅ Main window shown via Windows API (HWND: {hwnd})");
+                    }
+                }
+            }), System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+            
             HandleCommandLineArguments(e.Args);
         }
         

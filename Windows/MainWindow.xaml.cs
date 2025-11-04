@@ -226,6 +226,46 @@ namespace ScreenshotDrag.Windows
             var licenseType = LicenseManager.GetLicenseType();
             System.Diagnostics.Debug.WriteLine($"🚀 App started with license: {licenseType}");
             
+            // ✅ 메모리 최적화: 창 로드 완료 후 GC 강제 실행
+            this.Loaded += (s, e) =>
+            {
+                System.Threading.Tasks.Task.Delay(2000).ContinueWith(_ =>
+                {
+                    System.Diagnostics.Debug.WriteLine("🧹 Performing initial memory cleanup...");
+                    GC.Collect(GC.MaxGeneration, GCCollectionMode.Optimized, false);
+                    GC.WaitForPendingFinalizers();
+                    GC.Collect(GC.MaxGeneration, GCCollectionMode.Optimized, false);
+                    
+                    var memoryAfter = GC.GetTotalMemory(false) / 1024 / 1024;
+                    System.Diagnostics.Debug.WriteLine($"✅ Initial memory cleanup completed: ~{memoryAfter}MB");
+                });
+            };
+            
+            // ✅ 주기적 메모리 정리 (30초마다, 썸네일이 없을 때만)
+            var memoryCleanupTimer = new System.Windows.Threading.DispatcherTimer
+            {
+                Interval = System.TimeSpan.FromSeconds(30)
+            };
+            memoryCleanupTimer.Tick += (s, e) =>
+            {
+                // 썸네일이 없고 메모리 사용량이 높을 때만 정리
+                if (_thumbnailBorders.Count == 0)
+                {
+                    var memoryBefore = GC.GetTotalMemory(false) / 1024 / 1024;
+                    if (memoryBefore > 100)
+                    {
+                        System.Diagnostics.Debug.WriteLine($"🧹 Periodic memory cleanup: {memoryBefore}MB → ...");
+                        GC.Collect(GC.MaxGeneration, GCCollectionMode.Optimized, false);
+                        GC.WaitForPendingFinalizers();
+                        GC.Collect(GC.MaxGeneration, GCCollectionMode.Optimized, false);
+                        
+                        var memoryAfter = GC.GetTotalMemory(false) / 1024 / 1024;
+                        System.Diagnostics.Debug.WriteLine($"✅ Memory cleanup: {memoryBefore}MB → {memoryAfter}MB");
+                    }
+                }
+            };
+            memoryCleanupTimer.Start();
+            
             // Update app title style based on license
             UpdateAppTitleStyle(licenseType);
             
@@ -395,6 +435,12 @@ namespace ScreenshotDrag.Windows
                         this.Hide();
                         this.ShowInTaskbar = false;
                         this.WindowState = System.Windows.WindowState.Minimized;
+                        
+                        // ✅ 메모리 최적화: 시작 시 트레이로 이동한 경우 최적화
+                        System.Threading.Tasks.Task.Delay(1000).ContinueWith(_ =>
+                        {
+                            this.Dispatcher.Invoke(() => OptimizeMemoryForTrayMode());
+                        });
                     }
                 }
             }
@@ -716,6 +762,12 @@ namespace ScreenshotDrag.Windows
         private static extern bool GetWindowRect(IntPtr hWnd, out RECT lpRect);
         
         [DllImport("user32.dll")]
+        private static extern bool GetClientRect(IntPtr hWnd, out RECT lpRect);
+        
+        [DllImport("user32.dll")]
+        private static extern bool ClientToScreen(IntPtr hWnd, ref System.Drawing.Point lpPoint);
+        
+        [DllImport("user32.dll")]
         private static extern bool PrintWindow(IntPtr hWnd, IntPtr hdcBlt, uint nFlags);
         
         [DllImport("user32.dll")]
@@ -757,6 +809,7 @@ namespace ScreenshotDrag.Windows
         
         private const int SW_HIDE = 0;
         private const int SW_SHOW = 5;
+        private const int SW_RESTORE = 9;
         
         // Force window to foreground (bypassing Windows restrictions)
         private void ForceWindowToForeground(IntPtr hWnd)
@@ -1078,8 +1131,9 @@ namespace ScreenshotDrag.Windows
             // Force toolbar to be above overlay using Windows API
             SetWindowPos(hwnd, new IntPtr(-1), 0, 0, 0, 0, 0x0002 | 0x0001 | 0x0040); // HWND_TOPMOST, SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW
             
-            // Ensure main window is hidden and off taskbar (should already be hidden from button click)
-            if (this.IsVisible)
+            // ✅ 멀티 캡처 모드에서는 메인창을 숨겨야 하지만, 이미 숨겨져 있을 가능성이 높음
+            // 메인창이 보이고 있다면 숨기기 (멀티 캡처 모드에서만)
+            if (_isContinuousCaptureMode && this.IsVisible)
             {
                 this.ShowInTaskbar = false;
                 this.Hide();
@@ -1172,12 +1226,55 @@ namespace ScreenshotDrag.Windows
 
         public void HideCaptureToolbar()
         {
+            System.Diagnostics.Debug.WriteLine("🔧 HideCaptureToolbar() called - restoring main window");
+            
+            // ✅ 1. 모든 오버레이 창을 먼저 강제로 닫기 (메인창을 가릴 수 있는 모든 창)
+            try
+            {
+                // SelectionOverlayWindow 강제 닫기
+                if (_currentSelectionWindow != null)
+                {
+                    try
+                    {
+                        _currentSelectionWindow.Close();
+                        System.Diagnostics.Debug.WriteLine("✅ Closed _currentSelectionWindow");
+                    }
+                    catch (Exception ex)
+                    {
+                        System.Diagnostics.Debug.WriteLine($"⚠️ Error closing _currentSelectionWindow: {ex.Message}");
+                    }
+                    _currentSelectionWindow = null;
+                }
+                
+                // 모든 SelectionOverlayWindow 인스턴스 찾아서 닫기
+                var allSelectionWindows = Application.Current.Windows.OfType<SelectionOverlayWindow>().ToList();
+                foreach (var sw in allSelectionWindows)
+                {
+                    try
+                    {
+                        sw.Close();
+                        System.Diagnostics.Debug.WriteLine($"✅ Closed SelectionOverlayWindow: {sw.GetHashCode()}");
+                    }
+                    catch (Exception ex)
+                    {
+                        System.Diagnostics.Debug.WriteLine($"⚠️ Error closing SelectionOverlayWindow: {ex.Message}");
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"⚠️ Error closing overlay windows: {ex.Message}");
+            }
+            
             // Close and clean up toolbar immediately
             if (_captureToolbar != null)
             {
                 _captureToolbar.Opacity = 0;
                 _captureToolbar.Hide();
                 _captureToolbar.ClearImagePreviews();
+                _captureToolbar.Close();
+                _captureToolbar = null;
+                System.Diagnostics.Debug.WriteLine("✅ Closed capture toolbar");
             }
             
             // Save mode state for position calculation
@@ -1196,47 +1293,71 @@ namespace ScreenshotDrag.Windows
                 const int defaultTopMargin = 60;
                 this.Left = defaultLeftMargin;
                 this.Top = defaultTopMargin;
-                return;
+                System.Diagnostics.Debug.WriteLine("⚠️ Screen is null, using default position");
             }
-            var workingArea = screen.WorkingArea;
+            else
+            {
+                var workingArea = screen.WorkingArea;
+                
+                // Position main window at top-left: 50px from left, 100px from top
+                const int leftMargin = 60;
+                const int topMargin = 60;
+                this.Left = workingArea.Left + leftMargin;
+                this.Top = workingArea.Top + topMargin;
+                
+                // Save this position for future use
+                _savedEditorModeLeft = this.Left;
+                _savedEditorModeTop = this.Top;
+                
+                // Debug: Log capture position details (simplified)
+                System.Diagnostics.Debug.WriteLine($"📍 Window positioned at top-left ({this.Left}, {this.Top})");
+            }
             
-            // Position main window at top-left: 50px from left, 100px from top
-            const int leftMargin = 60;
-            const int topMargin = 60;
-            this.Left = workingArea.Left + leftMargin;
-            this.Top = workingArea.Top + topMargin;
+            // ✅ 2. Windows API로 먼저 창을 보이게 함 (ShowWindow가 WPF Show보다 우선)
+            var mainHwnd = new System.Windows.Interop.WindowInteropHelper(this).Handle;
+            if (mainHwnd != IntPtr.Zero)
+            {
+                System.Diagnostics.Debug.WriteLine($"🔧 Restoring main window via Windows API (HWND: {mainHwnd})");
+                
+                // 최소화 상태 복원
+                ShowWindow(mainHwnd, SW_RESTORE);
+                System.Threading.Thread.Sleep(20); // 잠시 대기
+                
+                // 창 표시
+                ShowWindow(mainHwnd, SW_SHOW);
+                System.Threading.Thread.Sleep(20); // 잠시 대기
+                
+                // 최상단으로 가져오기 (HWND_TOPMOST = -1)
+                SetWindowPos(mainHwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW);
+                System.Threading.Thread.Sleep(50);
+                
+                // 다시 일반 순서로 (HWND_NOTOPMOST = -2)
+                SetWindowPos(mainHwnd, HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW);
+                
+                System.Diagnostics.Debug.WriteLine("✅ Windows API calls completed");
+            }
+            else
+            {
+                System.Diagnostics.Debug.WriteLine("⚠️ Main window HWND is zero!");
+            }
             
-            // Save this position for future use
-            _savedEditorModeLeft = this.Left;
-            _savedEditorModeTop = this.Top;
-            
-            // Debug: Log capture position details (simplified)
-            System.Diagnostics.Debug.WriteLine($"📍 Window positioned at top-left ({this.Left}, {this.Top})");
-            
-            // Restore window smoothly in optimal order
+            // ✅ 3. WPF 속성 설정
+            System.Diagnostics.Debug.WriteLine("🔧 Setting WPF properties...");
             this.ShowInTaskbar = true;
             this.Visibility = Visibility.Visible;
             this.Show();
             this.WindowState = WindowState.Normal;
+            System.Diagnostics.Debug.WriteLine($"✅ WPF properties set (IsVisible: {this.IsVisible}, WindowState: {this.WindowState})");
             
-            // Bring window to front with minimal API calls
-            var mainHwnd = new System.Windows.Interop.WindowInteropHelper(this).Handle;
-            if (mainHwnd != IntPtr.Zero)
-            {
-                SetWindowPos(mainHwnd, new IntPtr(-1), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW);
-            }
-            
-            // Activate window smoothly
+            // ✅ 4. 창 활성화 및 포커스
             this.Topmost = false;
             this.Activate();
             this.Focus();
             
-            // Close toolbar completely
-            if (_captureToolbar != null)
-            {
-                _captureToolbar.Close();
-                _captureToolbar = null;
-            }
+            // ✅ 5. 강제로 앞으로 가져오기
+            BringMainWindowToFront();
+            
+            System.Diagnostics.Debug.WriteLine($"✅ Main window restoration complete (IsVisible: {this.IsVisible}, WindowState: {this.WindowState})");
             
             // 자동 선택 해제: 호버에서 드래그가 가능하므로 자동 선택 불필요
             // if (wasContinuousMode && _selectedThumbnailIndices.Count == 0 && _thumbnailBorders.Count > 0 && !_isContinuousCaptureMode)
@@ -1842,11 +1963,32 @@ namespace ScreenshotDrag.Windows
             
             System.Diagnostics.Debug.WriteLine($"📥 Received: {bitmap.Width}x{bitmap.Height}");
             
+            // ✅ 캡처 즉시 클립보드 복사 (원본 이미지) - 기존 메서드 사용
             Dispatcher.Invoke(() =>
             {
                 try
                 {
-                    // Apply resolution resizing if configured
+                    // 1. 기존 클립보드 내용 완전 제거 (이전 캡쳐 이미지 삭제)
+                    System.Windows.Clipboard.Clear();
+                    
+                    // 2. 방금 캡쳐한 이미지를 클립보드에 저장 (기존 검증된 메서드 사용)
+                    CopyBitmapToClipboard(bitmap);
+                    
+                    System.Diagnostics.Debug.WriteLine("✅ Copied captured image to clipboard immediately");
+                }
+                catch (Exception ex)
+                {
+                    System.Diagnostics.Debug.WriteLine($"⚠️ Failed to copy to clipboard: {ex.Message}");
+                    System.Diagnostics.Debug.WriteLine($"Stack trace: {ex.StackTrace}");
+                }
+            });
+            
+            // ✅ CPU 스파이크 방지: 무거운 이미지 처리를 백그라운드 스레드로 이동
+            System.Threading.Tasks.Task.Run(() =>
+            {
+                try
+                {
+                    // Apply resolution resizing if configured (백그라운드 스레드에서 실행)
                     Bitmap? resizedBitmap = ResizeBitmapIfNeeded(bitmap);
                     if (resizedBitmap != null && resizedBitmap != bitmap)
                     {
@@ -1862,7 +2004,7 @@ namespace ScreenshotDrag.Windows
                         resizedBitmap = bitmap; // Use original if no resizing needed
                     }
                     
-                    // Apply watermark for Free users
+                    // Apply watermark for Free users (백그라운드 스레드에서 실행)
                     Bitmap? finalBitmap = resizedBitmap;
                     var currentLicense = LicenseManager.GetLicenseType();
                     System.Diagnostics.Debug.WriteLine($"📜 Current License: {currentLicense}");
@@ -1887,28 +2029,27 @@ namespace ScreenshotDrag.Windows
                         return;
                     }
                     
-                    // 폴더에 자동 저장 (설정이 활성화된 경우)
-                    // 멀티캡쳐 모드에서는 저장하지 않음 (Done 버튼 클릭 시 저장)
+                    // 폴더에 자동 저장 (백그라운드 스레드에서 실행)
                     string? savedFilePath = null;
                     if (!_isContinuousCaptureMode)
                     {
-                    System.Diagnostics.Debug.WriteLine($"💾 SaveToLocalFolder setting: {SettingsWindow.SaveToLocalFolder}");
-                    if (SettingsWindow.SaveToLocalFolder)
-                    {
-                        System.Diagnostics.Debug.WriteLine("💾 Attempting to save screenshot to folder...");
-                        savedFilePath = SaveScreenshotToFolder(finalBitmap);
-                        if (savedFilePath != null)
+                        System.Diagnostics.Debug.WriteLine($"💾 SaveToLocalFolder setting: {SettingsWindow.SaveToLocalFolder}");
+                        if (SettingsWindow.SaveToLocalFolder)
                         {
-                            System.Diagnostics.Debug.WriteLine($"✅ Screenshot saved successfully to: {savedFilePath}");
+                            System.Diagnostics.Debug.WriteLine("💾 Attempting to save screenshot to folder...");
+                            savedFilePath = SaveScreenshotToFolder(finalBitmap);
+                            if (savedFilePath != null)
+                            {
+                                System.Diagnostics.Debug.WriteLine($"✅ Screenshot saved successfully to: {savedFilePath}");
+                            }
+                            else
+                            {
+                                System.Diagnostics.Debug.WriteLine("❌ Failed to save screenshot to folder");
+                            }
                         }
                         else
                         {
-                            System.Diagnostics.Debug.WriteLine("❌ Failed to save screenshot to folder");
-                        }
-                    }
-                    else
-                    {
-                        System.Diagnostics.Debug.WriteLine("⏭️ Auto-save is disabled, skipping folder save");
+                            System.Diagnostics.Debug.WriteLine("⏭️ Auto-save is disabled, skipping folder save");
                         }
                     }
                     else
@@ -1916,100 +2057,191 @@ namespace ScreenshotDrag.Windows
                         System.Diagnostics.Debug.WriteLine("🔄 Multi-capture mode: Skipping auto-save (will save when Done button is clicked)");
                     }
                     
-                    ShowCapturedImage(finalBitmap, savedFilePath);
-                    
-                    // 클립보드에 자동으로 복사
-                    CopyBitmapToClipboard(finalBitmap);
-                    
-                    System.Diagnostics.Debug.WriteLine($"✅ Displayed and copied to clipboard ({CapturedImagesPanel.Children.Count} total)");
-                    
-                    // If in continuous capture mode, automatically start next capture
-                    if (_isContinuousCaptureMode)
+                    // ✅ UI 업데이트만 메인 스레드로 전달
+                    Dispatcher.Invoke(() =>
                     {
-                        System.Diagnostics.Debug.WriteLine("🔄 Continuous capture: Starting next capture");
-                        
-                        // Hide editor window immediately before showing toolbar
-                        if (_editorWindow != null && _editorWindow.IsVisible)
+                        try
                         {
-                            _editorWindow.ShowInTaskbar = false;
-                            _editorWindow.Hide();
-                            var editorHwnd = new System.Windows.Interop.WindowInteropHelper(_editorWindow).Handle;
-                            if (editorHwnd != IntPtr.Zero)
-                            {
-                                ShowWindow(editorHwnd, SW_HIDE);
-                            }
-                            System.Diagnostics.Debug.WriteLine("🎨 Editor window completely hidden before next continuous capture");
-                        }
-                        
-                        // Show toolbar after first capture (check if toolbar is not visible yet)
-                        // This prevents toolbar from flickering when multi-capture button is clicked
-                        if (_captureToolbar == null || !_captureToolbar.IsVisible)
-                        {
-                            System.Diagnostics.Debug.WriteLine("🔄 Showing toolbar after first capture");
-                        ShowCaptureToolbar();
-                        }
-                        else
-                        {
-                            // Toolbar already visible, just update capture count
-                            if (_captureToolbar != null)
-                            {
-                                _captureToolbar.UpdateCaptureCount();
-                            }
-                        }
-                        
-                        // Close previous selection window if exists
-                        if (_currentSelectionWindow != null)
-                        {
+                            // 1. 썸네일 리스트 맨 앞에 추가 (ShowCapturedImage 내부에서 처리됨)
+                            ShowCapturedImage(finalBitmap, savedFilePath);
+                            
+                            // ✅ finalBitmap 즉시 Dispose (ShowCapturedImage 내부에서 썸네일 생성 후 원본 필요 없음)
                             try
                             {
-                                _currentSelectionWindow.Close();
+                                finalBitmap?.Dispose();
+                                finalBitmap = null;
+                            }
+                            catch (Exception ex)
+                            {
+                                System.Diagnostics.Debug.WriteLine($"⚠️ Error disposing finalBitmap: {ex.Message}");
+                            }
+                            
+                            // ✅ 즉시 GC 실행 (원본 비트맵 메모리 해제)
+                            GC.Collect(GC.MaxGeneration, GCCollectionMode.Optimized, false);
+                            
+                            System.Diagnostics.Debug.WriteLine($"✅ Displayed image ({CapturedImagesPanel.Children.Count} total)");
+                            
+                            // 2. 방금 추가한 썸네일 자동 선택 (인덱스 0) - 약간의 지연 후 실행 (UI 업데이트 대기)
+                            // SelectThumbnail 내부에서 ClearAllSelections를 호출하므로 여기서는 호출 불필요
+                            System.Threading.Tasks.Task.Delay(100).ContinueWith(_ =>
+                            {
+                                Dispatcher.Invoke(() =>
+                                {
+                                    try
+                                    {
+                                        if (_thumbnailBorders.Count > 0)
+                                        {
+                                            SelectThumbnail(0); // 내부에서 ClearAllSelections 호출
+                                            System.Diagnostics.Debug.WriteLine("🎯 Auto-selected newest thumbnail (index 0)");
+                                        }
+                                    }
+                                    catch (Exception ex)
+                                    {
+                                        System.Diagnostics.Debug.WriteLine($"❌ Error selecting thumbnail: {ex.Message}");
+                                    }
+                                });
+                            });
+                            
+                            // If in continuous capture mode, automatically start next capture
+                            if (_isContinuousCaptureMode)
+                            {
+                                System.Diagnostics.Debug.WriteLine("🔄 Continuous capture: Starting next capture");
+                                
+                                // Hide editor window immediately before showing toolbar
+                                if (_editorWindow != null && _editorWindow.IsVisible)
+                                {
+                                    _editorWindow.ShowInTaskbar = false;
+                                    _editorWindow.Hide();
+                                    var editorHwnd = new System.Windows.Interop.WindowInteropHelper(_editorWindow).Handle;
+                                    if (editorHwnd != IntPtr.Zero)
+                                    {
+                                        ShowWindow(editorHwnd, SW_HIDE);
+                                    }
+                                    System.Diagnostics.Debug.WriteLine("🎨 Editor window completely hidden before next continuous capture");
+                                }
+                                
+                                // Show toolbar after first capture (check if toolbar is not visible yet)
+                                // This prevents toolbar from flickering when multi-capture button is clicked
+                                System.Diagnostics.Debug.WriteLine($"🔧 Toolbar check: _captureToolbar == null: {_captureToolbar == null}, IsVisible: {(_captureToolbar?.IsVisible ?? false)}");
+                                
+                                if (_captureToolbar == null || !_captureToolbar.IsVisible)
+                                {
+                                    System.Diagnostics.Debug.WriteLine("🔄 Showing toolbar after first capture");
+                                    try
+                                    {
+                                        ShowCaptureToolbar();
+                                        System.Diagnostics.Debug.WriteLine($"✅ ShowCaptureToolbar() completed (Toolbar IsVisible: {_captureToolbar?.IsVisible ?? false})");
+                                    }
+                                    catch (Exception ex)
+                                    {
+                                        System.Diagnostics.Debug.WriteLine($"❌ Error showing toolbar: {ex.Message}");
+                                        System.Diagnostics.Debug.WriteLine($"Stack trace: {ex.StackTrace}");
+                                    }
+                                }
+                                else
+                                {
+                                    // Toolbar already visible, just update capture count
+                                    if (_captureToolbar != null)
+                                    {
+                                        _captureToolbar.UpdateCaptureCount();
+                                        System.Diagnostics.Debug.WriteLine("✅ Toolbar already visible, updated capture count");
+                                    }
+                                }
+                                
+                                // Close previous selection window if exists
+                                if (_currentSelectionWindow != null)
+                                {
+                                    try
+                                    {
+                                        _currentSelectionWindow.Close();
+                                        _currentSelectionWindow = null;
+                                        System.Diagnostics.Debug.WriteLine("🗑️ Closed previous SelectionOverlayWindow (waiting for next trigger)");
+                                    }
+                                    catch { }
+                                }
+                                
+                                // ✅ 멀티 캡처 모드에서도 최신 썸네일 자동 선택 (인덱스 0)
+                                // SelectThumbnail 내부에서 ClearAllSelections를 호출하므로 여기서는 호출 불필요
+                                System.Threading.Tasks.Task.Delay(100).ContinueWith(_ =>
+                                {
+                                    Dispatcher.Invoke(() =>
+                                    {
+                                        try
+                                        {
+                                            if (_thumbnailBorders.Count > 0)
+                                            {
+                                                SelectThumbnail(0); // 내부에서 ClearAllSelections 호출
+                                                System.Diagnostics.Debug.WriteLine("🎯 Auto-selected newest thumbnail (index 0) in continuous mode");
+                                            }
+                                        }
+                                        catch (Exception ex)
+                                        {
+                                            System.Diagnostics.Debug.WriteLine($"❌ Error selecting thumbnail in continuous mode: {ex.Message}");
+                                        }
+                                    });
+                                });
+                                
+                                System.Diagnostics.Debug.WriteLine("🔄 Waiting for Alt+D or toolbar button click to start next capture");
+                            }
+                            else
+                            {
+                                // Single capture mode: Return to main window
+                                System.Diagnostics.Debug.WriteLine($"📷 Single capture completed - returning to main window (IsVisible: {this.IsVisible}, WindowState: {this.WindowState})");
+                                
+                                // Close current selection window to free resources
+                                if (_currentSelectionWindow != null)
+                                {
+                                    try
+                                    {
+                                        _currentSelectionWindow.Close();
+                                        System.Diagnostics.Debug.WriteLine("🗑️ Closed SelectionOverlayWindow after single capture");
+                                    }
+                                    catch { }
+                                    _currentSelectionWindow = null;
+                                }
+                                
+                                // ✅ 싱글 캡처 완료 후 메인창 복귀는 HideCaptureToolbar()에서 처리
+                                // HideCaptureToolbar()가 메인창 표시 및 위치 복원을 담당
+                                HideCaptureToolbar();
+                                
+                                System.Diagnostics.Debug.WriteLine($"✅ Single capture restoration complete (IsVisible: {this.IsVisible})");
+                            }
+                        }
+                        catch (Exception ex)
+                        {
+                            System.Diagnostics.Debug.WriteLine($"❌ Display error: {ex.Message}");
+                            
+                            // Close and clear current selection window reference on error
+                            if (_currentSelectionWindow != null)
+                            {
+                                try
+                                {
+                                    _currentSelectionWindow.Close();
+                                }
+                                catch { }
                                 _currentSelectionWindow = null;
-                                System.Diagnostics.Debug.WriteLine("🗑️ Closed previous SelectionOverlayWindow (waiting for next trigger)");
                             }
-                            catch { }
                         }
-                        
-                        System.Diagnostics.Debug.WriteLine("🔄 Waiting for Alt+D or toolbar button click to start next capture");
-                    }
-                    else
+                    });
+                }
+                catch (Exception ex)
+                {
+                    System.Diagnostics.Debug.WriteLine($"❌ Background processing error: {ex.Message}");
+                    System.Diagnostics.Debug.WriteLine($"Stack trace: {ex.StackTrace}");
+                    
+                    // 에러 발생 시에도 UI 업데이트는 시도
+                    Dispatcher.Invoke(() =>
                     {
-                        // Single capture mode: Return to main window
-                        System.Diagnostics.Debug.WriteLine("📷 Single capture completed - returning to main window");
-                        
-                        // Close current selection window to free resources
                         if (_currentSelectionWindow != null)
                         {
                             try
                             {
                                 _currentSelectionWindow.Close();
-                                System.Diagnostics.Debug.WriteLine("🗑️ Closed SelectionOverlayWindow after single capture");
                             }
                             catch { }
                             _currentSelectionWindow = null;
                         }
-                        
-                        // HideCaptureToolbar() will handle:
-                        // - Closing toolbar
-                        // - Restoring main window
-                        // - Opening editor window if edit mode is enabled
-                        HideCaptureToolbar();
-                    }
-                    // 일반 캡처 완료시에도 메시지 유지 (숨기지 않음)
-                }
-                catch (Exception ex)
-                {
-                    System.Diagnostics.Debug.WriteLine($"❌ Display error: {ex.Message}");
-                    
-                    // Close and clear current selection window reference on error
-                    if (_currentSelectionWindow != null)
-                    {
-                        try
-                        {
-                            _currentSelectionWindow.Close();
-                        }
-                        catch { }
-                        _currentSelectionWindow = null;
-                    }
+                    });
                 }
             });
         }
@@ -2183,12 +2415,162 @@ namespace ScreenshotDrag.Windows
             
             try
             {
-                var bitmapImage = ConvertBitmapToBitmapImage(bitmap);
-
-                // 공통 함수를 사용하여 썸네일 크기 계산
+                // ✅ 메모리 최적화: 원본 비트맵을 디스크에 저장하고 메모리에서 해제
+                // 1. 원본 비트맵을 설정 경로 또는 임시 파일로 저장
+                string? originalFilePath = null;
+                try
+                {
+                    if (filePath != null && File.Exists(filePath))
+                    {
+                        // 이미 설정 경로에 저장된 경우 그 경로 사용
+                        originalFilePath = filePath;
+                        System.Diagnostics.Debug.WriteLine($"✅ Using existing saved file: {originalFilePath}");
+                    }
+                    else
+                    {
+                        // 설정 경로 확인 (우선적으로 설정 경로 사용)
+                        var screenshotFolder = SettingsWindow.GetScreenshotFolder();
+                        if (!string.IsNullOrEmpty(screenshotFolder))
+                        {
+                            try
+                            {
+                                // 설정 경로에 저장
+                                var now = DateTime.Now;
+                                // ✅ 역순 타임스탬프: 최신 파일이 파일 탐색기에서 맨 위에 오도록
+                                long reverseTimestamp = long.MaxValue - now.Ticks;
+                                var fileName = $"{reverseTimestamp}_Screenshot_{now:yyyyMMdd_HHmmss}_{Guid.NewGuid():N}.png";
+                                originalFilePath = Path.Combine(screenshotFolder, fileName);
+                                
+                                // 디렉토리가 없으면 생성
+                                if (!Directory.Exists(screenshotFolder))
+                                {
+                                    Directory.CreateDirectory(screenshotFolder);
+                                }
+                                
+                                bitmap.Save(originalFilePath, System.Drawing.Imaging.ImageFormat.Png);
+                                System.Diagnostics.Debug.WriteLine($"💾 Original bitmap saved to configured folder: {originalFilePath}");
+                                
+                                // ✅ 자동 정리 실행 (AutoCleanup이 활성화되어 있을 때만)
+                                try
+                                {
+                                    // AutoCleanup 설정 확인
+                                    bool autoCleanupEnabled = true; // 기본값 true
+                                    try
+                                    {
+                                        using (var key = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\CaptureDrag"))
+                                        {
+                                            if (key != null)
+                                            {
+                                                var autoCleanupValue = key.GetValue("AutoCleanup");
+                                                if (autoCleanupValue != null)
+                                                {
+                                                    if (autoCleanupValue is int intValue)
+                                                        autoCleanupEnabled = intValue != 0;
+                                                    else if (autoCleanupValue is bool boolValue)
+                                                        autoCleanupEnabled = boolValue;
+                                                    else
+                                                        autoCleanupEnabled = Convert.ToBoolean(autoCleanupValue);
+                                                }
+                                            }
+                                        }
+                                    }
+                                    catch { }
+                                    
+                                    if (autoCleanupEnabled)
+                                    {
+                                        int deletedCount = ScreenshotDrag.Windows.FolderManagerWindow.PerformCleanup(screenshotFolder);
+                                        if (deletedCount > 0)
+                                        {
+                                            System.Diagnostics.Debug.WriteLine($"🗑️ Auto cleanup: {deletedCount} file(s) deleted");
+                                        }
+                                    }
+                                }
+                                catch (Exception cleanupEx)
+                                {
+                                    System.Diagnostics.Debug.WriteLine($"⚠️ Auto cleanup error: {cleanupEx.Message}");
+                                }
+                            }
+                            catch (Exception ex)
+                            {
+                                System.Diagnostics.Debug.WriteLine($"⚠️ Failed to save to configured folder: {ex.Message}, falling back to temp file");
+                                originalFilePath = null; // 폴백으로 임시 파일 사용
+                            }
+                        }
+                        
+                        // 설정 경로가 없거나 저장 실패 시 임시 파일 사용
+                        if (originalFilePath == null)
+                        {
+                            originalFilePath = CreateTempFileFromBitmapFast(bitmap);
+                            if (originalFilePath == null)
+                            {
+                                System.Diagnostics.Debug.WriteLine("⚠️ Failed to save original bitmap to disk");
+                                return;
+                            }
+                            System.Diagnostics.Debug.WriteLine($"💾 Original bitmap saved to temp file: {originalFilePath}");
+                        }
+                    }
+                }
+                catch (Exception ex)
+                {
+                    System.Diagnostics.Debug.WriteLine($"❌ Error saving original bitmap: {ex.Message}");
+                    return;
+                }
+                
+                // 2. 썸네일용 저해상도 비트맵 생성 (메모리 절약)
                 var sizeInfo = CalculateThumbnailSize();
                 var thumbnailWidth = sizeInfo.ThumbnailWidth;
                 var thumbnailHeight = sizeInfo.ThumbnailHeight;
+                
+                Bitmap thumbnailBitmap;
+                try
+                {
+                    // ✅ 투명도 지원: 썸네일 크기로 리사이즈 (약 150x84px)
+                    // Format32bppArgb를 사용하여 투명도 지원 (원본 비트맵이 투명도가 있으면 유지)
+                    var thumbnailPixelFormat = bitmap.PixelFormat == System.Drawing.Imaging.PixelFormat.Format32bppArgb 
+                        ? System.Drawing.Imaging.PixelFormat.Format32bppArgb 
+                        : System.Drawing.Imaging.PixelFormat.Format24bppRgb;
+                    
+                    thumbnailBitmap = new Bitmap((int)thumbnailWidth, (int)thumbnailHeight, thumbnailPixelFormat);
+                    using (var graphics = Graphics.FromImage(thumbnailBitmap))
+                    {
+                        // 투명 배경을 위해 CompositingMode 설정
+                        graphics.CompositingMode = System.Drawing.Drawing2D.CompositingMode.SourceCopy;
+                        BitmapHelper.SetHighQualityGraphics(graphics);
+                        graphics.DrawImage(bitmap, 0, 0, (int)thumbnailWidth, (int)thumbnailHeight);
+                    }
+                    System.Diagnostics.Debug.WriteLine($"📐 Created thumbnail: {thumbnailWidth}x{thumbnailHeight} from {bitmap.Width}x{bitmap.Height} (Format: {thumbnailPixelFormat})");
+                }
+                catch (Exception ex)
+                {
+                    System.Diagnostics.Debug.WriteLine($"❌ Error creating thumbnail: {ex.Message}");
+                    return;
+                }
+                finally
+                {
+                    // ✅ 썸네일 생성 직후 원본 비트맵 즉시 해제 (메모리 절약)
+                    try
+                    {
+                        bitmap?.Dispose();
+                        bitmap = null;
+                    }
+                    catch (Exception ex)
+                    {
+                        System.Diagnostics.Debug.WriteLine($"⚠️ Error disposing original bitmap: {ex.Message}");
+                    }
+                }
+                
+                // ✅ 원본 비트맵 해제 후 즉시 GC 강제 실행 (메모리 절약)
+                GC.Collect(GC.MaxGeneration, GCCollectionMode.Optimized, false);
+                
+                // 4. 썸네일 비트맵을 BitmapImage로 변환 (메모리 효율적 방식)
+                // ✅ BitmapHelper 사용: MemoryStream 없이 직접 변환 (메모리 절약)
+                var bitmapImage = BitmapHelper.ConvertToBitmapSource(thumbnailBitmap);
+                
+                // ✅ BitmapSource 생성 후 즉시 Freeze (메모리 최적화)
+                if (bitmapImage.CanFreeze)
+                {
+                    bitmapImage.Freeze();
+                }
 
                 // Create a new image control for this capture
                 var newImage = new System.Windows.Controls.Image
@@ -2203,8 +2585,7 @@ namespace ScreenshotDrag.Windows
 
                 // Create selection number display - subtitle style with white text and black outline
                 // Using Grid with multiple TextBlocks to create proper stroke effect
-                // 무료 버전: 배경 없음, Pro 버전: 배경 있음
-                var currentLicenseType = LicenseManager.GetLicenseType();
+                // ✅ 배경 제거: 모든 버전에서 투명 배경 사용
                 var numberGrid = new Grid
                 {
                     HorizontalAlignment = System.Windows.HorizontalAlignment.Right,
@@ -2214,9 +2595,7 @@ namespace ScreenshotDrag.Windows
                     IsHitTestVisible = false, // 마우스 이벤트를 차단하지 않도록 설정
                     Width = 32,
                     Height = 32,
-                    Background = currentLicenseType == LicenseType.Free 
-                        ? System.Windows.Media.Brushes.Transparent  // 무료 버전: 배경 없음
-                        : new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromArgb(200, 16, 185, 129)) // Pro 버전: 초기 배경색: 초록색 (반투명)
+                    Background = System.Windows.Media.Brushes.Transparent  // 배경 없음 (투명)
                 };
 
                 // Create black stroke TextBlocks in 8 directions (to simulate outline)
@@ -2420,7 +2799,7 @@ namespace ScreenshotDrag.Windows
                     System.Diagnostics.Debug.WriteLine("🎨 Cleared all thumbnail selections before opening editor");
                     
                     var idx = _thumbnailBorders.IndexOf(borderContainer);
-                    if (idx >= 0 && idx < _thumbnailBitmaps.Count)
+                    if (idx >= 0 && idx < _thumbnailFilePaths.Count)
                     {
                         System.Diagnostics.Debug.WriteLine($"🎨 Opening editor for thumbnail index {idx}");
                         
@@ -2434,8 +2813,39 @@ namespace ScreenshotDrag.Windows
                             _editorWindow.Close();
                         }
                         
+                        // ✅ 메모리 최적화: 원본 파일에서 비트맵 로드
+                        Bitmap? originalBitmap = null;
+                        try
+                        {
+                            string? originalFilePath = _thumbnailFilePaths[idx];
+                            if (!string.IsNullOrEmpty(originalFilePath) && File.Exists(originalFilePath))
+                            {
+                                originalBitmap = new Bitmap(originalFilePath);
+                                System.Diagnostics.Debug.WriteLine($"📂 Loaded original bitmap from file: {originalFilePath}");
+                            }
+                            else
+                            {
+                                // 폴백: 썸네일 비트맵 사용 (저해상도)
+                                if (idx < _thumbnailBitmaps.Count && _thumbnailBitmaps[idx] != null)
+                                {
+                                    originalBitmap = new Bitmap(_thumbnailBitmaps[idx]);
+                                    System.Diagnostics.Debug.WriteLine($"⚠️ Using thumbnail bitmap (original file not found)");
+                                }
+                                else
+                                {
+                                    System.Diagnostics.Debug.WriteLine($"❌ No bitmap available for editor");
+                                    return;
+                                }
+                            }
+                        }
+                        catch (Exception ex)
+                        {
+                            System.Diagnostics.Debug.WriteLine($"❌ Error loading original bitmap: {ex.Message}");
+                            return;
+                        }
+                        
                         // 기존 OpenEditorWindow 메서드 사용 (그 안에 ToolsReady 로직 통합)
-                        OpenEditorWindow(_thumbnailBitmaps[idx]);
+                        OpenEditorWindow(originalBitmap);
                     }
                 };
                 
@@ -2451,10 +2861,24 @@ namespace ScreenshotDrag.Windows
                     editBtn.Foreground = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromArgb(255, 34, 197, 94)); // 원래 초록색
                 };
 
+                // ✅ 썸네일 추가 전에 기존 선택된 Border 객체들을 직접 찾아서 클리어 (인덱스 변경 전)
+                // Border 객체의 Style을 확인해서 선택된 스타일인 것들을 클리어
+                for (int i = 0; i < _thumbnailBorders.Count; i++)
+                {
+                    if (_thumbnailBorders[i].Style == _cachedSelectedThumbnailBorderStyle)
+                    {
+                        _thumbnailBorders[i].Style = _cachedThumbnailBorderStyle;
+                        _thumbnailBorders[i].BorderBrush = System.Windows.Media.Brushes.Transparent;
+                        _thumbnailBorders[i].BorderThickness = new System.Windows.Thickness(1);
+                        _thumbnailBorders[i].Effect = null;
+                        System.Diagnostics.Debug.WriteLine($"🧹 Cleared selection for Border object at index {i} before insert");
+                    }
+                }
+                
                 // Add borderContainer to the list for selection management (최신 것이 맨 앞에)
                 _thumbnailBorders.Insert(0, borderContainer);
-                _thumbnailFilePaths.Insert(0, filePath ?? "");
-                _thumbnailBitmaps.Insert(0, bitmap);
+                _thumbnailFilePaths.Insert(0, originalFilePath ?? ""); // 원본 파일 경로 저장
+                _thumbnailBitmaps.Insert(0, thumbnailBitmap); // 썸네일 비트맵만 저장 (메모리 절약)
                 
                 // Log memory usage after adding new bitmap
                 LogMemoryUsage($"After Adding Bitmap #{_thumbnailBitmaps.Count}");
@@ -3190,7 +3614,33 @@ namespace ScreenshotDrag.Windows
                     {
                         // Double-click shows zoom (regardless of selection state)
                         isDoubleClick = true; // Mark as double-click
-                        ShowImageZoom(bitmap);
+                        // ✅ 메모리 최적화: 원본 파일에서 비트맵 로드
+                        Bitmap? zoomBitmap = null;
+                        try
+                        {
+                            if (index >= 0 && index < _thumbnailFilePaths.Count)
+                            {
+                                string? originalFilePath = _thumbnailFilePaths[index];
+                                if (!string.IsNullOrEmpty(originalFilePath) && File.Exists(originalFilePath))
+                                {
+                                    zoomBitmap = new Bitmap(originalFilePath);
+                                }
+                            }
+                            // 폴백: 썸네일 비트맵 사용
+                            if (zoomBitmap == null && index >= 0 && index < _thumbnailBitmaps.Count)
+                            {
+                                zoomBitmap = _thumbnailBitmaps[index];
+                            }
+                        }
+                        catch (Exception ex)
+                        {
+                            System.Diagnostics.Debug.WriteLine($"❌ Error loading bitmap for zoom: {ex.Message}");
+                        }
+                        
+                        if (zoomBitmap != null)
+                        {
+                            ShowImageZoom(zoomBitmap);
+                        }
                         mouseDownPosition = null;
                         mouseDownTime = null;
                         e.Handled = true;
@@ -3213,13 +3663,10 @@ namespace ScreenshotDrag.Windows
                     // Always set current bitmap for selected thumbnails - ALWAYS get latest from array
                     if (_selectedThumbnailIndices.Contains(index))
                     {
+                        // ✅ 메모리 최적화: 썸네일 비트맵만 저장 (드래그 시 원본 파일 사용)
                         if (index >= 0 && index < _thumbnailBitmaps.Count)
                         {
-                            _currentBitmap = _thumbnailBitmaps[index];
-                        }
-                        else
-                        {
-                            _currentBitmap = bitmap; // Fallback
+                            _currentBitmap = _thumbnailBitmaps[index]; // 썸네일 비트맵
                         }
                     }
                     
@@ -3477,9 +3924,29 @@ namespace ScreenshotDrag.Windows
                     }
                     
                     var idx = _thumbnailBorders.IndexOf(borderContainer);
-                    if (idx >= 0 && idx < _thumbnailBitmaps.Count)
+                    // ✅ 메모리 최적화: 원본 파일에서 비트맵 로드
+                    if (idx >= 0 && idx < _thumbnailFilePaths.Count)
                     {
-                        CopyBitmapToClipboard(_thumbnailBitmaps[idx]);
+                        try
+                        {
+                            string? originalFilePath = _thumbnailFilePaths[idx];
+                            if (!string.IsNullOrEmpty(originalFilePath) && File.Exists(originalFilePath))
+                            {
+                                using (var originalBitmap = new Bitmap(originalFilePath))
+                                {
+                                    CopyBitmapToClipboard(originalBitmap);
+                                }
+                            }
+                            else if (idx < _thumbnailBitmaps.Count && _thumbnailBitmaps[idx] != null)
+                            {
+                                // 폴백: 썸네일 비트맵 사용
+                                CopyBitmapToClipboard(_thumbnailBitmaps[idx]);
+                            }
+                        }
+                        catch (Exception ex)
+                        {
+                            System.Diagnostics.Debug.WriteLine($"❌ Error copying to clipboard: {ex.Message}");
+                        }
                     }
                 };
                 
@@ -3556,16 +4023,15 @@ namespace ScreenshotDrag.Windows
                     System.Diagnostics.Debug.WriteLine($"🗑️ Removed {itemsToRemove} old captures, keeping {MAX_CAPTURES} most recent");
                 }
 
-                // Store current bitmap for drag operation
-                _currentBitmap = bitmap;
+                // ✅ 메모리 최적화: 드래그 시 원본 파일 경로만 저장 (비트맵은 필요 시 로드)
+                // _currentBitmap은 단일 드래그에서만 사용되므로 유지
+                // 하지만 썸네일 비트맵이므로 원본 파일 경로도 저장
+                _currentBitmap = thumbnailBitmap; // 썸네일 비트맵 저장 (드래그 시 사용)
                 
-                // 자동 선택 해제: 호버에서 드래그가 가능하므로 자동 선택 불필요
-                System.Diagnostics.Debug.WriteLine("📸 Capture completed - auto-selection disabled (hover drag enabled)");
                 
                 // 연속 캡처 모드 체크
                 if (_isContinuousCaptureMode)
                 {
-                    System.Diagnostics.Debug.WriteLine("🔄 Continuous mode: skipping auto-selection");
                     
                     // 연속 캡처 모드에서는 편집창이 열려있으면 강제로 닫기
                     if (_editorWindow != null && _editorWindow.IsVisible)
@@ -3691,13 +4157,31 @@ namespace ScreenshotDrag.Windows
         {
             try
             {
-                // Copy original bitmap without padding for better compatibility
-                var bitmapSource = BitmapHelper.ConvertToBitmapSource(bitmap);
-                System.Windows.Clipboard.SetImage(bitmapSource);
+                // ✅ Windows Forms Clipboard 사용 (더 나은 호환성)
+                // WPF Clipboard 대신 Windows Forms Clipboard 사용
+                System.Windows.Forms.Clipboard.Clear();
+                
+                // 원본 비트맵을 직접 클립보드에 설정
+                System.Windows.Forms.Clipboard.SetImage(bitmap);
+                
+                System.Diagnostics.Debug.WriteLine($"✅ Copied bitmap to clipboard: {bitmap.Width}x{bitmap.Height}");
             }
             catch (Exception ex)
             {
                 System.Diagnostics.Debug.WriteLine($"⚠️ Failed to copy bitmap to clipboard: {ex.Message}");
+                System.Diagnostics.Debug.WriteLine($"Stack trace: {ex.StackTrace}");
+                
+                // Fallback: WPF Clipboard 시도
+                try
+                {
+                    var bitmapSource = BitmapHelper.ConvertToBitmapSource(bitmap);
+                    System.Windows.Clipboard.SetImage(bitmapSource);
+                    System.Diagnostics.Debug.WriteLine("✅ Fallback: Copied using WPF Clipboard");
+                }
+                catch (Exception ex2)
+                {
+                    System.Diagnostics.Debug.WriteLine($"❌ Fallback also failed: {ex2.Message}");
+                }
             }
         }
 
@@ -3715,13 +4199,16 @@ namespace ScreenshotDrag.Windows
                 if (!string.IsNullOrEmpty(screenshotFolder))
                 {
                     var now = DateTime.Now;
-                    var fileName = $"Screenshot_{now:yyyyMMdd_HHmmss}.png";
+                    // ✅ 역순 타임스탬프: 최신 파일이 파일 탐색기에서 맨 위에 오도록
+                    long reverseTimestamp = long.MaxValue - now.Ticks;
+                    var fileName = $"{reverseTimestamp}_Screenshot_{now:yyyyMMdd_HHmmss}.png";
                     var fullPath = Path.Combine(screenshotFolder, fileName);
                     
                     // Save original bitmap without padding for better compatibility
                     bitmap.Save(fullPath, System.Drawing.Imaging.ImageFormat.Png);
                     
                     System.Diagnostics.Debug.WriteLine($"💾 Screenshot saved to: {fullPath}");
+                    
                     return fullPath;
                 }
                 else
@@ -3750,7 +4237,35 @@ namespace ScreenshotDrag.Windows
                 return;
             }
 
-            if (_currentBitmap == null) return;
+            // ✅ 메모리 최적화: 원본 파일 경로 찾기
+            string? originalFilePath = null;
+            int? selectedIndex = null;
+            
+            // 선택된 썸네일 인덱스 찾기
+            if (_selectedThumbnailIndices.Count > 0)
+            {
+                selectedIndex = _selectedThumbnailIndices.First();
+            }
+            else if (_thumbnailBorders.Count > 0)
+            {
+                // 선택되지 않았으면 첫 번째 썸네일 사용
+                selectedIndex = 0;
+            }
+            
+            if (selectedIndex.HasValue && selectedIndex.Value >= 0 && selectedIndex.Value < _thumbnailFilePaths.Count)
+            {
+                originalFilePath = _thumbnailFilePaths[selectedIndex.Value];
+            }
+            
+            if (string.IsNullOrEmpty(originalFilePath) || !File.Exists(originalFilePath))
+            {
+                // 폴백: 썸네일 비트맵에서 임시 파일 생성
+                if (_currentBitmap == null)
+                {
+                    ShowAllWindowsAfterDrag(IntPtr.Zero);
+                    return;
+                }
+            }
 
             try
             {
@@ -3772,12 +4287,28 @@ namespace ScreenshotDrag.Windows
                 // Hide all windows before drag starts
                 HideAllWindowsForDrag();
                 
-                // Create temp file for drag (optimized)
-                var tempFile = CreateTempFileFast();
-                if (string.IsNullOrEmpty(tempFile))
+                // ✅ 메모리 최적화: 원본 파일 사용 (비트맵 로드 불필요)
+                string? tempFile = null;
+                if (!string.IsNullOrEmpty(originalFilePath) && File.Exists(originalFilePath))
                 {
-                    ShowAllWindowsAfterDrag(IntPtr.Zero);
-                    return;
+                    // 원본 파일을 직접 사용
+                    tempFile = originalFilePath;
+                    System.Diagnostics.Debug.WriteLine($"✅ Using original file for drag: {originalFilePath}");
+                }
+                else
+                {
+                    // 폴백: 썸네일 비트맵에서 임시 파일 생성
+                    if (_currentBitmap == null)
+                    {
+                        ShowAllWindowsAfterDrag(IntPtr.Zero);
+                        return;
+                    }
+                    tempFile = CreateTempFileFast();
+                    if (string.IsNullOrEmpty(tempFile))
+                    {
+                        ShowAllWindowsAfterDrag(IntPtr.Zero);
+                        return;
+                    }
                 }
                 
                 // Track temp file for cleanup
@@ -3833,13 +4364,11 @@ namespace ScreenshotDrag.Windows
                     }
                 });
                 
-                // Auto-copy to clipboard after drag drop
+                // Tab 키 전송 (저장된 포그라운드 창 사용)
                 if (effects != System.Windows.DragDropEffects.None)
                 {
-                    // 드롭 성공 - 메인 창은 계속 표시 (WS_EX_NOACTIVATE로 포커스를 훔치지 않음)
-                    CopyBitmapToClipboard(_currentBitmap);
-                    
-                    // Tab 키 전송 (저장된 포그라운드 창 사용)
+                    // ✅ 드래그 앤 드롭 후 클립보드 복사 제거 - 캡처 직후에만 클립보드에 복사됨
+                    // 드롭 성공 시 Tab 키만 전송 (클립보드는 캡처 직후에 이미 복사됨)
                     if (dropTargetWindow != IntPtr.Zero && dropTargetWindow != mainWindowHandle)
                     {
                         SelectTextInTargetWindow(dropTargetWindow);
@@ -3886,36 +4415,59 @@ namespace ScreenshotDrag.Windows
                 var tempFiles = new List<string>();
                 var dataObject = new System.Windows.DataObject();
 
-                // Create temp files for all selected images in click order (optimized)
+                // ✅ 메모리 최적화: 원본 파일에서 직접 드래그 (비트맵 로드 불필요)
                 foreach (int index in _selectionOrder)
                 {
                     if (_selectedThumbnailIndices.Contains(index) && 
-                        index >= 0 && index < _thumbnailBitmaps.Count && _thumbnailBitmaps[index] != null)
+                        index >= 0 && index < _thumbnailFilePaths.Count)
                     {
-                        var tempFile = CreateTempFileFromBitmapFast(_thumbnailBitmaps[index]);
-                        if (!string.IsNullOrEmpty(tempFile))
+                        string? originalFilePath = _thumbnailFilePaths[index];
+                        if (!string.IsNullOrEmpty(originalFilePath) && File.Exists(originalFilePath))
                         {
-                            tempFiles.Add(tempFile);
-                            // Track temp file for cleanup
-                            lock (_tempFilesToCleanup)
+                            // 원본 파일을 직접 사용 (복사 불필요)
+                            tempFiles.Add(originalFilePath);
+                            // Track temp file for cleanup (임시 파일인 경우만)
+                            if (originalFilePath.Contains(Path.GetTempPath()))
                             {
-                                _tempFilesToCleanup.Add(tempFile);
+                                lock (_tempFilesToCleanup)
+                                {
+                                    _tempFilesToCleanup.Add(originalFilePath);
+                                }
                             }
 #if DEBUG
-                            System.Diagnostics.Debug.WriteLine($"✅ Created temp file for index {index}: {tempFile}");
+                            System.Diagnostics.Debug.WriteLine($"✅ Using original file for index {index}: {originalFilePath}");
 #endif
                         }
-#if DEBUG
                         else
                         {
-                            System.Diagnostics.Debug.WriteLine($"❌ Failed to create temp file for index {index}");
-                        }
+                            // 폴백: 썸네일 비트맵에서 임시 파일 생성
+                            if (index < _thumbnailBitmaps.Count && _thumbnailBitmaps[index] != null)
+                            {
+                                var tempFile = CreateTempFileFromBitmapFast(_thumbnailBitmaps[index]);
+                                if (!string.IsNullOrEmpty(tempFile))
+                                {
+                                    tempFiles.Add(tempFile);
+                                    lock (_tempFilesToCleanup)
+                                    {
+                                        _tempFilesToCleanup.Add(tempFile);
+                                    }
+#if DEBUG
+                                    System.Diagnostics.Debug.WriteLine($"✅ Created temp file from thumbnail for index {index}: {tempFile}");
 #endif
+                                }
+                            }
+#if DEBUG
+                            else
+                            {
+                                System.Diagnostics.Debug.WriteLine($"❌ Failed to create temp file for index {index}");
+                            }
+#endif
+                        }
                     }
 #if DEBUG
                     else
                     {
-                        System.Diagnostics.Debug.WriteLine($"⚠️ Skipping index {index} - Selected: {_selectedThumbnailIndices.Contains(index)}, ValidBitmap: {index >= 0 && index < _thumbnailBitmaps.Count && _thumbnailBitmaps[index] != null}");
+                        System.Diagnostics.Debug.WriteLine($"⚠️ Skipping index {index} - Selected: {_selectedThumbnailIndices.Contains(index)}, ValidPath: {index >= 0 && index < _thumbnailFilePaths.Count}");
                     }
 #endif
                 }
@@ -3971,17 +4523,11 @@ namespace ScreenshotDrag.Windows
                 // Show all windows after drag completes (타겟 창을 파라미터로 전달하여 다시 포그라운드로 복원)
                 ShowAllWindowsAfterDrag(dropTargetWindow);
                 
-                // Auto-copy first image to clipboard
-                if (effects != System.Windows.DragDropEffects.None && _selectionOrder.Count > 0)
+                // Tab 키 전송 (저장된 포그라운드 창 사용)
+                if (effects != System.Windows.DragDropEffects.None)
                 {
-                    // 드롭 성공 - 메인 창은 계속 표시 (WS_EX_NOACTIVATE로 포커스를 훔치지 않음)
-                    int firstIndex = _selectionOrder[0];
-                    if (firstIndex >= 0 && firstIndex < _thumbnailBitmaps.Count && _thumbnailBitmaps[firstIndex] != null)
-                    {
-                        CopyBitmapToClipboard(_thumbnailBitmaps[firstIndex]);
-                    }
-                    
-                    // Tab 키 전송 (저장된 포그라운드 창 사용)
+                    // ✅ 드래그 앤 드롭 후 클립보드 복사 제거 - 캡처 직후에만 클립보드에 복사됨
+                    // 드롭 성공 시 Tab 키만 전송 (클립보드는 캡처 직후에 이미 복사됨)
                     if (dropTargetWindow != IntPtr.Zero && dropTargetWindow != mainWindowHandle)
                     {
                         SelectTextInTargetWindow(dropTargetWindow);
@@ -4063,7 +4609,10 @@ namespace ScreenshotDrag.Windows
                 }
 
                 // Save to configured folder
-                var fileName2 = $"Screenshot_{DateTime.Now:yyyyMMdd_HHmmss}.png";
+                var now2 = DateTime.Now;
+                // ✅ 역순 타임스탬프: 최신 파일이 파일 탐색기에서 맨 위에 오도록
+                long reverseTimestamp2 = long.MaxValue - now2.Ticks;
+                var fileName2 = $"{reverseTimestamp2}_Screenshot_{now2:yyyyMMdd_HHmmss}.png";
                 var fullPath2 = Path.Combine(screenshotFolder, fileName2);
 
                 // Save original bitmap without padding for better compatibility
@@ -4151,7 +4700,29 @@ namespace ScreenshotDrag.Windows
             // 1. FORCEFULLY Close and dispose editor window FIRST (most important)
             CloseEditorWindowCompletely();
             
-            // 2. Clear all bitmap resources with proper disposal
+            // 2. ✅ 메모리 최적화: 원본 파일 삭제 (임시 파일인 경우만)
+            for (int i = 0; i < _thumbnailFilePaths.Count; i++)
+            {
+                string? filePath = _thumbnailFilePaths[i];
+                if (!string.IsNullOrEmpty(filePath) && File.Exists(filePath))
+                {
+                    try
+                    {
+                        // 임시 파일인 경우에만 삭제 (설정 경로의 파일은 유지)
+                        if (filePath.Contains(Path.GetTempPath()))
+                        {
+                            File.Delete(filePath);
+                            System.Diagnostics.Debug.WriteLine($"🗑️ Deleted temp file in Clear All: {filePath}");
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        System.Diagnostics.Debug.WriteLine($"⚠️ Failed to delete file {filePath} in Clear All: {ex.Message}");
+                    }
+                }
+            }
+            
+            // 3. Clear all bitmap resources with proper disposal
             foreach (var bitmap in _thumbnailBitmaps)
             {
                 try
@@ -4172,7 +4743,7 @@ namespace ScreenshotDrag.Windows
             // Log memory usage after cleanup
             LogMemoryUsage("After Clear All");
             
-            // 3. Clear all lists and collections
+            // 4. Clear all lists and collections
             _thumbnailBorders.Clear();
             _thumbnailFilePaths.Clear();
             _selectedThumbnailIndices.Clear();
@@ -4331,6 +4902,9 @@ namespace ScreenshotDrag.Windows
                     _editorWindow.Hide();
                 }
                 
+                // ✅ 메모리 최적화: 트레이로 이동 시 불필요한 리소스 해제
+                OptimizeMemoryForTrayMode();
+                
                 // 작업 표시줄에는 유지 (ShowInTaskbar = true, 기본값)
                 // 창만 최소화하고 작업 표시줄에는 표시
                 // this.ShowInTaskbar는 기본값인 true로 유지됨
@@ -4344,6 +4918,72 @@ namespace ScreenshotDrag.Windows
             this.Dispatcher.BeginInvoke(new Action(() => {
                 UpdateThumbnailPositions();
             }), System.Windows.Threading.DispatcherPriority.Loaded);
+        }
+        
+        /// <summary>
+        /// 트레이 모드로 이동할 때 메모리를 최적화합니다.
+        /// 썸네일이 없을 때만 불필요한 리소스를 해제하여 메모리 사용량을 줄입니다.
+        /// </summary>
+        private void OptimizeMemoryForTrayMode()
+        {
+            try
+            {
+                // 썸네일이 없을 때만 최적화 (사용 중인 리소스는 유지)
+                if (_thumbnailBitmaps.Count == 0 && _thumbnailBorders.Count == 0)
+                {
+                    System.Diagnostics.Debug.WriteLine("🧹 Optimizing memory for tray mode (no thumbnails)");
+                    
+                    // 1. 캐시된 썸네일 크기 정보 초기화
+                    _cachedThumbnailSizeInfo = null;
+                    
+                    // 2. 타이머 정리 (호버 타이머 등)
+                    foreach (var timer in _thumbnailHoverShowTimers.Values)
+                    {
+                        timer?.Stop();
+                    }
+                    _thumbnailHoverShowTimers.Clear();
+                    
+                    foreach (var timer in _thumbnailHoverHideTimers.Values)
+                    {
+                        timer?.Stop();
+                    }
+                    _thumbnailHoverHideTimers.Clear();
+                    
+                    // 3. UI 캐시 초기화 (필요시)
+                    // _cachedThumbnailBorderStyle 등은 유지 (재사용 가능)
+                    
+                    // 4. 가비지 컬렉션 강제 실행 (백그라운드에서 실행하여 UI 블로킹 방지)
+                    System.Threading.Tasks.Task.Run(() =>
+                    {
+                        System.Threading.Thread.Sleep(500); // 0.5초 후 실행하여 UI 반응성 유지
+                        
+                        // 더 적극적인 GC 실행
+                        for (int i = 0; i <= GC.MaxGeneration; i++)
+                        {
+                            GC.Collect(i, GCCollectionMode.Forced, false);
+                        }
+                        GC.WaitForPendingFinalizers();
+                        
+                        // 한 번 더 실행하여 완전히 정리
+                        for (int i = 0; i <= GC.MaxGeneration; i++)
+                        {
+                            GC.Collect(i, GCCollectionMode.Forced, false);
+                        }
+                        
+                        var process = System.Diagnostics.Process.GetCurrentProcess();
+                        var memoryMB = process.WorkingSet64 / 1024 / 1024;
+                        System.Diagnostics.Debug.WriteLine($"🧹 Memory after tray optimization: {memoryMB} MB");
+                    });
+                }
+                else
+                {
+                    System.Diagnostics.Debug.WriteLine($"🧹 Skipping memory optimization (thumbnails present: {_thumbnailBitmaps.Count})");
+                }
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"⚠️ Failed to optimize memory for tray mode: {ex.Message}");
+            }
         }
 
         private void MainWindow_Activated(object? sender, EventArgs e)
@@ -4820,9 +5460,6 @@ namespace ScreenshotDrag.Windows
         {
             if (index < 0 || index >= _thumbnailBorders.Count) return;
 
-            // ✅ 모든 기존 선택 제거
-            ClearAllSelections();
-
             // Set new single selection
             _selectedThumbnailIndex = index;
             _selectedThumbnailIndices.Add(index);
@@ -4968,46 +5605,46 @@ namespace ScreenshotDrag.Windows
 
         private void ClearAllSelections()
         {
-            foreach (int index in _selectedThumbnailIndices)
+            System.Diagnostics.Debug.WriteLine($"🧹 ClearAllSelections: Resetting all {_thumbnailBorders.Count} thumbnails (selected: {_selectedThumbnailIndices.Count})");
+            
+            // ✅ 전체 Border 초기화 (인덱스 시프트 문제 및 잔상 문제 해결)
+            for (int i = 0; i < _thumbnailBorders.Count; i++)
             {
-                if (index >= 0 && index < _thumbnailBorders.Count)
+                // 모든 Border를 기본 상태로 리셋
+                _thumbnailBorders[i].Style = _cachedThumbnailBorderStyle;
+                _thumbnailBorders[i].BorderBrush = System.Windows.Media.Brushes.Transparent;
+                _thumbnailBorders[i].BorderThickness = new System.Windows.Thickness(1);
+                _thumbnailBorders[i].Effect = null;
+                
+                // 모든 버튼 숨김
+                if (i < _thumbnailEditButtons.Count && i < _thumbnailDeleteButtons.Count)
                 {
-                    // ✅ BorderBrush를 먼저 초기화 후 Style 적용
-                    _thumbnailBorders[index].BorderBrush = System.Windows.Media.Brushes.Transparent;
-                    _thumbnailBorders[index].BorderThickness = new System.Windows.Thickness(1);
-                    _thumbnailBorders[index].Style = _cachedThumbnailBorderStyle;
+                    _thumbnailEditButtons[i].Visibility = System.Windows.Visibility.Collapsed;
+                    _thumbnailDeleteButtons[i].Visibility = System.Windows.Visibility.Collapsed;
                     
-                    // 선택 해제 후 버튼 즉시 숨김
-                    if (index >= 0 && index < _thumbnailEditButtons.Count && index < _thumbnailDeleteButtons.Count)
+                    // 호버 타이머 정리
+                    if (_thumbnailHoverShowTimers.ContainsKey(i))
                     {
-                        // 선택 해제 시 버튼 즉시 숨김 (호버 타이머도 정리)
-                        _thumbnailEditButtons[index].Visibility = System.Windows.Visibility.Collapsed;
-                        _thumbnailDeleteButtons[index].Visibility = System.Windows.Visibility.Collapsed;
-                        
-                        // 호버 타이머도 정리
-                        if (_thumbnailHoverShowTimers.ContainsKey(index))
-                        {
-                            _thumbnailHoverShowTimers[index].Stop();
-                            _thumbnailHoverShowTimers[index].Tick -= (timerSender, timerArgs) => { };
-                            _thumbnailHoverShowTimers.Remove(index);
-                        }
-                        if (_thumbnailHoverHideTimers.ContainsKey(index))
-                        {
-                            _thumbnailHoverHideTimers[index].Stop();
-                            _thumbnailHoverHideTimers[index].Tick -= (timerSender, timerArgs) => { };
-                            _thumbnailHoverHideTimers.Remove(index);
-                        }
+                        _thumbnailHoverShowTimers[i].Stop();
+                        _thumbnailHoverShowTimers[i].Tick -= (timerSender, timerArgs) => { };
+                        _thumbnailHoverShowTimers.Remove(i);
+                    }
+                    if (_thumbnailHoverHideTimers.ContainsKey(i))
+                    {
+                        _thumbnailHoverHideTimers[i].Stop();
+                        _thumbnailHoverHideTimers[i].Tick -= (timerSender, timerArgs) => { };
+                        _thumbnailHoverHideTimers.Remove(i);
                     }
                 }
             }
+            
+            // 모델 상태 초기화
             _selectedThumbnailIndices.Clear();
             _selectedThumbnailIndex = -1;
             _selectionOrder.Clear();
             
             // Hide all selection numbers
             UpdateSelectionNumbers();
-            
-            // No need to hide editor window as it's separate
         }
 
         private void SelectAllThumbnails()
@@ -5051,86 +5688,13 @@ namespace ScreenshotDrag.Windows
             return System.Windows.Media.Color.FromRgb(r, g, b);
         }
         
-        /// <summary>
-        /// 현재 썸네일 개수에 따른 카운터 색상을 계산합니다 (설정창 리미트 색상과 동일한 로직)
-        /// </summary>
-        private System.Windows.Media.Color GetCounterColorForCount(int currentCount)
-        {
-            var licenseType = LicenseManager.GetLicenseType();
-            int maxCount;
-            
-            if (licenseType == LicenseType.Free)
-            {
-                maxCount = LicenseManager.GetMaxThumbnails(); // 8
-            }
-            else
-            {
-                maxCount = LicenseManager.GetProMaxThumbnails(); // 10~150
-            }
-            
-            // 값 범위를 10~150으로 정규화 (설정창과 동일한 범위 사용)
-            // 실제 리미트 값을 설정창 리미트 범위로 매핑
-            // 예: maxCount가 30이면, currentCount가 30일 때 100% = 빨간색
-            double normalizedValue = maxCount <= 10 ? 10 : 
-                                     maxCount >= 150 ? Math.Min(150, currentCount) :
-                                     10 + (currentCount * 140.0 / maxCount); // 10~150 범위로 매핑
-            
-            // 설정창 색상 로직과 동일하게 적용
-            System.Windows.Media.Color currentColor;
-            
-            if (normalizedValue <= 10)
-            {
-                // 초록색
-                currentColor = System.Windows.Media.Color.FromRgb(16, 185, 129); // #10B981
-            }
-            else if (normalizedValue >= 150)
-            {
-                // 빨간색
-                currentColor = System.Windows.Media.Color.FromRgb(239, 68, 68); // #EF4444
-            }
-            else
-            {
-                // 중간값: 보간 계산
-                // 10 ~ 80: 초록 -> 노란
-                // 80 ~ 150: 노란 -> 빨강 (설정창은 100까지지만 여기서는 150까지)
-                double ratio;
-                if (normalizedValue <= 80)
-                {
-                    // 초록 -> 노란 (10~80)
-                    ratio = (normalizedValue - 10.0) / 70.0; // 0.0 (value=10) ~ 1.0 (value=80)
-                    currentColor = InterpolateColor(
-                        System.Windows.Media.Color.FromRgb(16, 185, 129), // 초록
-                        System.Windows.Media.Color.FromRgb(245, 158, 11), // 노란
-                        ratio);
-                }
-                else
-                {
-                    // 노란 -> 빨강 (80~150)
-                    ratio = (normalizedValue - 80.0) / 70.0; // 0.0 (value=80) ~ 1.0 (value=150)
-                    currentColor = InterpolateColor(
-                        System.Windows.Media.Color.FromRgb(245, 158, 11), // 노란
-                        System.Windows.Media.Color.FromRgb(239, 68, 68), // 빨강
-                        ratio);
-                }
-            }
-            
-            return currentColor;
-        }
 
         private void UpdateSelectionNumbers()
         {
             System.Diagnostics.Debug.WriteLine($"🔢 UpdateSelectionNumbers called - SelectionOrder: [{string.Join(", ", _selectionOrder)}], SelectedIndices: [{string.Join(", ", _selectedThumbnailIndices)}], Backgrounds: {_selectionNumberBackgrounds.Count}, Numbers: {_selectionNumbers.Count}");
             
-            // 무료 버전: 배경 없음, Pro 버전: 배경 있음
-            var currentLicenseType = LicenseManager.GetLicenseType();
-            
-            // 현재 썸네일 개수에 따른 카운터 배경색 계산 (Pro 버전만)
-            int currentThumbnailCount = _thumbnailBorders.Count;
-            var counterColor = GetCounterColorForCount(currentThumbnailCount);
-            var counterBrush = currentLicenseType == LicenseType.Free
-                ? System.Windows.Media.Brushes.Transparent  // 무료 버전: 배경 없음
-                : new System.Windows.Media.SolidColorBrush(
-                    System.Windows.Media.Color.FromArgb(200, counterColor.R, counterColor.G, counterColor.B)); // Pro 버전: 반투명 배경
+            // ✅ 배경 제거: 모든 버전에서 투명 배경 사용
+            var counterBrush = System.Windows.Media.Brushes.Transparent;
             
             // Hide all selection numbers first
             for (int i = 0; i < _selectionNumberBackgrounds.Count; i++)
@@ -5145,7 +5709,7 @@ namespace ScreenshotDrag.Windows
                     var backgroundElement = _selectionNumberBackgrounds[i];
                     if (backgroundElement is Grid numberGrid)
                     {
-                        // 배경색 업데이트
+                        // 배경색 업데이트 (투명)
                         numberGrid.Background = counterBrush;
                         
                         foreach (var child in numberGrid.Children)
@@ -5179,7 +5743,7 @@ namespace ScreenshotDrag.Windows
                     var backgroundElement = _selectionNumberBackgrounds[index];
                     if (backgroundElement is Grid numberGrid)
                     {
-                        // 배경색 업데이트
+                        // 배경색 업데이트 (투명)
                         numberGrid.Background = counterBrush;
                         
                         foreach (var child in numberGrid.Children)
@@ -5257,6 +5821,38 @@ namespace ScreenshotDrag.Windows
             if (index < _thumbnailDeleteButtons.Count)
             {
                 CapturedImagesPanel.Children.Remove(_thumbnailDeleteButtons[index]);
+            }
+            
+            // ✅ 메모리 최적화: 원본 파일 삭제 (임시 파일인 경우만)
+            if (index < _thumbnailFilePaths.Count)
+            {
+                string? filePath = _thumbnailFilePaths[index];
+                if (!string.IsNullOrEmpty(filePath) && File.Exists(filePath))
+                {
+                    try
+                    {
+                        // 임시 파일인 경우에만 삭제 (설정 경로의 파일은 유지)
+                        if (filePath.Contains(Path.GetTempPath()))
+                        {
+                            File.Delete(filePath);
+                            System.Diagnostics.Debug.WriteLine($"🗑️ Deleted temp file: {filePath}");
+                        }
+                        else
+                        {
+                            System.Diagnostics.Debug.WriteLine($"ℹ️ Keeping configured folder file: {filePath}");
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        System.Diagnostics.Debug.WriteLine($"⚠️ Failed to delete file {filePath}: {ex.Message}");
+                    }
+                }
+            }
+            
+            // Dispose 썸네일 비트맵
+            if (index < _thumbnailBitmaps.Count && _thumbnailBitmaps[index] != null)
+            {
+                _thumbnailBitmaps[index].Dispose();
             }
             
             // Remove from lists
@@ -6016,6 +6612,34 @@ namespace ScreenshotDrag.Windows
                         {
                             if (index >= 0 && index < _thumbnailBorders.Count)
                             {
+                                // ✅ 메모리 최적화: 원본 파일 삭제 (임시 파일인 경우만)
+                                if (index < _thumbnailFilePaths.Count)
+                                {
+                                    string? filePath = _thumbnailFilePaths[index];
+                                    if (!string.IsNullOrEmpty(filePath) && File.Exists(filePath))
+                                    {
+                                        try
+                                        {
+                                            // 임시 파일인 경우에만 삭제 (설정 경로의 파일은 유지)
+                                            if (filePath.Contains(Path.GetTempPath()))
+                                            {
+                                                File.Delete(filePath);
+                                                System.Diagnostics.Debug.WriteLine($"🗑️ Deleted temp file: {filePath}");
+                                            }
+                                        }
+                                        catch (Exception ex)
+                                        {
+                                            System.Diagnostics.Debug.WriteLine($"⚠️ Failed to delete file {filePath}: {ex.Message}");
+                                        }
+                                    }
+                                }
+                                
+                                // Dispose 썸네일 비트맵
+                                if (index < _thumbnailBitmaps.Count && _thumbnailBitmaps[index] != null)
+                                {
+                                    _thumbnailBitmaps[index].Dispose();
+                                }
+                                
                                 // Remove from UI
                                 var borderToRemove = _thumbnailBorders[index];
                                 CapturedImagesPanel.Children.Remove(borderToRemove);
@@ -6049,6 +6673,71 @@ namespace ScreenshotDrag.Windows
                         e.Handled = true;
                     }
                     break;
+
+                case System.Windows.Input.Key.C:
+                    // Ctrl+C: Copy selected thumbnail(s) to clipboard
+                    if (System.Windows.Input.Keyboard.Modifiers == System.Windows.Input.ModifierKeys.Control)
+                    {
+                        // ✅ 에디터 창이 열려있으면 복사 차단 (무시)
+                        if (_editorWindow != null && _editorWindow.IsVisible)
+                        {
+                            e.Handled = true;
+                            return;
+                        }
+
+                        if (_selectedThumbnailIndices.Count > 0)
+                        {
+                            // 선택된 썸네일이 있으면 첫 번째 선택된 것을 복사
+                            var firstSelectedIndex = _selectedThumbnailIndices.OrderBy(i => i).First();
+                            CopyThumbnailToClipboard(firstSelectedIndex);
+                        }
+                        else if (_thumbnailBorders.Count > 0)
+                        {
+                            // 선택된 썸네일이 없으면 가장 최근 썸네일(인덱스 0) 복사
+                            CopyThumbnailToClipboard(0);
+                            System.Diagnostics.Debug.WriteLine("📋 Ctrl+C: No selection, copying latest thumbnail (index 0)");
+                        }
+                        e.Handled = true;
+                    }
+                    break;
+            }
+        }
+
+        /// <summary>
+        /// 썸네일을 클립보드에 복사합니다.
+        /// </summary>
+        private void CopyThumbnailToClipboard(int index)
+        {
+            if (index < 0 || index >= _thumbnailBorders.Count)
+                return;
+
+            try
+            {
+                // ✅ 메모리 최적화: 원본 파일에서 비트맵 로드
+                if (index < _thumbnailFilePaths.Count)
+                {
+                    string? originalFilePath = _thumbnailFilePaths[index];
+                    if (!string.IsNullOrEmpty(originalFilePath) && File.Exists(originalFilePath))
+                    {
+                        using (var originalBitmap = new Bitmap(originalFilePath))
+                        {
+                            CopyBitmapToClipboard(originalBitmap);
+                            System.Diagnostics.Debug.WriteLine($"📋 Copied thumbnail {index} to clipboard from file: {originalFilePath}");
+                            return;
+                        }
+                    }
+                }
+
+                // 폴백: 썸네일 비트맵 사용
+                if (index < _thumbnailBitmaps.Count && _thumbnailBitmaps[index] != null)
+                {
+                    CopyBitmapToClipboard(_thumbnailBitmaps[index]);
+                    System.Diagnostics.Debug.WriteLine($"📋 Copied thumbnail {index} to clipboard from memory");
+                }
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"❌ Error copying thumbnail {index} to clipboard: {ex.Message}");
             }
         }
 
@@ -6430,11 +7119,41 @@ namespace ScreenshotDrag.Windows
                 
                 FileLogger.Log($"📸 Updating thumbnail {selectedIndex} - Bitmap size: {updatedBitmap.Width}x{updatedBitmap.Height}");
                 
+                // ✅ 메모리 최적화: 편집된 이미지를 썸네일 크기로 리사이즈하여 메모리 절약
+                var sizeInfo = CalculateThumbnailSize();
+                var thumbnailWidth = sizeInfo.ThumbnailWidth;
+                var thumbnailHeight = sizeInfo.ThumbnailHeight;
+                
+                Bitmap thumbnailBitmap;
+                try
+                {
+                    // ✅ 투명도 지원: 썸네일 크기로 리사이즈
+                    var thumbnailPixelFormat = updatedBitmap.PixelFormat == System.Drawing.Imaging.PixelFormat.Format32bppArgb 
+                        ? System.Drawing.Imaging.PixelFormat.Format32bppArgb 
+                        : System.Drawing.Imaging.PixelFormat.Format24bppRgb;
+                    
+                    thumbnailBitmap = new Bitmap((int)thumbnailWidth, (int)thumbnailHeight, thumbnailPixelFormat);
+                    using (var graphics = Graphics.FromImage(thumbnailBitmap))
+                    {
+                        // 투명 배경을 위해 CompositingMode 설정
+                        graphics.CompositingMode = System.Drawing.Drawing2D.CompositingMode.SourceCopy;
+                        BitmapHelper.SetHighQualityGraphics(graphics);
+                        graphics.DrawImage(updatedBitmap, 0, 0, (int)thumbnailWidth, (int)thumbnailHeight);
+                    }
+                    System.Diagnostics.Debug.WriteLine($"📐 Created thumbnail from edited image: {thumbnailWidth}x{thumbnailHeight} (Format: {thumbnailPixelFormat})");
+                }
+                catch (Exception ex)
+                {
+                    System.Diagnostics.Debug.WriteLine($"❌ Error creating thumbnail from edited image: {ex.Message}");
+                    // 폴백: 원본 크기 사용
+                    thumbnailBitmap = (System.Drawing.Bitmap)updatedBitmap.Clone();
+                }
+                
                 // 썸네일 비트맵 업데이트
                 _thumbnailBitmaps[selectedIndex]?.Dispose();
-                _thumbnailBitmaps[selectedIndex] = (System.Drawing.Bitmap)updatedBitmap.Clone();
+                _thumbnailBitmaps[selectedIndex] = thumbnailBitmap;
                 
-                FileLogger.Log($"📸 Thumbnail {selectedIndex} bitmap updated in memory");
+                FileLogger.Log($"📸 Thumbnail {selectedIndex} bitmap updated in memory (resized to {thumbnailWidth}x{thumbnailHeight})");
                 
                 // 썸네일 UI 업데이트 (UI 스레드에서)
                 Dispatcher.Invoke(() =>
@@ -7263,12 +7982,60 @@ namespace ScreenshotDrag.Windows
         #region Capture Count Display
 
         /// <summary>
-        /// Updates the capture count display in the UI
-        /// Shows current count / max limit (e.g., "3/8" for Free, "5/30" for Pro)
+        /// 설정창의 캡처 리미트 색상과 동일한 로직으로 카운터 색상을 계산합니다.
+        /// maxCaptures 값을 직접 사용하여 설정창의 슬라이더 값과 동일한 색상을 표시합니다.
         /// </summary>
-        /// <summary>
-        /// 캡처 카운팅 표시를 업데이트합니다 (외부에서 호출 가능)
-        /// </summary>
+        private System.Windows.Media.Color GetColorForCaptureLimit(int currentCount, int maxCaptures)
+        {
+            // ✅ 설정창과 동일: maxCaptures 값 자체를 색상 계산에 사용 (10~100 범위)
+            // 설정창의 UpdateCaptureLimitValue와 동일한 로직
+            int value = maxCaptures;
+            
+            // 값 범위를 10~100으로 제한 (설정창과 동일)
+            value = Math.Max(10, Math.Min(100, value));
+            
+            // 색상 계산 (설정창과 완전히 동일한 로직)
+            System.Windows.Media.Color currentColor;
+            
+            if (value <= 10)
+            {
+                // 초록색
+                currentColor = System.Windows.Media.Color.FromRgb(16, 185, 129); // #10B981
+            }
+            else if (value >= 100)
+            {
+                // 빨간색 (강도 연하게 조정)
+                currentColor = System.Windows.Media.Color.FromRgb(248, 113, 113); // #F87171 (연한 빨강)
+            }
+            else
+            {
+                // 중간값: 보간 계산
+                // 10 ~ 55: 초록 -> 노란
+                // 55 ~ 100: 노란 -> 빨강
+                double ratio;
+                if (value <= 55)
+                {
+                    // 초록 -> 노란 (10~55)
+                    ratio = (value - 10.0) / 45.0; // 0.0 (value=10) ~ 1.0 (value=55)
+                    currentColor = InterpolateColor(
+                        System.Windows.Media.Color.FromRgb(16, 185, 129), // 초록
+                        System.Windows.Media.Color.FromRgb(245, 158, 11), // 노란
+                        ratio);
+                }
+                else
+                {
+                    // 노란 -> 빨강 (55~100) (강도 연하게 조정)
+                    ratio = (value - 55.0) / 45.0; // 0.0 (value=55) ~ 1.0 (value=100)
+                    currentColor = InterpolateColor(
+                        System.Windows.Media.Color.FromRgb(245, 158, 11), // 노란
+                        System.Windows.Media.Color.FromRgb(248, 113, 113), // 빨강 (연한 빨강)
+                        ratio);
+                }
+            }
+            
+            return currentColor;
+        }
+        
         public void UpdateCaptureCountDisplay()
         {
             try
@@ -7286,40 +8053,14 @@ namespace ScreenshotDrag.Windows
                 var licenseType = LicenseManager.GetLicenseType();
                 var maxCaptures = LicenseManager.GetMaxThumbnails();
 
-                if (licenseType == LicenseType.Pro)
-                {
-                    // Pro version: Show actual limit from settings (10-150)
-                    CaptureCountText.Text = $"({currentCount}/{maxCaptures})";
-                    CaptureCountText.Foreground = new System.Windows.Media.SolidColorBrush(
-                        (System.Windows.Media.Color)System.Windows.Media.ColorConverter.ConvertFromString("#10B981")); // Green for Pro
-                }
-                else
-                {
-                    // Free version: Show limit
-                    CaptureCountText.Text = $"({currentCount}/{maxCaptures})";
-                    
-                    // Change color based on usage
-                    if (currentCount >= maxCaptures)
-                    {
-                        // Red when at limit
-                        CaptureCountText.Foreground = new System.Windows.Media.SolidColorBrush(
-                            (System.Windows.Media.Color)System.Windows.Media.ColorConverter.ConvertFromString("#EF4444"));
-                    }
-                    else if (currentCount >= maxCaptures * 0.8) // 80% threshold
-                    {
-                        // Orange when approaching limit
-                        CaptureCountText.Foreground = new System.Windows.Media.SolidColorBrush(
-                            (System.Windows.Media.Color)System.Windows.Media.ColorConverter.ConvertFromString("#F59E0B"));
-                    }
-                    else
-                    {
-                        // Gray when normal
-                        CaptureCountText.Foreground = new System.Windows.Media.SolidColorBrush(
-                            (System.Windows.Media.Color)System.Windows.Media.ColorConverter.ConvertFromString("#6B7280"));
-                    }
-                }
+                // 카운터 텍스트 업데이트
+                CaptureCountText.Text = $"({currentCount}/{maxCaptures})";
+                
+                // ✅ 설정창과 동일한 색상 로직 적용
+                var displayColor = GetColorForCaptureLimit(currentCount, maxCaptures);
+                CaptureCountText.Foreground = new System.Windows.Media.SolidColorBrush(displayColor);
 
-                System.Diagnostics.Debug.WriteLine($"📊 Capture count updated: {CaptureCountText.Text} (License: {licenseType})");
+                System.Diagnostics.Debug.WriteLine($"📊 Capture count updated: {CaptureCountText.Text} (License: {licenseType}, Color: {displayColor})");
             }
             catch (Exception ex)
             {
@@ -7687,23 +8428,36 @@ namespace ScreenshotDrag.Windows
         {
             try
             {
-                var bitmap = new Bitmap(bounds.Width, bounds.Height, System.Drawing.Imaging.PixelFormat.Format24bppRgb);
+                // ✅ 배경 제거: 클라이언트 영역만 캡처 (테두리/타이틀바 제외)
+                GetClientRect(hWnd, out RECT clientRect);
+                int clientWidth = clientRect.Right - clientRect.Left;
+                int clientHeight = clientRect.Bottom - clientRect.Top;
+                
+                if (clientWidth <= 0 || clientHeight <= 0)
+                {
+                    System.Diagnostics.Debug.WriteLine("⚠️ Invalid client rect, using window bounds");
+                    clientWidth = bounds.Width;
+                    clientHeight = bounds.Height;
+                }
+                
+                var bitmap = new Bitmap(clientWidth, clientHeight, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
                 var hdc = GetDC(hWnd);
                 var memdc = CreateCompatibleDC(hdc);
-                var hBitmap = CreateCompatibleBitmap(hdc, bounds.Width, bounds.Height);
+                var hBitmap = CreateCompatibleBitmap(hdc, clientWidth, clientHeight);
                 var oldBitmap = SelectObject(memdc, hBitmap);
                 
-                // Print the window content
-                bool success = PrintWindow(hWnd, memdc, 0);
+                // ✅ PW_RENDERFULLCONTENT 플래그 사용 (투명도 지원)
+                bool success = PrintWindow(hWnd, memdc, 2); // PW_RENDERFULLCONTENT = 2
                 
                 if (success)
                 {
                     using (var graphics = Graphics.FromImage(bitmap))
                     {
                         var hdcBitmap = graphics.GetHdc();
-                        BitBlt(hdcBitmap, 0, 0, bounds.Width, bounds.Height, memdc, 0, 0, 0x00CC0020);
+                        BitBlt(hdcBitmap, 0, 0, clientWidth, clientHeight, memdc, 0, 0, 0x00CC0020);
                         graphics.ReleaseHdc(hdcBitmap);
                     }
+                    System.Diagnostics.Debug.WriteLine($"✅ Captured client area: {clientWidth}x{clientHeight} (window bounds: {bounds.Width}x{bounds.Height})");
                 }
                 
                 // Cleanup
@@ -7714,8 +8468,9 @@ namespace ScreenshotDrag.Windows
                 
                 return success ? bitmap : null;
             }
-            catch
+            catch (Exception ex)
             {
+                System.Diagnostics.Debug.WriteLine($"⚠️ CaptureWindowWithPrintWindow error: {ex.Message}");
                 return null;
             }
         }
@@ -7724,16 +8479,33 @@ namespace ScreenshotDrag.Windows
         {
             try
             {
-                // Capture the screen area where the window is located
-                var bitmap = new Bitmap(bounds.Width, bounds.Height, System.Drawing.Imaging.PixelFormat.Format24bppRgb);
+                // ✅ 배경 제거: 클라이언트 영역만 캡처
+                GetClientRect(hWnd, out RECT clientRect);
+                int clientWidth = clientRect.Right - clientRect.Left;
+                int clientHeight = clientRect.Bottom - clientRect.Top;
+                
+                if (clientWidth <= 0 || clientHeight <= 0)
+                {
+                    System.Diagnostics.Debug.WriteLine("⚠️ Invalid client rect, using window bounds");
+                    clientWidth = bounds.Width;
+                    clientHeight = bounds.Height;
+                }
+                
+                // 클라이언트 영역의 화면 좌표 계산
+                System.Drawing.Point clientTopLeft = new System.Drawing.Point(0, 0);
+                ClientToScreen(hWnd, ref clientTopLeft);
+                
+                var bitmap = new Bitmap(clientWidth, clientHeight, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
                 using (var graphics = Graphics.FromImage(bitmap))
                 {
-                    graphics.CopyFromScreen(bounds.Left, bounds.Top, 0, 0, new System.Drawing.Size(bounds.Width, bounds.Height));
+                    graphics.CopyFromScreen(clientTopLeft.X, clientTopLeft.Y, 0, 0, new System.Drawing.Size(clientWidth, clientHeight));
                 }
+                System.Diagnostics.Debug.WriteLine($"✅ Captured client area from screen: {clientWidth}x{clientHeight} at ({clientTopLeft.X},{clientTopLeft.Y})");
                 return bitmap;
             }
-            catch
+            catch (Exception ex)
             {
+                System.Diagnostics.Debug.WriteLine($"⚠️ CaptureWindowFromScreen error: {ex.Message}");
                 return null;
             }
         }
@@ -7742,13 +8514,25 @@ namespace ScreenshotDrag.Windows
         {
             try
             {
-                var bitmap = new Bitmap(bounds.Width, bounds.Height, System.Drawing.Imaging.PixelFormat.Format24bppRgb);
+                // ✅ 배경 제거: 클라이언트 영역만 캡처
+                GetClientRect(hWnd, out RECT clientRect);
+                int clientWidth = clientRect.Right - clientRect.Left;
+                int clientHeight = clientRect.Bottom - clientRect.Top;
+                
+                if (clientWidth <= 0 || clientHeight <= 0)
+                {
+                    System.Diagnostics.Debug.WriteLine("⚠️ Invalid client rect, using window bounds");
+                    clientWidth = bounds.Width;
+                    clientHeight = bounds.Height;
+                }
+                
+                var bitmap = new Bitmap(clientWidth, clientHeight, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
                 var hdc = GetDC(hWnd);
                 var memdc = CreateCompatibleDC(hdc);
-                var hBitmap = CreateCompatibleBitmap(hdc, bounds.Width, bounds.Height);
+                var hBitmap = CreateCompatibleBitmap(hdc, clientWidth, clientHeight);
                 var oldBitmap = SelectObject(memdc, hBitmap);
                 
-                // Try PrintWindow with different flags
+                // ✅ PW_RENDERFULLCONTENT 플래그 사용 (투명도 지원)
                 bool success = PrintWindow(hWnd, memdc, 2); // PW_RENDERFULLCONTENT = 2
                 
                 if (success)
@@ -7756,7 +8540,7 @@ namespace ScreenshotDrag.Windows
                     using (var graphics = Graphics.FromImage(bitmap))
                     {
                         var hdcBitmap = graphics.GetHdc();
-                        BitBlt(hdcBitmap, 0, 0, bounds.Width, bounds.Height, memdc, 0, 0, 0x00CC0020);
+                        BitBlt(hdcBitmap, 0, 0, clientWidth, clientHeight, memdc, 0, 0, 0x00CC0020);
                         graphics.ReleaseHdc(hdcBitmap);
                     }
                 }
@@ -7769,8 +8553,9 @@ namespace ScreenshotDrag.Windows
                 
                 return success ? bitmap : null;
             }
-            catch
+            catch (Exception ex)
             {
+                System.Diagnostics.Debug.WriteLine($"⚠️ CaptureWindowWithPrintWindowFlags error: {ex.Message}");
                 return null;
             }
         }
