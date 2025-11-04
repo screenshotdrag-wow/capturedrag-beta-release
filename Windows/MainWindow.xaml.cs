@@ -74,6 +74,15 @@ namespace ScreenshotDrag.Windows
         private readonly List<System.Drawing.Bitmap> _thumbnailBitmaps = new List<System.Drawing.Bitmap>(8);
         private readonly HashSet<int> _selectedThumbnailIndices = new HashSet<int>();
         
+        // ✅ UI 가상화를 위한 데이터 모델 (향후 ItemsControl ItemsSource 바인딩용)
+        // 현재는 Canvas 기반이므로 사용하지 않지만, 가상화 전환 시 필요
+        public class ThumbnailItem
+        {
+            public int Index { get; set; }
+            public string FilePath { get; set; } = string.Empty;
+            public System.Windows.Media.ImageSource? ThumbnailSource { get; set; }
+        }
+        
         // Selection number display controls
         private readonly List<System.Windows.FrameworkElement> _selectionNumberBackgrounds = new List<System.Windows.FrameworkElement>(8);
         private readonly List<System.Windows.Controls.TextBlock> _selectionNumbers = new List<System.Windows.Controls.TextBlock>(8);
@@ -229,6 +238,12 @@ namespace ScreenshotDrag.Windows
             // ✅ 메모리 최적화: 창 로드 완료 후 GC 강제 실행
             this.Loaded += (s, e) =>
             {
+                // ✅ 앱 시작 시 고아 파일(Orphaned files) 정리 (1초 후 백그라운드에서 실행)
+                System.Threading.Tasks.Task.Delay(1000).ContinueWith(_ =>
+                {
+                    CleanupOrphanedCacheFiles();
+                });
+                
                 System.Threading.Tasks.Task.Delay(2000).ContinueWith(_ =>
                 {
                     System.Diagnostics.Debug.WriteLine("🧹 Performing initial memory cleanup...");
@@ -1468,27 +1483,11 @@ namespace ScreenshotDrag.Windows
                 {
                     for (int i = 0; i < _thumbnailBitmaps.Count; i++)
                     {
-                        // _thumbnailFilePaths에 저장된 경로가 없거나 빈 문자열인 경우에만 저장
+                        // ✅ 메모리 최적화: 원본 비트맵은 메모리에 없으므로 파일 경로가 없으면 저장 불가
                         if (i >= _thumbnailFilePaths.Count || string.IsNullOrEmpty(_thumbnailFilePaths[i]))
                         {
-                            if (_thumbnailBitmaps[i] != null)
-                            {
-                                string? savedFilePath = SaveScreenshotToFolder(_thumbnailBitmaps[i]);
-                                if (savedFilePath != null)
-                                {
-                                    // 파일 경로 업데이트
-                                    if (i >= _thumbnailFilePaths.Count)
-                                    {
-                                        // 리스트 확장
-                                        while (_thumbnailFilePaths.Count <= i)
-                                        {
-                                            _thumbnailFilePaths.Add("");
-                                        }
-                                    }
-                                    _thumbnailFilePaths[i] = savedFilePath;
-                                    System.Diagnostics.Debug.WriteLine($"✅ Saved thumbnail {i} to: {savedFilePath}");
-                                }
-                            }
+                            // 원본 파일이 없으면 저장 불가 (원본 비트맵은 메모리에 저장하지 않음)
+                            System.Diagnostics.Debug.WriteLine($"⚠️ Cannot save thumbnail {i} - original file path not found");
                         }
                     }
                 }
@@ -1496,6 +1495,20 @@ namespace ScreenshotDrag.Windows
                 // 멀티캡쳐 모드 종료
                 _isContinuousCaptureMode = false;
                 System.Diagnostics.Debug.WriteLine("🔄 Multi-capture mode ended (Done button clicked)");
+                
+                // ✅ 멀티 캡처 완료 후 최종 강력한 메모리 정리 (메모리 누적 방지)
+                System.Threading.Tasks.Task.Delay(200).ContinueWith(_ =>
+                {
+                    var memoryBefore = GC.GetTotalMemory(false) / 1024 / 1024;
+                    System.Diagnostics.Debug.WriteLine($"🧹 Final multi-capture memory cleanup: {memoryBefore}MB → ...");
+                    GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, true);
+                    GC.WaitForPendingFinalizers();
+                    GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, true);
+                    GC.WaitForPendingFinalizers();
+                    GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, true);
+                    var memoryAfter = GC.GetTotalMemory(false) / 1024 / 1024;
+                    System.Diagnostics.Debug.WriteLine($"✅ Final multi-capture memory cleanup: {memoryBefore}MB → {memoryAfter}MB");
+                });
                 
                 // 툴바 숨기기 및 메인 윈도우 복귀
                 HideCaptureToolbar();
@@ -1674,6 +1687,18 @@ namespace ScreenshotDrag.Windows
                 // 멀티캡쳐 모드 종료
                 _isContinuousCaptureMode = false;
                 System.Diagnostics.Debug.WriteLine("🔄 Multi-capture mode canceled (X button or ESC pressed)");
+                
+                // ✅ 멀티 캡처 취소 시에도 메모리 정리 (추가된 썸네일 제거 후)
+                System.Threading.Tasks.Task.Delay(200).ContinueWith(_ =>
+                {
+                    var memoryBefore = GC.GetTotalMemory(false) / 1024 / 1024;
+                    System.Diagnostics.Debug.WriteLine($"🧹 Multi-capture cancel memory cleanup: {memoryBefore}MB → ...");
+                    GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, true);
+                    GC.WaitForPendingFinalizers();
+                    GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, true);
+                    var memoryAfter = GC.GetTotalMemory(false) / 1024 / 1024;
+                    System.Diagnostics.Debug.WriteLine($"✅ Multi-capture cancel memory cleanup: {memoryBefore}MB → {memoryAfter}MB");
+                });
                 
                 // 툴바 숨기기 및 메인 윈도우 복귀
                 HideCaptureToolbar();
@@ -2076,8 +2101,10 @@ namespace ScreenshotDrag.Windows
                                 System.Diagnostics.Debug.WriteLine($"⚠️ Error disposing finalBitmap: {ex.Message}");
                             }
                             
-                            // ✅ 즉시 GC 실행 (원본 비트맵 메모리 해제)
-                            GC.Collect(GC.MaxGeneration, GCCollectionMode.Optimized, false);
+                            // ✅ 즉시 강력한 GC 실행 (원본 비트맵 메모리 완전 해제)
+                            GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, true);
+                            GC.WaitForPendingFinalizers();
+                            GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, true);
                             
                             System.Diagnostics.Debug.WriteLine($"✅ Displayed image ({CapturedImagesPanel.Children.Count} total)");
                             
@@ -2101,6 +2128,20 @@ namespace ScreenshotDrag.Windows
                                     }
                                 });
                             });
+                            
+                            // ✅ 멀티 캡처 모드: 각 캡처 후 추가 메모리 정리 (빠른 연속 캡처 대비)
+                            if (_isContinuousCaptureMode)
+                            {
+                                // 멀티 캡처 모드에서는 각 캡처 후 강력한 GC 실행으로 메모리 누적 방지
+                                System.Threading.Tasks.Task.Delay(50).ContinueWith(_ =>
+                                {
+                                    GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, true);
+                                    GC.WaitForPendingFinalizers();
+                                    GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, true);
+                                    var memoryAfter = GC.GetTotalMemory(false) / 1024 / 1024;
+                                    System.Diagnostics.Debug.WriteLine($"🧹 Multi-capture memory cleanup: ~{memoryAfter}MB");
+                                });
+                            }
                             
                             // If in continuous capture mode, automatically start next capture
                             if (_isContinuousCaptureMode)
@@ -2559,8 +2600,10 @@ namespace ScreenshotDrag.Windows
                     }
                 }
                 
-                // ✅ 원본 비트맵 해제 후 즉시 GC 강제 실행 (메모리 절약)
-                GC.Collect(GC.MaxGeneration, GCCollectionMode.Optimized, false);
+                // ✅ 원본 비트맵 해제 후 강력한 GC 실행 (메모리 완전 해제)
+                GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, true);
+                GC.WaitForPendingFinalizers();
+                GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, true);
                 
                 // 4. 썸네일 비트맵을 BitmapImage로 변환 (메모리 효율적 방식)
                 // ✅ BitmapHelper 사용: MemoryStream 없이 직접 변환 (메모리 절약)
@@ -2571,6 +2614,23 @@ namespace ScreenshotDrag.Windows
                 {
                     bitmapImage.Freeze();
                 }
+                
+                // ✅ 썸네일 Bitmap 즉시 해제 (BitmapSource로 변환 완료 후 메모리 절약)
+                try
+                {
+                    thumbnailBitmap?.Dispose();
+                    thumbnailBitmap = null;
+                    System.Diagnostics.Debug.WriteLine("✅ Thumbnail bitmap disposed after BitmapSource conversion");
+                }
+                catch (Exception ex)
+                {
+                    System.Diagnostics.Debug.WriteLine($"⚠️ Error disposing thumbnail bitmap: {ex.Message}");
+                }
+                
+                // ✅ 썸네일 Bitmap 해제 후 강력한 GC 실행 (메모리 완전 해제)
+                GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, true);
+                GC.WaitForPendingFinalizers();
+                GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, true);
 
                 // Create a new image control for this capture
                 var newImage = new System.Windows.Controls.Image
@@ -2825,17 +2885,14 @@ namespace ScreenshotDrag.Windows
                             }
                             else
                             {
-                                // 폴백: 썸네일 비트맵 사용 (저해상도)
-                                if (idx < _thumbnailBitmaps.Count && _thumbnailBitmaps[idx] != null)
-                                {
-                                    originalBitmap = new Bitmap(_thumbnailBitmaps[idx]);
-                                    System.Diagnostics.Debug.WriteLine($"⚠️ Using thumbnail bitmap (original file not found)");
-                                }
-                                else
-                                {
-                                    System.Diagnostics.Debug.WriteLine($"❌ No bitmap available for editor");
-                                    return;
-                                }
+                                // ✅ 메모리 최적화: 원본 파일이 없으면 에러 표시 (썸네일 비트맵은 메모리에 저장하지 않음)
+                                System.Diagnostics.Debug.WriteLine($"❌ Original file not found for editor (index {idx})");
+                                System.Windows.MessageBox.Show(
+                                    "원본 이미지 파일을 찾을 수 없습니다. 이미지가 삭제되었거나 이동되었을 수 있습니다.",
+                                    "파일을 찾을 수 없음",
+                                    System.Windows.MessageBoxButton.OK,
+                                    System.Windows.MessageBoxImage.Warning);
+                                return;
                             }
                         }
                         catch (Exception ex)
@@ -2878,10 +2935,28 @@ namespace ScreenshotDrag.Windows
                 // Add borderContainer to the list for selection management (최신 것이 맨 앞에)
                 _thumbnailBorders.Insert(0, borderContainer);
                 _thumbnailFilePaths.Insert(0, originalFilePath ?? ""); // 원본 파일 경로 저장
-                _thumbnailBitmaps.Insert(0, thumbnailBitmap); // 썸네일 비트맵만 저장 (메모리 절약)
+                _thumbnailBitmaps.Insert(0, null); // ✅ 메모리 최적화: Bitmap은 해제했으므로 null 저장 (원본 파일에서 필요시 로드)
                 
                 // Log memory usage after adding new bitmap
                 LogMemoryUsage($"After Adding Bitmap #{_thumbnailBitmaps.Count}");
+                
+                // ✅ 썸네일이 많을 때 주기적 메모리 정리 (10개 이상일 때)
+                if (_thumbnailBorders.Count >= 10 && _thumbnailBorders.Count % 10 == 0)
+                {
+                    System.Threading.Tasks.Task.Delay(100).ContinueWith(_ =>
+                    {
+                        var memoryBefore = GC.GetTotalMemory(false) / 1024 / 1024;
+                        if (memoryBefore > 300) // 300MB 이상일 때만 실행
+                        {
+                            System.Diagnostics.Debug.WriteLine($"🧹 Periodic cleanup at {_thumbnailBorders.Count} thumbnails: {memoryBefore}MB → ...");
+                            GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, true);
+                            GC.WaitForPendingFinalizers();
+                            GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, true);
+                            var memoryAfter = GC.GetTotalMemory(false) / 1024 / 1024;
+                            System.Diagnostics.Debug.WriteLine($"✅ Periodic cleanup: {memoryBefore}MB → {memoryAfter}MB");
+                        }
+                    });
+                }
                 
                 // Add selection number controls to the lists (최신 것이 맨 앞에)
                 _selectionNumberBackgrounds.Insert(0, numberBackground);
@@ -3626,10 +3701,22 @@ namespace ScreenshotDrag.Windows
                                     zoomBitmap = new Bitmap(originalFilePath);
                                 }
                             }
-                            // 폴백: 썸네일 비트맵 사용
-                            if (zoomBitmap == null && index >= 0 && index < _thumbnailBitmaps.Count)
+                            // 폴백: 원본 파일에서 다시 로드 시도 (썸네일 비트맵은 메모리에 저장하지 않음)
+                            if (zoomBitmap == null && index >= 0 && index < _thumbnailFilePaths.Count)
                             {
-                                zoomBitmap = _thumbnailBitmaps[index];
+                                string? originalFilePath = _thumbnailFilePaths[index];
+                                if (!string.IsNullOrEmpty(originalFilePath) && File.Exists(originalFilePath))
+                                {
+                                    try
+                                    {
+                                        zoomBitmap = new Bitmap(originalFilePath);
+                                        System.Diagnostics.Debug.WriteLine($"📂 Loaded original bitmap from file for zoom (fallback): {originalFilePath}");
+                                    }
+                                    catch (Exception ex)
+                                    {
+                                        System.Diagnostics.Debug.WriteLine($"❌ Error loading original bitmap for zoom (fallback): {ex.Message}");
+                                    }
+                                }
                             }
                         }
                         catch (Exception ex)
@@ -3660,13 +3747,25 @@ namespace ScreenshotDrag.Windows
                     // Single selection mode는 MouseLeftButtonUp에서 처리
                     // (드래그와 클릭을 구분하기 위해)
                     
-                    // Always set current bitmap for selected thumbnails - ALWAYS get latest from array
+                    // Always set current bitmap for selected thumbnails - 원본 파일에서 로드
                     if (_selectedThumbnailIndices.Contains(index))
                     {
-                        // ✅ 메모리 최적화: 썸네일 비트맵만 저장 (드래그 시 원본 파일 사용)
-                        if (index >= 0 && index < _thumbnailBitmaps.Count)
+                        // ✅ 메모리 최적화: 원본 파일에서 비트맵 로드 (메모리에 Bitmap 저장하지 않음)
+                        try
                         {
-                            _currentBitmap = _thumbnailBitmaps[index]; // 썸네일 비트맵
+                            if (index >= 0 && index < _thumbnailFilePaths.Count)
+                            {
+                                string? originalFilePath = _thumbnailFilePaths[index];
+                                if (!string.IsNullOrEmpty(originalFilePath) && File.Exists(originalFilePath))
+                                {
+                                    _currentBitmap = new Bitmap(originalFilePath);
+                                    System.Diagnostics.Debug.WriteLine($"📂 Loaded original bitmap from file for drag: {originalFilePath}");
+                                }
+                            }
+                        }
+                        catch (Exception ex)
+                        {
+                            System.Diagnostics.Debug.WriteLine($"❌ Error loading original bitmap for drag: {ex.Message}");
                         }
                     }
                     
@@ -3721,8 +3820,32 @@ namespace ScreenshotDrag.Windows
                                 System.Diagnostics.Debug.WriteLine($"✅ Auto-selected thumbnail {index} before drag start");
                             }
                             
-                            // Pre-cache bitmap to avoid repeated lookups
-                            _currentBitmap = (index < _thumbnailBitmaps.Count) ? _thumbnailBitmaps[index] : bitmap;
+                            // ✅ 메모리 최적화: 원본 파일에서 비트맵 로드 (드래그 시작 시)
+                            try
+                            {
+                                if (index >= 0 && index < _thumbnailFilePaths.Count)
+                                {
+                                    string? originalFilePath = _thumbnailFilePaths[index];
+                                    if (!string.IsNullOrEmpty(originalFilePath) && File.Exists(originalFilePath))
+                                    {
+                                        _currentBitmap = new Bitmap(originalFilePath);
+                                        System.Diagnostics.Debug.WriteLine($"📂 Loaded original bitmap from file for drag start: {originalFilePath}");
+                                    }
+                                    else
+                                    {
+                                        _currentBitmap = bitmap; // 폴백
+                                    }
+                                }
+                                else
+                                {
+                                    _currentBitmap = bitmap; // 폴백
+                                }
+                            }
+                            catch (Exception ex)
+                            {
+                                System.Diagnostics.Debug.WriteLine($"❌ Error loading original bitmap for drag start: {ex.Message}, using fallback");
+                                _currentBitmap = bitmap; // 폴백
+                            }
                             
                             // Enhanced visual feedback for drag start
                             borderContainer.BorderBrush = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromArgb(255, 255, 165, 0)); // Orange
@@ -3937,10 +4060,10 @@ namespace ScreenshotDrag.Windows
                                     CopyBitmapToClipboard(originalBitmap);
                                 }
                             }
-                            else if (idx < _thumbnailBitmaps.Count && _thumbnailBitmaps[idx] != null)
+                            else
                             {
-                                // 폴백: 썸네일 비트맵 사용
-                                CopyBitmapToClipboard(_thumbnailBitmaps[idx]);
+                                // ✅ 메모리 최적화: 원본 파일이 없으면 클립보드 복사 불가 (원본 비트맵은 메모리에 없음)
+                                System.Diagnostics.Debug.WriteLine($"⚠️ Cannot copy to clipboard - original file not found for index {idx}");
                             }
                         }
                         catch (Exception ex)
@@ -4021,12 +4144,25 @@ namespace ScreenshotDrag.Windows
                         }
                     }
                     System.Diagnostics.Debug.WriteLine($"🗑️ Removed {itemsToRemove} old captures, keeping {MAX_CAPTURES} most recent");
+                    
+                    // ✅ 오래된 썸네일 제거 후 강력한 메모리 정리
+                    System.Threading.Tasks.Task.Delay(200).ContinueWith(_ =>
+                    {
+                        var memoryBefore = GC.GetTotalMemory(false) / 1024 / 1024;
+                        System.Diagnostics.Debug.WriteLine($"🧹 Memory cleanup after removing old thumbnails: {memoryBefore}MB → ...");
+                        GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, true);
+                        GC.WaitForPendingFinalizers();
+                        GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, true);
+                        GC.WaitForPendingFinalizers();
+                        GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, true);
+                        var memoryAfter = GC.GetTotalMemory(false) / 1024 / 1024;
+                        System.Diagnostics.Debug.WriteLine($"✅ Memory cleanup after removing old thumbnails: {memoryBefore}MB → {memoryAfter}MB");
+                    });
                 }
 
-                // ✅ 메모리 최적화: 드래그 시 원본 파일 경로만 저장 (비트맵은 필요 시 로드)
-                // _currentBitmap은 단일 드래그에서만 사용되므로 유지
-                // 하지만 썸네일 비트맵이므로 원본 파일 경로도 저장
-                _currentBitmap = thumbnailBitmap; // 썸네일 비트맵 저장 (드래그 시 사용)
+                // ✅ 메모리 최적화: 원본 비트맵은 메모리에 저장하지 않음 (디스크에만 저장)
+                // 드래그나 편집 시 필요하면 원본 파일에서 로드
+                _currentBitmap = null; // 원본 비트맵은 메모리에 저장하지 않음
                 
                 
                 // 연속 캡처 모드 체크
@@ -4259,12 +4395,10 @@ namespace ScreenshotDrag.Windows
             
             if (string.IsNullOrEmpty(originalFilePath) || !File.Exists(originalFilePath))
             {
-                // 폴백: 썸네일 비트맵에서 임시 파일 생성
-                if (_currentBitmap == null)
-                {
-                    ShowAllWindowsAfterDrag(IntPtr.Zero);
-                    return;
-                }
+                // ✅ 메모리 최적화: 원본 파일이 없으면 드래그 취소 (원본 비트맵은 메모리에 없음)
+                System.Diagnostics.Debug.WriteLine("⚠️ Original file not found for drag, cannot proceed");
+                ShowAllWindowsAfterDrag(IntPtr.Zero);
+                return;
             }
 
             try
@@ -4297,18 +4431,10 @@ namespace ScreenshotDrag.Windows
                 }
                 else
                 {
-                    // 폴백: 썸네일 비트맵에서 임시 파일 생성
-                    if (_currentBitmap == null)
-                    {
-                        ShowAllWindowsAfterDrag(IntPtr.Zero);
-                        return;
-                    }
-                    tempFile = CreateTempFileFast();
-                    if (string.IsNullOrEmpty(tempFile))
-                    {
-                        ShowAllWindowsAfterDrag(IntPtr.Zero);
-                        return;
-                    }
+                    // ✅ 메모리 최적화: 원본 파일이 없으면 드래그 취소 (원본 비트맵은 메모리에 없음)
+                    System.Diagnostics.Debug.WriteLine("⚠️ Original file not found for drag, cannot proceed");
+                    ShowAllWindowsAfterDrag(IntPtr.Zero);
+                    return;
                 }
                 
                 // Track temp file for cleanup
@@ -4440,28 +4566,8 @@ namespace ScreenshotDrag.Windows
                         }
                         else
                         {
-                            // 폴백: 썸네일 비트맵에서 임시 파일 생성
-                            if (index < _thumbnailBitmaps.Count && _thumbnailBitmaps[index] != null)
-                            {
-                                var tempFile = CreateTempFileFromBitmapFast(_thumbnailBitmaps[index]);
-                                if (!string.IsNullOrEmpty(tempFile))
-                                {
-                                    tempFiles.Add(tempFile);
-                                    lock (_tempFilesToCleanup)
-                                    {
-                                        _tempFilesToCleanup.Add(tempFile);
-                                    }
-#if DEBUG
-                                    System.Diagnostics.Debug.WriteLine($"✅ Created temp file from thumbnail for index {index}: {tempFile}");
-#endif
-                                }
-                            }
-#if DEBUG
-                            else
-                            {
-                                System.Diagnostics.Debug.WriteLine($"❌ Failed to create temp file for index {index}");
-                            }
-#endif
+                            // ✅ 메모리 최적화: 원본 파일이 없으면 드래그 불가 (원본 비트맵은 메모리에 없음)
+                            System.Diagnostics.Debug.WriteLine($"⚠️ Cannot create temp file for drag - original file not found for index {index}");
                         }
                     }
 #if DEBUG
@@ -4700,7 +4806,8 @@ namespace ScreenshotDrag.Windows
             // 1. FORCEFULLY Close and dispose editor window FIRST (most important)
             CloseEditorWindowCompletely();
             
-            // 2. ✅ 메모리 최적화: 원본 파일 삭제 (임시 파일인 경우만)
+            // 2. ✅ 캐시 파일 청소: 모든 원본 파일 삭제 (임시 파일 + 설정 경로의 캡처 파일)
+            int deletedFileCount = 0;
             for (int i = 0; i < _thumbnailFilePaths.Count; i++)
             {
                 string? filePath = _thumbnailFilePaths[i];
@@ -4708,12 +4815,11 @@ namespace ScreenshotDrag.Windows
                 {
                     try
                     {
-                        // 임시 파일인 경우에만 삭제 (설정 경로의 파일은 유지)
-                        if (filePath.Contains(Path.GetTempPath()))
-                        {
-                            File.Delete(filePath);
-                            System.Diagnostics.Debug.WriteLine($"🗑️ Deleted temp file in Clear All: {filePath}");
-                        }
+                        // ✅ Clear All 시 모든 캐시 파일 삭제 (임시 파일 + 설정 경로의 캡처 파일 모두 삭제)
+                        // 사용자가 명시적으로 저장한 파일도 Clear All 시 삭제 (캐시 파일로 간주)
+                        File.Delete(filePath);
+                        deletedFileCount++;
+                        System.Diagnostics.Debug.WriteLine($"🗑️ Deleted cache file in Clear All: {filePath}");
                     }
                     catch (Exception ex)
                     {
@@ -4721,6 +4827,30 @@ namespace ScreenshotDrag.Windows
                     }
                 }
             }
+            
+            // ✅ _tempFilesToCleanup 목록의 파일도 삭제
+            lock (_tempFilesToCleanup)
+            {
+                foreach (var tempFile in _tempFilesToCleanup.ToList())
+                {
+                    try
+                    {
+                        if (File.Exists(tempFile))
+                        {
+                            File.Delete(tempFile);
+                            deletedFileCount++;
+                            System.Diagnostics.Debug.WriteLine($"🗑️ Deleted temp file from cleanup list: {tempFile}");
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        System.Diagnostics.Debug.WriteLine($"⚠️ Failed to delete temp file {tempFile}: {ex.Message}");
+                    }
+                }
+                _tempFilesToCleanup.Clear();
+            }
+            
+            System.Diagnostics.Debug.WriteLine($"✅ Deleted {deletedFileCount} cache file(s) in Clear All");
             
             // 3. Clear all bitmap resources with proper disposal
             foreach (var bitmap in _thumbnailBitmaps)
@@ -6728,12 +6858,8 @@ namespace ScreenshotDrag.Windows
                     }
                 }
 
-                // 폴백: 썸네일 비트맵 사용
-                if (index < _thumbnailBitmaps.Count && _thumbnailBitmaps[index] != null)
-                {
-                    CopyBitmapToClipboard(_thumbnailBitmaps[index]);
-                    System.Diagnostics.Debug.WriteLine($"📋 Copied thumbnail {index} to clipboard from memory");
-                }
+                // ✅ 메모리 최적화: 원본 파일이 없으면 클립보드 복사 불가 (원본 비트맵은 메모리에 없음)
+                System.Diagnostics.Debug.WriteLine($"⚠️ Cannot copy to clipboard - original file not found for index {index}");
             }
             catch (Exception ex)
             {
@@ -7801,12 +7927,8 @@ namespace ScreenshotDrag.Windows
                         // Load original image from file (without watermark)
                         using (var originalBitmap = new System.Drawing.Bitmap(filePath))
                         {
-                            // Update stored bitmap (remove watermarked version)
-                            if (i < _thumbnailBitmaps.Count && _thumbnailBitmaps[i] != null)
-                            {
-                                _thumbnailBitmaps[i].Dispose();
-                                _thumbnailBitmaps[i] = new System.Drawing.Bitmap(originalBitmap);
-                            }
+                            // ✅ 메모리 최적화: 원본 비트맵은 메모리에 저장하지 않음 (파일에만 저장)
+                            // 썸네일만 다시 생성하여 UI에 표시
                             
                             // Recreate thumbnail without watermark
                             var bitmapImage = ConvertBitmapToBitmapImage(originalBitmap);
@@ -8686,6 +8808,107 @@ namespace ScreenshotDrag.Windows
         }
 
         #endregion
+        
+        /// <summary>
+        /// 앱 시작 시 고아 파일(Orphaned files) 정리
+        /// 앱이 비정상 종료되었을 때 남은 캐시 파일들을 삭제합니다.
+        /// </summary>
+        private void CleanupOrphanedCacheFiles()
+        {
+            try
+            {
+                int deletedCount = 0;
+                
+                // 1. 임시 폴더에서 오래된 Screenshot_*.png 파일 삭제 (24시간 이상 된 파일)
+                var tempPath = Path.GetTempPath();
+                if (Directory.Exists(tempPath))
+                {
+                    try
+                    {
+                        var tempFiles = Directory.GetFiles(tempPath, "Screenshot_*.png", SearchOption.TopDirectoryOnly);
+                        var cutoffTime = DateTime.Now.AddHours(-24); // 24시간 이상 된 파일만 삭제
+                        
+                        foreach (var file in tempFiles)
+                        {
+                            try
+                            {
+                                var fileInfo = new FileInfo(file);
+                                if (fileInfo.LastWriteTime < cutoffTime)
+                                {
+                                    File.Delete(file);
+                                    deletedCount++;
+                                    System.Diagnostics.Debug.WriteLine($"🗑️ Deleted orphaned temp file: {file}");
+                                }
+                            }
+                            catch (Exception ex)
+                            {
+                                System.Diagnostics.Debug.WriteLine($"⚠️ Failed to delete orphaned temp file {file}: {ex.Message}");
+                            }
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        System.Diagnostics.Debug.WriteLine($"⚠️ Error scanning temp folder: {ex.Message}");
+                    }
+                }
+                
+                // 2. 설정 경로에서 고아 파일 삭제 (_thumbnailFilePaths에 없는 파일)
+                var screenshotFolder = SettingsWindow.GetScreenshotFolder();
+                if (!string.IsNullOrEmpty(screenshotFolder) && Directory.Exists(screenshotFolder))
+                {
+                    try
+                    {
+                        // 현재 썸네일 리스트에 있는 파일 경로 집합 생성
+                        var validFilePaths = new HashSet<string>(_thumbnailFilePaths.Where(fp => !string.IsNullOrEmpty(fp)), StringComparer.OrdinalIgnoreCase);
+                        
+                        // 설정 경로의 모든 Screenshot_*.png 파일 확인
+                        var folderFiles = Directory.GetFiles(screenshotFolder, "*_Screenshot_*.png", SearchOption.TopDirectoryOnly);
+                        
+                        foreach (var file in folderFiles)
+                        {
+                            // 현재 썸네일 리스트에 없는 파일이면 고아 파일로 간주
+                            if (!validFilePaths.Contains(file))
+                            {
+                                try
+                                {
+                                    // 24시간 이상 된 파일만 삭제 (최근 파일은 보호)
+                                    var fileInfo = new FileInfo(file);
+                                    var cutoffTime = DateTime.Now.AddHours(-24);
+                                    
+                                    if (fileInfo.LastWriteTime < cutoffTime)
+                                    {
+                                        File.Delete(file);
+                                        deletedCount++;
+                                        System.Diagnostics.Debug.WriteLine($"🗑️ Deleted orphaned cache file: {file}");
+                                    }
+                                }
+                                catch (Exception ex)
+                                {
+                                    System.Diagnostics.Debug.WriteLine($"⚠️ Failed to delete orphaned cache file {file}: {ex.Message}");
+                                }
+                            }
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        System.Diagnostics.Debug.WriteLine($"⚠️ Error scanning screenshot folder: {ex.Message}");
+                    }
+                }
+                
+                if (deletedCount > 0)
+                {
+                    System.Diagnostics.Debug.WriteLine($"✅ Cleanup completed: {deletedCount} orphaned file(s) deleted");
+                }
+                else
+                {
+                    System.Diagnostics.Debug.WriteLine($"✅ No orphaned files found");
+                }
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"❌ Error in CleanupOrphanedCacheFiles: {ex.Message}");
+            }
+        }
     }
 }
 

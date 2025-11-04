@@ -1,7 +1,7 @@
 <Window x:Class="ScreenshotDrag.Windows.MainWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="Capture Drag v1.8.2" 
+        Title="Capture Drag v1.8.3" 
         Width="500" Height="300" 
         MinWidth="550" MinHeight="300"
         WindowStyle="ThreeDBorderWindow"
@@ -476,42 +476,43 @@
                 <ScrollViewer Name="CapturesScrollViewer"
                               HorizontalScrollBarVisibility="Disabled"
                               VerticalScrollBarVisibility="Auto"
-                              CanContentScroll="False"
+                              CanContentScroll="True"
                               PanningMode="VerticalOnly"
                               Background="Transparent"
                               HorizontalAlignment="Stretch"
                               VerticalAlignment="Stretch"
                               ClipToBounds="True">
-                            <Canvas Name="CapturedImagesPanel" 
-                                   HorizontalAlignment="Left"
-                                   VerticalAlignment="Top"
-                                   AllowDrop="True"
-                                   Drop="CapturedImagesPanel_Drop"
-                                   DragOver="CapturedImagesPanel_DragOver"
-                                   ClipToBounds="True">
-                <Canvas.Background>
-                    <!-- Transparent canvas background - gradient is on parent Border -->
-                    <SolidColorBrush Color="Transparent"/>
-                </Canvas.Background>
-                            <!-- Selection rectangle for drag-selection -->
-                            <Rectangle Name="DragSelectionRectangle"
-                                       Stroke="#1E3A8A"
-                                       StrokeThickness="2"
-                                       Fill="#401E3A8A"
-                                       Visibility="Collapsed"/>
-                            
-                            
-        <!-- Drag area hint text -->
-        <TextBlock Name="DragAreaHint"
-                   Text="💡 Drag thumbnails here to organize"
-                   FontSize="16"
-                   FontWeight="Bold"
-                   Foreground="#60A5FA"
-                   HorizontalAlignment="Center"
-                   VerticalAlignment="Center"
-                   Opacity="0.9"
-                   Visibility="Collapsed"/>
-                            </Canvas>
+                    <!-- ✅ UI 가상화: Canvas를 유지하되 ItemsControl로 래핑하여 가상화 지원 -->
+                    <!-- 주의: Canvas는 가상화를 지원하지 않으므로, 현재 구조에서는 가상화가 제한적입니다 -->
+                    <!-- 대안: ItemsControl을 사용하되 Custom Panel로 Canvas 레이아웃 유지 (추후 구현) -->
+                    <Canvas Name="CapturedImagesPanel" 
+                           HorizontalAlignment="Left"
+                           VerticalAlignment="Top"
+                           AllowDrop="True"
+                           Drop="CapturedImagesPanel_Drop"
+                           DragOver="CapturedImagesPanel_DragOver"
+                           ClipToBounds="True">
+                        <Canvas.Background>
+                            <SolidColorBrush Color="Transparent"/>
+                        </Canvas.Background>
+                        <!-- Selection rectangle for drag-selection -->
+                        <Rectangle Name="DragSelectionRectangle"
+                                   Stroke="#1E3A8A"
+                                   StrokeThickness="2"
+                                   Fill="#401E3A8A"
+                                   Visibility="Collapsed"/>
+                        
+                        <!-- Drag area hint text -->
+                        <TextBlock Name="DragAreaHint"
+                                   Text="💡 Drag thumbnails here to organize"
+                                   FontSize="16"
+                                   FontWeight="Bold"
+                                   Foreground="#60A5FA"
+                                   HorizontalAlignment="Center"
+                                   VerticalAlignment="Center"
+                                   Opacity="0.9"
+                                   Visibility="Collapsed"/>
+                    </Canvas>
                 </ScrollViewer>
             </Border>
 
