@@ -339,10 +339,10 @@
         <Border Grid.Row="1" Background="Transparent" Padding="0">
             <ScrollViewer Name="ImageScrollViewer" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Disabled"
                           PanningMode="None"
-                          Focusable="False"
-                          PreviewMouseWheel="ScrollViewer_PreviewMouseWheel"
+                          Focusable="True"
                           Background="Transparent"
-                          FlowDirection="RightToLeft">
+                          FlowDirection="RightToLeft"
+                          PreviewMouseWheel="ScrollViewer_PreviewMouseWheel">
                 <ScrollViewer.Resources>
                     <Style TargetType="Grid">
                         <Setter Property="FlowDirection" Value="LeftToRight"/>
@@ -351,14 +351,16 @@
                 <Grid Name="CanvasContainer" Background="Transparent" HorizontalAlignment="Stretch" VerticalAlignment="Stretch">
                     <Canvas Name="EditorCanvas" 
                             Background="#01FFFFFF" 
-                            ClipToBounds="False"
+                            ClipToBounds="True"
                             IsManipulationEnabled="True"
                             Focusable="True"
                             ManipulationStarting="EditorCanvas_ManipulationStarting"
                             ManipulationDelta="EditorCanvas_ManipulationDelta"
-                            MouseLeftButtonDown="EditorCanvas_MouseLeftButtonDown"
-                            MouseMove="EditorCanvas_MouseMove"
-                            MouseLeftButtonUp="EditorCanvas_MouseLeftButtonUp">
+            MouseLeftButtonDown="EditorCanvas_MouseLeftButtonDown"
+            MouseMove="EditorCanvas_MouseMove"
+            MouseLeftButtonUp="EditorCanvas_MouseLeftButtonUp"
+            MouseDown="EditorCanvas_MouseDown"
+            MouseUp="EditorCanvas_MouseUp">
                         <Image Name="ImageDisplay" 
                                Stretch="None" 
                                Canvas.Left="0" 
@@ -366,7 +368,11 @@
                                Panel.ZIndex="0" 
                                IsHitTestVisible="False"
                                RenderOptions.BitmapScalingMode="HighQuality"
-                               RenderOptions.EdgeMode="Aliased"/>
+                               RenderOptions.EdgeMode="Aliased">
+                            <Image.RenderTransform>
+                                <MatrixTransform x:Name="ImageMatrixTransform" />
+                            </Image.RenderTransform>
+                        </Image>
                     </Canvas>
                 </Grid>
             </ScrollViewer>
@@ -377,8 +383,8 @@
                 <Grid>
                     <TextBlock Name="StatusText" Text="Select a tool" Foreground="#6B7280" FontSize="11"/>
                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
-                        <TextBlock Text="⚡ Wheel: Zoom" Foreground="#6B7280" FontSize="11" Margin="0,0,20,0" FontWeight="Medium"/>
-                        <TextBlock Text="✋ Ctrl+Drag: Pan" Foreground="#6B7280" FontSize="11" FontWeight="Medium"/>
+                        <TextBlock Text="⚡ Ctrl+Wheel: Zoom" Foreground="#6B7280" FontSize="11" Margin="0,0,20,0" FontWeight="Medium"/>
+                        <TextBlock Text="✋ Wheel Click+Drag: Pan" Foreground="#6B7280" FontSize="11" FontWeight="Medium"/>
                     </StackPanel>
                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
                         <TextBlock Name="CurrentToolText" Text="Selected tool: None" Foreground="#374151" FontSize="11" Margin="0,0,15,0"/>
@@ -390,7 +396,8 @@
         
         <!-- 오른쪽 속성 패널 (디자인 통일: 상단 툴바와 동일한 스타일 + 둥근 모서리) -->
         <!-- ✅ 상단 툴바와 수평 정렬: 상단 툴바 높이(약 61px) + 여유(9px) = 70px -->
-        <Border Grid.Column="1" Width="110" BorderBrush="#E5E7EB" BorderThickness="1,0,0,0" Padding="12,12" CornerRadius="0,10,10,0" Margin="0,70,10,10">
+        <!-- ✅ 가로 최소화 및 텍스트 세로 배치로 변경 -->
+        <Border Grid.Column="1" Width="90" BorderBrush="#E5E7EB" BorderThickness="1,0,0,0" Padding="8,12" CornerRadius="0,10,10,0" Margin="0,70,10,10">
             <Border.Background>
                 <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
                     <GradientStop Color="#FFFFFF" Offset="0"/>
@@ -405,8 +412,8 @@
                 <!-- 1. Pen Properties Panel (펜 도구 전용) -->
                 <StackPanel Name="PenPropertiesPanel" Orientation="Vertical" Margin="0,0,0,12" Visibility="Collapsed">
                     <!-- 색상 -->
-                    <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
-                        <Button Name="PenColorSwatch" Width="32" Height="20" 
+                    <StackPanel Orientation="Vertical" Margin="0,0,0,4">
+                        <Button Name="PenColorSwatch" Width="32" Height="20" HorizontalAlignment="Left" 
                                 BorderBrush="#E5E7EB" BorderThickness="1" 
                                 Cursor="Hand"
                                 Click="StrokeColorSwatch_Click"
@@ -433,22 +440,24 @@
                     <!-- 두께 -->
                     <StackPanel Orientation="Vertical" Margin="0,8,0,0">
                         <TextBlock Text="Width" FontSize="9" FontWeight="SemiBold" Foreground="#374151" Margin="0,0,0,6" HorizontalAlignment="Left"/>
-                        <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
-                            <Slider Name="PenStrokeWidthSlider" Minimum="1" Maximum="20" Value="3" 
-                                    Width="45" Height="20"
-                                    TickFrequency="1" IsSnapToTickEnabled="True"
-                                    ValueChanged="StrokeWidthSlider_ValueChanged" 
-                                    VerticalAlignment="Center"/>
-                            <TextBox Name="PenStrokeWidthTextBox" Width="30" Height="20" 
-                                     Text="3" FontSize="9" 
-                                     TextAlignment="Center" VerticalContentAlignment="Center"
-                                     TextChanged="StrokeWidthTextBox_TextChanged"
-                                     PreviewKeyDown="StrokeWidthTextBox_PreviewKeyDown"
-                                     Margin="4,0,0,0" VerticalAlignment="Center"/>
-                            <TextBlock Text="px" FontSize="8" Foreground="#6B7280" 
-                                       VerticalAlignment="Center" Margin="3,0,0,0"/>
+                        <Slider Name="PenStrokeWidthSlider" Minimum="1" Maximum="20" Value="3" 
+                                Width="70" Height="20"
+                                TickFrequency="1" IsSnapToTickEnabled="True"
+                                ValueChanged="StrokeWidthSlider_ValueChanged" 
+                                VerticalAlignment="Center" Margin="0,0,0,4"/>
+                        <StackPanel Orientation="Vertical" Margin="0,0,0,4">
+                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+                                <TextBox Name="PenStrokeWidthTextBox" Width="30" Height="20" 
+                                         Text="3" FontSize="9" 
+                                         TextAlignment="Center" VerticalContentAlignment="Center"
+                                         TextChanged="StrokeWidthTextBox_TextChanged"
+                                         PreviewKeyDown="StrokeWidthTextBox_PreviewKeyDown"
+                                         VerticalAlignment="Center"/>
+                                <TextBlock Text="px" FontSize="8" Foreground="#6B7280" 
+                                           VerticalAlignment="Center" Margin="3,0,0,0"/>
+                            </StackPanel>
                         </StackPanel>
-                        <Border Name="PenStrokePreview" Background="#FF0000" Height="12" Width="60" CornerRadius="2" Margin="0,4,0,0"/>
+                        <Border Name="PenStrokePreview" Background="#FF0000" Height="12" Width="70" CornerRadius="2" Margin="0,4,0,0"/>
                     </StackPanel>
                 </StackPanel>
                 
@@ -457,7 +466,7 @@
                     <!-- Font Family (글꼴) -->
                     <StackPanel Orientation="Vertical" Margin="0,0,0,8">
                         <TextBlock Text="Font" FontSize="9" FontWeight="SemiBold" Foreground="#374151" Margin="0,0,0,4" HorizontalAlignment="Left"/>
-                        <ComboBox Name="FontFamilyComboBox" Height="22" FontSize="9" 
+                        <ComboBox Name="FontFamilyComboBox" Height="22" FontSize="8" MaxWidth="74"
                                   SelectionChanged="FontFamilyComboBox_SelectionChanged"
                                   VerticalContentAlignment="Center"/>
                     </StackPanel>
@@ -465,7 +474,7 @@
                     <!-- Font Style/Weight (스타일/굵기) -->
                     <StackPanel Orientation="Vertical" Margin="0,0,0,8">
                         <TextBlock Text="Style" FontSize="9" FontWeight="SemiBold" Foreground="#374151" Margin="0,0,0,4" HorizontalAlignment="Left"/>
-                        <ComboBox Name="FontStyleComboBox" Height="22" FontSize="9" 
+                        <ComboBox Name="FontStyleComboBox" Height="22" FontSize="8" MaxWidth="74"
                                   SelectionChanged="FontStyleComboBox_SelectionChanged"
                                   VerticalContentAlignment="Center">
                             <ComboBoxItem Content="Regular" Tag="Regular"/>
@@ -478,18 +487,18 @@
                     <!-- Font Size (크기) -->
                     <StackPanel Orientation="Vertical" Margin="0,0,0,8">
                         <TextBlock Text="Size" FontSize="9" FontWeight="SemiBold" Foreground="#374151" Margin="0,0,0,6" HorizontalAlignment="Left"/>
-                        <StackPanel Orientation="Horizontal" Margin="0,0,0,0">
-                            <Slider Name="FontSizeSlider" Minimum="8" Maximum="72" Value="20" 
-                                    Width="45" Height="20"
-                                    TickFrequency="2" IsSnapToTickEnabled="True"
-                                    ValueChanged="FontSizeSlider_ValueChanged" 
-                                    VerticalAlignment="Center"/>
+                        <Slider Name="FontSizeSlider" Minimum="8" Maximum="72" Value="20" 
+                                Width="70" Height="20"
+                                TickFrequency="2" IsSnapToTickEnabled="True"
+                                ValueChanged="FontSizeSlider_ValueChanged" 
+                                VerticalAlignment="Center" Margin="0,0,0,4"/>
+                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,0,0,0">
                             <TextBox Name="FontSizeTextBox" Width="30" Height="20" 
                                      Text="20" FontSize="9" 
                                      TextAlignment="Center" VerticalContentAlignment="Center"
                                      TextChanged="FontSizeTextBox_TextChanged"
                                      PreviewKeyDown="FontSizeTextBox_PreviewKeyDown"
-                                     Margin="4,0,0,0" VerticalAlignment="Center"/>
+                                     VerticalAlignment="Center"/>
                             <TextBlock Text="px" FontSize="8" Foreground="#6B7280" 
                                        VerticalAlignment="Center" Margin="3,0,0,0"/>
                         </StackPanel>
@@ -599,16 +608,15 @@
                         <TextBlock Text="Stroke" FontSize="9" FontWeight="SemiBold" Foreground="#374151" Margin="0,0,0,4" HorizontalAlignment="Left"/>
                         
                         <!-- Stroke 색상 스와치 버튼 -->
-                        <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
-                            <Button Name="ShapeStrokeColorSwatch" Width="32" Height="20" 
+                        <StackPanel Orientation="Vertical" Margin="0,0,0,4">
+                            <Button Name="ShapeStrokeColorSwatch" Width="32" Height="20" HorizontalAlignment="Left" 
                                     BorderBrush="#E5E7EB" BorderThickness="1" 
                                     Cursor="Hand"
                                     Click="StrokeColorSwatch_Click"
                                     Padding="0"
                                     VerticalAlignment="Center"
                                     HorizontalContentAlignment="Stretch"
-                                    VerticalContentAlignment="Stretch"
-                                    HorizontalAlignment="Left">
+                                    VerticalContentAlignment="Stretch">
                                 <Button.Background>
                                     <SolidColorBrush x:Name="ShapeStrokeColorSwatchBrush" Color="#FF0000"/>
                                 </Button.Background>
@@ -626,33 +634,33 @@
                         </StackPanel>
                         
                         <!-- Stroke 투명도 -->
-                        <StackPanel Orientation="Horizontal" Margin="0,4,0,4">
-                            <TextBlock Text="Opacity" FontSize="7" Foreground="#6B7280" VerticalAlignment="Center" Margin="0,0,4,0"/>
+                        <StackPanel Orientation="Vertical" Margin="0,4,0,4">
+                            <TextBlock Text="Opacity" FontSize="7" Foreground="#6B7280" VerticalAlignment="Center" Margin="0,0,0,4" HorizontalAlignment="Left"/>
                             <Slider Name="StrokeOpacitySlider" Minimum="0" Maximum="100" Value="100" 
-                                    Width="45" Height="20" 
+                                    Width="70" Height="20" 
                                     TickFrequency="10" IsSnapToTickEnabled="True"
                                     ValueChanged="StrokeOpacitySlider_ValueChanged" 
-                                    VerticalAlignment="Center"/>
+                                    VerticalAlignment="Center" Margin="0,0,0,4"/>
                             <TextBlock Name="StrokeOpacityValue" Text="100%" FontSize="7" Foreground="#374151" 
-                                       VerticalAlignment="Center" Margin="3,0,0,0" Width="28"/>
+                                       VerticalAlignment="Center" HorizontalAlignment="Center"/>
                         </StackPanel>
                     </StackPanel>
                     
                     <!-- Width (두께) 섹션 -->
                     <StackPanel Orientation="Vertical" Margin="0,0,0,8">
                         <TextBlock Text="Width" FontSize="9" FontWeight="SemiBold" Foreground="#374151" Margin="0,0,0,6" HorizontalAlignment="Left"/>
-                        <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
-                            <Slider Name="ShapeStrokeWidthSlider" Minimum="1" Maximum="20" Value="3" 
-                                    Width="45" Height="20"
-                                    TickFrequency="1" IsSnapToTickEnabled="True"
-                                    ValueChanged="StrokeWidthSlider_ValueChanged" 
-                                    VerticalAlignment="Center"/>
+                        <Slider Name="ShapeStrokeWidthSlider" Minimum="1" Maximum="20" Value="3" 
+                                Width="70" Height="20"
+                                TickFrequency="1" IsSnapToTickEnabled="True"
+                                ValueChanged="StrokeWidthSlider_ValueChanged" 
+                                VerticalAlignment="Center" Margin="0,0,0,4"/>
+                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,0,0,4">
                             <TextBox Name="ShapeStrokeWidthTextBox" Width="30" Height="20" 
                                      Text="3" FontSize="9" 
                                      TextAlignment="Center" VerticalContentAlignment="Center"
                                      TextChanged="StrokeWidthTextBox_TextChanged"
                                      PreviewKeyDown="StrokeWidthTextBox_PreviewKeyDown"
-                                     Margin="4,0,0,0" VerticalAlignment="Center"/>
+                                     VerticalAlignment="Center"/>
                             <TextBlock Text="px" FontSize="8" Foreground="#6B7280" 
                                        VerticalAlignment="Center" Margin="3,0,0,0"/>
                         </StackPanel>
@@ -663,16 +671,15 @@
                         <TextBlock Text="Fill" FontSize="9" FontWeight="SemiBold" Foreground="#374151" Margin="0,0,0,4" HorizontalAlignment="Left"/>
                         
                         <!-- Fill 색상 스와치 버튼 -->
-                        <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
-                            <Button Name="FillColorSwatch" Width="32" Height="20" 
+                        <StackPanel Orientation="Vertical" Margin="0,0,0,4">
+                            <Button Name="FillColorSwatch" Width="32" Height="20" HorizontalAlignment="Left" 
                                     BorderBrush="#E5E7EB" BorderThickness="1" 
                                     Cursor="Hand"
                                     Click="FillColorSwatch_Click"
                                     Padding="0"
                                     VerticalAlignment="Center"
                                     HorizontalContentAlignment="Stretch"
-                                    VerticalContentAlignment="Stretch"
-                                    HorizontalAlignment="Left">
+                                    VerticalContentAlignment="Stretch">
                                 <Button.Template>
                                     <ControlTemplate TargetType="Button">
                                         <Border Background="Transparent"
@@ -732,15 +739,15 @@
                         </StackPanel>
                         
                         <!-- Fill 투명도 -->
-                        <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
-                            <TextBlock Text="Opacity" FontSize="7" Foreground="#6B7280" VerticalAlignment="Center" Margin="0,0,4,0"/>
+                        <StackPanel Orientation="Vertical" Margin="0,4,0,0">
+                            <TextBlock Text="Opacity" FontSize="7" Foreground="#6B7280" VerticalAlignment="Center" Margin="0,0,0,4" HorizontalAlignment="Left"/>
                             <Slider Name="FillOpacitySlider" Minimum="0" Maximum="100" Value="0" 
-                                    Width="45" Height="20" 
+                                    Width="70" Height="20" 
                                     TickFrequency="10" IsSnapToTickEnabled="True"
                                     ValueChanged="FillOpacitySlider_ValueChanged" 
-                                    VerticalAlignment="Center"/>
+                                    VerticalAlignment="Center" Margin="0,0,0,4"/>
                             <TextBlock Name="FillOpacityValue" Text="0%" FontSize="7" Foreground="#374151" 
-                                       VerticalAlignment="Center" Margin="3,0,0,0" Width="28"/>
+                                       VerticalAlignment="Center" HorizontalAlignment="Center"/>
                         </StackPanel>
                     </StackPanel>
                 </StackPanel>

@@ -131,62 +131,24 @@ namespace ScreenshotDrag.Windows
             this.Loaded += EditorWindow_Loaded;
             
             this.ContentRendered += (s, e) => {
-                // ★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★
-                // ★ ContentRendered 이벤트가 실행되는지 확인하는 최우선 로그 ★
-                System.Diagnostics.Debug.WriteLine("🔵🔵🔵 ContentRendered EVENT FIRED!");
-                FileLogger.Log("🔵 ContentRendered event fired");
-                // ★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★
-                
                 try
                 {
-                    // ★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★
-                    // ★ 이게 핵심입니다! XAML의 MatrixTransform을 C# 변수에 연결 ★
-                    // ★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★
-                    System.Diagnostics.Debug.WriteLine("🔵 Checking ImageMatrixTransform...");
-                    
-                    // XAML에서 x:Name="ImageMatrixTransform"로 선언된 MatrixTransform을
-                    // C# 코드에서 사용할 수 있도록 연결합니다.
-                    // WPF에서는 x:Name이 자동으로 필드를 생성하지만, 명시적으로 확인하는 것이 안전합니다.
-                    if (ImageMatrixTransform == null)
+                    // XAML의 MatrixTransform을 초기화
+                    if (ImageMatrixTransform != null)
                     {
-                        System.Diagnostics.Debug.WriteLine("❌❌❌ ImageMatrixTransform is NULL in ContentRendered! Cannot perform zoom/pan!");
-                        FileLogger.Log("❌ ImageMatrixTransform is NULL in ContentRendered");
-                    }
-                    else
-                    {
-                        // 초기화: 항등 행렬로 시작
                         ImageMatrixTransform.Matrix = Matrix.Identity;
-                        System.Diagnostics.Debug.WriteLine("✅✅✅ ImageMatrixTransform successfully linked and initialized!");
-                        System.Diagnostics.Debug.WriteLine($"✅✅✅ ImageMatrixTransform.Matrix.M11={ImageMatrixTransform.Matrix.M11:F3}, M22={ImageMatrixTransform.Matrix.M22:F3}");
-                        FileLogger.Log($"✅ ImageMatrixTransform linked: M11={ImageMatrixTransform.Matrix.M11:F3}");
                     }
                     
-                    System.Diagnostics.Debug.WriteLine("🔵 Calling LoadImage...");
                     LoadImage();
-                    
-                    // ✅ XAML에서 이미 PreviewMouseWheel="ScrollViewer_PreviewMouseWheel"로 연결되어 있음
-                    // C#에서 중복 연결하지 않음 (중복 연결 시 메서드가 여러 번 호출됨)
-                    if (ImageScrollViewer != null)
-                    {
-                        System.Diagnostics.Debug.WriteLine($"✅ ImageScrollViewer loaded: IsLoaded={ImageScrollViewer.IsLoaded}, IsVisible={ImageScrollViewer.IsVisible}, Focusable={ImageScrollViewer.Focusable}");
-                    }
-                    else
-                    {
-                        System.Diagnostics.Debug.WriteLine("⚠️ ImageScrollViewer is NULL in ContentRendered!");
-                    }
                     
                     if (string.IsNullOrEmpty(_currentTool))
                     {
-                        System.Diagnostics.Debug.WriteLine("🔵 Calling SetDefaultToolAndColor...");
                         SetDefaultToolAndColor();
                     }
-                    
-                    System.Diagnostics.Debug.WriteLine("🔵 ContentRendered completed successfully");
                 }
                 catch (Exception ex)
                 {
                     FileLogger.Log($"❌ ContentRendered initialization failed: {ex.Message}");
-                    System.Diagnostics.Debug.WriteLine($"❌❌❌ ContentRendered error: {ex.Message}\n{ex.StackTrace}");
                 }
             };
         }
@@ -635,12 +597,10 @@ namespace ScreenshotDrag.Windows
         private void SetupEventHandlers()
         {
             this.KeyDown += EditorWindow_KeyDown;
-            EditorCanvas.MouseWheel += EditorCanvas_MouseWheel;
             this.SizeChanged += EditorWindow_SizeChanged;
             
-            // ✅ ScrollViewer의 PreviewMouseWheel은 XAML에서 이미 연결되어 있음
+            // ScrollViewer의 PreviewMouseWheel은 XAML에서 이미 연결되어 있음
             // XAML: PreviewMouseWheel="ScrollViewer_PreviewMouseWheel"
-            // C#에서 중복 연결하지 않음 (중복 연결 시 메서드가 여러 번 호출됨)
         }
         
         private void EditorWindow_SizeChanged(object sender, SizeChangedEventArgs e)
@@ -846,171 +806,73 @@ namespace ScreenshotDrag.Windows
             // ScrollViewer가 이벤트를 가로채지 못하도록 각 분기에서 e.Handled = true 필수
             try
             {
-                // ★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★
-                // ★ 이벤트가 호출되는지 확인하기 위한 최우선 로그 ★
-                System.Diagnostics.Debug.WriteLine($"🔍🔍🔍 ScrollViewer_PreviewMouseWheel CALLED! Delta={e.Delta}, Modifiers={Keyboard.Modifiers}");
-                FileLogger.Log($"🔍 ScrollViewer_PreviewMouseWheel CALLED: Delta={e.Delta}, Modifiers={Keyboard.Modifiers}");
-                // ★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★★
-                
                 // MatrixTransform이 null이면 아무것도 하지 않음 (초기화 오류 방지)
                 if (ImageMatrixTransform == null)
                 {
-                    System.Diagnostics.Debug.WriteLine("⚠️⚠️⚠️ ImageMatrixTransform is null in ScrollViewer_PreviewMouseWheel");
-                    FileLogger.Log("⚠️ ImageMatrixTransform is null in ScrollViewer_PreviewMouseWheel");
                     return;
                 }
-                
-                System.Diagnostics.Debug.WriteLine("🔵 ImageMatrixTransform is NOT null, proceeding...");
                 
                 var matrix = ImageMatrixTransform.Matrix;
-                System.Diagnostics.Debug.WriteLine($"🔵 Got matrix: M11={matrix.M11:F3}, M22={matrix.M22:F3}");
-                
                 var mousePos = e.GetPosition(EditorCanvas); // Canvas 기준
-                System.Diagnostics.Debug.WriteLine($"🔵 Mouse position: ({mousePos.X:F0}, {mousePos.Y:F0})");
-                
-                // 디버그 로그 (이건 그대로 둡니다)
-                System.Diagnostics.Debug.WriteLine($"🔍 PreviewMouseWheel: Delta={e.Delta}, Modifiers={Keyboard.Modifiers}, MousePos=({mousePos.X:F0}, {mousePos.Y:F0}), Matrix.M11={matrix.M11:F3}");
 
-                // ------------------------------------
-                // ★★★ 수정된 로직 ★★★
-                // Ctrl 키를 최우선으로 검사 (Shift 키가 함께 눌려도 줌이 작동)
-                // ------------------------------------
+                // Ctrl + 휠: 커서 중심 줌
                 if (Keyboard.Modifiers.HasFlag(ModifierKeys.Control))
                 {
-                    System.Diagnostics.Debug.WriteLine($"🔵 Ctrl key detected, calculating zoom...");
-                    
+                    // 1. 이번 휠 "틱"의 줌 비율
                     double scale = (e.Delta > 0) ? ZOOM_FACTOR : (1.0 / ZOOM_FACTOR);
-                    System.Diagnostics.Debug.WriteLine($"🔵 Scale factor: {scale:F3}");
                     
+                    // 2. (미리 계산) 이번 줌이 적용된 "미래의" 줌 배율
                     double newScale = matrix.M11 * scale;
-                    System.Diagnostics.Debug.WriteLine($"🔵 New scale before limit: {newScale:F3}");
                     
-                    if (newScale < MIN_ZOOM) scale = MIN_ZOOM / matrix.M11;
-                    if (newScale > MAX_ZOOM) scale = MAX_ZOOM / matrix.M11;
+                    // 3. ★★★★★★★★★★★★★★★★★★★★★★★
+                    // ★   줌 한도 설정 (최소 10%, 최대 1000%)   ★
+                    // ★★★★★★★★★★★★★★★★★★★★★★★
                     
-                    System.Diagnostics.Debug.WriteLine($"🔵 Final scale factor: {scale:F3}");
-
+                    // 4. (확인) 미래의 배율이 최소 한도보다 작은가?
+                    if (newScale < MIN_ZOOM)
+                    {
+                        // 줌 아웃 금지. 대신 최소 배율(MIN_ZOOM)에 "딱 맞춤"
+                        scale = MIN_ZOOM / matrix.M11;
+                    }
+                    // 5. (확인) 미래의 배율이 최대 한도보다 큰가?
+                    else if (newScale > MAX_ZOOM)
+                    {
+                        // 줌 인 금지. 대신 최대 배율(MAX_ZOOM)에 "딱 맞춤"
+                        scale = MAX_ZOOM / matrix.M11;
+                    }
+                    // ★★★★★★★★★★★★★★★★★★★★★★★
+                    
+                    // 6. "보정된" scale 값으로 줌 적용
                     matrix.ScaleAt(scale, scale, mousePos.X, mousePos.Y);
-                    System.Diagnostics.Debug.WriteLine($"🔵 ScaleAt applied, new M11: {matrix.M11:F3}");
-                    
                     ImageMatrixTransform.Matrix = matrix;
-                    System.Diagnostics.Debug.WriteLine($"🔵 Matrix assigned to ImageMatrixTransform");
                     
-                    System.Diagnostics.Debug.WriteLine($"✅✅✅ Zoom applied: newScale={matrix.M11:F3}");
-                    FileLogger.Log($"✅ Zoom applied: newScale={matrix.M11:F3}");
-                    
-                    e.Handled = true; // ★ 이벤트 처리 완료
-                    System.Diagnostics.Debug.WriteLine($"🔵 e.Handled = true, returning");
+                    e.Handled = true;
                     return;
                 }
                 
-                // ------------------------------------
-                // Ctrl 키가 "안" 눌렸을 때만 Shift 검사
-                // ------------------------------------
+                // Shift + 휠: 좌우 스크롤
                 else if (Keyboard.Modifiers.HasFlag(ModifierKeys.Shift))
                 {
                     double delta = e.Delta * PAN_SPEED;
                     matrix.Translate(delta, 0);
                     ImageMatrixTransform.Matrix = matrix;
                     
-                    System.Diagnostics.Debug.WriteLine($"✅ Pan X applied: delta={delta:F1}");
-                    
-                    e.Handled = true; // ★ 이벤트 처리 완료
+                    e.Handled = true;
                 }
                 
-                // ------------------------------------
-                // Ctrl, Shift가 "모두" 안 눌렸을 때만 상하 팬
-                // ------------------------------------
+                // 휠만: 상하 스크롤
                 else if (Keyboard.Modifiers == ModifierKeys.None)
                 {
                     double delta = e.Delta * PAN_SPEED;
                     matrix.Translate(0, delta);
                     ImageMatrixTransform.Matrix = matrix;
                     
-                    System.Diagnostics.Debug.WriteLine($"✅ Pan Y applied: delta={delta:F1}");
-                    
-                    e.Handled = true; // ★ 이벤트 처리 완료
+                    e.Handled = true;
                 }
             }
             catch (Exception ex)
             {
                 FileLogger.Log($"❌ ScrollViewer_PreviewMouseWheel error: {ex.Message}");
-                System.Diagnostics.Debug.WriteLine($"❌ ScrollViewer_PreviewMouseWheel error: {ex.Message}\n{ex.StackTrace}");
-            }
-        }
-        
-        // ✅ MatrixTransform 기반 줌/팬: 마우스 휠 처리 (EditorCanvas의 MouseWheel 이벤트)
-        // ScrollViewer의 PreviewMouseWheel이 작동하지 않을 경우를 대비한 백업
-        private void EditorCanvas_MouseWheel(object sender, MouseWheelEventArgs e)
-        {
-            try
-            {
-                System.Diagnostics.Debug.WriteLine($"🔍🔍🔍 EditorCanvas_MouseWheel CALLED! Delta={e.Delta}, Modifiers={Keyboard.Modifiers}");
-                FileLogger.Log($"🔍 EditorCanvas_MouseWheel CALLED: Delta={e.Delta}, Modifiers={Keyboard.Modifiers}");
-                
-                if (ImageMatrixTransform == null)
-                {
-                    System.Diagnostics.Debug.WriteLine("⚠️ ImageMatrixTransform is null - cannot perform zoom/pan");
-                    return;
-                }
-                
-                var matrix = ImageMatrixTransform.Matrix;
-                var mousePos = e.GetPosition(EditorCanvas);
-                
-                System.Diagnostics.Debug.WriteLine($"🔍 EditorCanvas MouseWheel: Delta={e.Delta}, Ctrl={Keyboard.Modifiers.HasFlag(ModifierKeys.Control)}, Shift={Keyboard.Modifiers.HasFlag(ModifierKeys.Shift)}, MousePos=({mousePos.X:F0}, {mousePos.Y:F0}), Matrix.M11={matrix.M11:F3}");
-
-                // ------------------------------------
-                // ★★★ 수정된 로직 ★★★
-                // Ctrl 키를 최우선으로 검사 (Shift 키가 함께 눌려도 줌이 작동)
-                // ------------------------------------
-                if (Keyboard.Modifiers.HasFlag(ModifierKeys.Control))
-                {
-                    double scale = (e.Delta > 0) ? ZOOM_FACTOR : (1.0 / ZOOM_FACTOR);
-                    
-                    double newScale = matrix.M11 * scale;
-                    if (newScale < MIN_ZOOM) scale = MIN_ZOOM / matrix.M11;
-                    if (newScale > MAX_ZOOM) scale = MAX_ZOOM / matrix.M11;
-
-                    matrix.ScaleAt(scale, scale, mousePos.X, mousePos.Y);
-                    ImageMatrixTransform.Matrix = matrix;
-                    
-                    System.Diagnostics.Debug.WriteLine($"✅ EditorCanvas Zoom applied: newScale={matrix.M11:F3}");
-                    
-                    e.Handled = true; // ★ 이벤트 처리 완료
-                    return;
-                }
-                
-                // ------------------------------------
-                // Ctrl 키가 "안" 눌렸을 때만 Shift 검사
-                // ------------------------------------
-                else if (Keyboard.Modifiers.HasFlag(ModifierKeys.Shift))
-                {
-                    double delta = e.Delta * PAN_SPEED;
-                    matrix.Translate(delta, 0);
-                    ImageMatrixTransform.Matrix = matrix;
-                    
-                    System.Diagnostics.Debug.WriteLine($"✅ EditorCanvas Pan X applied: delta={delta:F1}");
-                    
-                    e.Handled = true; // ★ 이벤트 처리 완료
-                }
-                
-                // ------------------------------------
-                // Ctrl, Shift가 "모두" 안 눌렸을 때만 상하 팬
-                // ------------------------------------
-                else if (Keyboard.Modifiers == ModifierKeys.None)
-                {
-                    double delta = e.Delta * PAN_SPEED;
-                    matrix.Translate(0, delta);
-                    ImageMatrixTransform.Matrix = matrix;
-                    
-                    System.Diagnostics.Debug.WriteLine($"✅ EditorCanvas Pan Y applied: delta={delta:F1}");
-                    
-                    e.Handled = true; // ★ 이벤트 처리 완료
-                }
-            }
-            catch (Exception ex)
-            {
-                FileLogger.Log($"❌ EditorCanvas_MouseWheel error: {ex.Message}");
             }
         }
         
@@ -1562,7 +1424,7 @@ namespace ScreenshotDrag.Windows
                 // 줌 레벨 변경 시 캔버스 크기 업데이트
                 UpdateCanvasSize();
                 
-                StatusText.Text = $"Zoom: {_zoomLevel:F1}x (Wheel: Zoom, Ctrl+Drag: Pan)";
+                StatusText.Text = $"Zoom: {_zoomLevel:F1}x (Ctrl+Wheel: Zoom, Wheel Click+Drag: Pan)";
             }
             catch (Exception ex)
             {
