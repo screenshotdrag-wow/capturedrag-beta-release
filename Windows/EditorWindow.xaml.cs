@@ -91,6 +91,9 @@ namespace ScreenshotDrag.Windows
         // 편집 상태 추적
         private bool _hasUnsavedChanges = false;
         
+        // ✅ 자르기 상태 추적 (줌 제한용)
+        private bool _isCropped = false;
+        
         private double _zoomLevel = 1.0;
         private double _initialZoomLevel = 1.0; // 초기 줌 레벨 (최대 줌 아웃 상태)
         private bool _isPanning = false;
@@ -103,6 +106,23 @@ namespace ScreenshotDrag.Windows
         private const double MIN_ZOOM = 0.2;    // 최소 20% (줌 아웃 5배 제한)
         private const double MAX_ZOOM = 10.0;   // 최대 1000%
         private const double PAN_SPEED = 0.2;   // 휠 스크롤 속도 (e.Delta * 0.2)
+        
+        /// <summary>
+        /// 줌 제한 반환 (자르기 후에는 줌 기능 비활성화)
+        /// </summary>
+        private double GetMinZoom()
+        {
+            // ✅ 자르기 후에는 줌 기능 완전 비활성화
+            if (_isCropped) return double.MaxValue; // 줌 차단
+            return MIN_ZOOM;
+        }
+        
+        private double GetMaxZoom()
+        {
+            // ✅ 자르기 후에는 줌 기능 완전 비활성화
+            if (_isCropped) return double.MinValue; // 줌 차단
+            return MAX_ZOOM;
+        }
         
         // ✅ 휠 클릭(중간 버튼) 패닝용 변수
         private Point _panStartPoint;
@@ -828,6 +848,11 @@ namespace ScreenshotDrag.Windows
                     double scaledWidth = _workingBitmap.Width * _zoomLevel;
                     double scaledHeight = _workingBitmap.Height * _zoomLevel;
                     
+                    // ✅ 최소 크기 보장 (작은 이미지에서도 화면에 보이도록)
+                    const double MIN_CANVAS_SIZE = 100.0; // 최소 100px
+                    scaledWidth = Math.Max(scaledWidth, MIN_CANVAS_SIZE);
+                    scaledHeight = Math.Max(scaledHeight, MIN_CANVAS_SIZE);
+                    
                     // CanvasContainer를 스케일링된 이미지 크기로 설정하여 이미지 전체가 보이도록
                     // 이미지가 한 화면에 꽉 차게 표시되도록 스케일링된 크기 사용
                     if (canvasContainer != null)
@@ -967,6 +992,13 @@ namespace ScreenshotDrag.Windows
                 // Ctrl + 휠: 커서 중심 줌
                 if (Keyboard.Modifiers.HasFlag(ModifierKeys.Control))
                 {
+                    // ✅ 자르기 후에는 줌 기능 완전 비활성화
+                    if (_isCropped)
+                    {
+                        e.Handled = true;
+                        return;
+                    }
+                    
                     // 1. 이번 휠 "틱"의 줌 비율
                     double scale = (e.Delta > 0) ? ZOOM_FACTOR : (1.0 / ZOOM_FACTOR);
                     
@@ -974,20 +1006,20 @@ namespace ScreenshotDrag.Windows
                     double newScale = matrix.M11 * scale;
                     
                     // 3. ★★★★★★★★★★★★★★★★★★★★★★★
-                    // ★   줌 한도 설정 (최소 10%, 최대 1000%)   ★
+                    // ★   줌 한도 설정   ★
                     // ★★★★★★★★★★★★★★★★★★★★★★★
+                    double minZoom = GetMinZoom();
+                    double maxZoom = GetMaxZoom();
                     
                     // 4. (확인) 미래의 배율이 최소 한도보다 작은가?
-                    if (newScale < MIN_ZOOM)
+                    if (newScale < minZoom)
                     {
-                        // 줌 아웃 금지. 대신 최소 배율(MIN_ZOOM)에 "딱 맞춤"
-                        scale = MIN_ZOOM / matrix.M11;
+                        scale = minZoom / matrix.M11;
                     }
                     // 5. (확인) 미래의 배율이 최대 한도보다 큰가?
-                    else if (newScale > MAX_ZOOM)
+                    else if (newScale > maxZoom)
                     {
-                        // 줌 인 금지. 대신 최대 배율(MAX_ZOOM)에 "딱 맞춤"
-                        scale = MAX_ZOOM / matrix.M11;
+                        scale = maxZoom / matrix.M11;
                     }
                     // ★★★★★★★★★★★★★★★★★★★★★★★
                     
@@ -1003,11 +1035,18 @@ namespace ScreenshotDrag.Windows
                     return;
                 }
                 
-                // Shift + 휠: 좌우 스크롤
-                else if (Keyboard.Modifiers.HasFlag(ModifierKeys.Shift))
+                // 일반 휠 (수정키 없음): 세로 스크롤
+                else if (Keyboard.Modifiers == ModifierKeys.None)
                 {
+                    // ✅ 자르기 후에는 스크롤 기능 완전 비활성화
+                    if (_isCropped)
+                    {
+                        e.Handled = true;
+                        return;
+                    }
+                    
                     double delta = e.Delta * PAN_SPEED;
-                    matrix.Translate(delta, 0);
+                    matrix.Translate(0, delta);
                     ImageMatrixTransform.Matrix = matrix;
                     
                     // ★★★★★★★★★★★★★★★★★★★
@@ -1015,13 +1054,21 @@ namespace ScreenshotDrag.Windows
                     // ★★★★★★★★★★★★★★★★★★★
                     
                     e.Handled = true;
+                    return;
                 }
                 
-                // 휠만: 상하 스크롤
-                else if (Keyboard.Modifiers == ModifierKeys.None)
+                // Shift + 휠: 좌우 스크롤
+                else if (Keyboard.Modifiers.HasFlag(ModifierKeys.Shift))
                 {
+                    // ✅ 자르기 후에는 스크롤 기능 완전 비활성화
+                    if (_isCropped)
+                    {
+                        e.Handled = true;
+                        return;
+                    }
+                    
                     double delta = e.Delta * PAN_SPEED;
-                    matrix.Translate(0, delta);
+                    matrix.Translate(delta, 0);
                     ImageMatrixTransform.Matrix = matrix;
                     
                     // ★★★★★★★★★★★★★★★★★★★
@@ -1115,20 +1162,30 @@ namespace ScreenshotDrag.Windows
                 // (2-1) 핀치 줌 (ScaleAt) - 손가락을 벌리거나 오므릴 때
                 if (delta.Scale.X != 1.0 || delta.Scale.Y != 1.0)
                 {
+                    // ✅ 자르기 후에는 줌 기능 완전 비활성화
+                    if (_isCropped)
+                    {
+                        e.Handled = true;
+                        return;
+                    }
+                    
                     double scaleX = delta.Scale.X;
                     double scaleY = delta.Scale.Y;
                     
                     // 줌 한도 체크
                     double newScale = matrix.M11 * scaleX;
-                    if (newScale < MIN_ZOOM)
+                    double minZoom = GetMinZoom();
+                    double maxZoom = GetMaxZoom();
+                    
+                    if (newScale < minZoom)
                     {
-                        scaleX = MIN_ZOOM / matrix.M11;
-                        scaleY = MIN_ZOOM / matrix.M11;
+                        scaleX = minZoom / matrix.M11;
+                        scaleY = minZoom / matrix.M11;
                     }
-                    else if (newScale > MAX_ZOOM)
+                    else if (newScale > maxZoom)
                     {
-                        scaleX = MAX_ZOOM / matrix.M11;
-                        scaleY = MAX_ZOOM / matrix.M11;
+                        scaleX = maxZoom / matrix.M11;
+                        scaleY = maxZoom / matrix.M11;
                     }
 
                     // 제스처 중심(origin)을 기준으로 줌 적용
@@ -1169,12 +1226,28 @@ namespace ScreenshotDrag.Windows
                     return screenPoint; // 변환 불가 시 원본 반환
                 }
                 
+                // ✅ ImageDisplay의 Canvas 위치 오프셋 고려
+                double imageLeft = Canvas.GetLeft(ImageDisplay);
+                double imageTop = Canvas.GetTop(ImageDisplay);
+                
+                // ImageDisplay 기준 좌표로 변환 (Canvas 오프셋 제거)
+                Point imageRelativePoint = new Point(screenPoint.X - imageLeft, screenPoint.Y - imageTop);
+                
                 var matrix = ImageMatrixTransform.Matrix;
                 Matrix inverseMatrix = matrix;
                 inverseMatrix.Invert();
                 
-                // 화면 좌표를 원본 이미지 좌표로 변환
-                return inverseMatrix.Transform(screenPoint);
+                // ImageDisplay 기준 좌표를 원본 이미지 좌표로 변환
+                Point imagePoint = inverseMatrix.Transform(imageRelativePoint);
+                
+                // ✅ 디버깅 로그 (자르기 시에만)
+                if (_currentTool == "Crop")
+                {
+                    FileLogger.Log($"🔍 GetImagePoint: Screen({screenPoint.X:F2},{screenPoint.Y:F2}) -> ImageRelative({imageRelativePoint.X:F2},{imageRelativePoint.Y:F2}) -> Image({imagePoint.X:F2},{imagePoint.Y:F2})");
+                    FileLogger.Log($"🔍 ImageDisplay offset: Left={imageLeft}, Top={imageTop}, Matrix={matrix.M11:F4},{matrix.M12:F4},{matrix.M21:F4},{matrix.M22:F4},{matrix.OffsetX:F2},{matrix.OffsetY:F2}");
+                }
+                
+                return imagePoint;
             }
             catch (Exception ex)
             {
@@ -1400,12 +1473,16 @@ namespace ScreenshotDrag.Windows
             
             ApplyZoomAndPan();
             
-            // 초기 스크롤 위치를 중앙으로 설정하여 전체 이미지가 보이도록
+            // ✅ 기본값: 좌측 상단에 붙이기, 작은 이미지일 때만 여백 추가
             this.Dispatcher.BeginInvoke(new Action(() =>
             {
                 var scrollViewer = this.FindName("ImageScrollViewer") as ScrollViewer;
                 if (scrollViewer != null && _workingBitmap != null)
                 {
+                    // ✅ ScrollViewer 내용 정렬을 좌측 상단으로 설정
+                    scrollViewer.HorizontalContentAlignment = HorizontalAlignment.Left;
+                    scrollViewer.VerticalContentAlignment = VerticalAlignment.Top;
+                    
                     double availableWidth = Math.Max(this.ActualWidth - 56 - 20, 824);
                     double availableHeight = Math.Max(this.ActualHeight - 110 - 20, 620);
                     if (availableWidth <= 824 || availableHeight <= 620)
@@ -1414,29 +1491,62 @@ namespace ScreenshotDrag.Windows
                         availableHeight = 620;
                     }
                     
+                    // ScrollViewer의 실제 뷰포트 크기 사용
+                    double viewportWidth = scrollViewer.ViewportWidth > 0 ? scrollViewer.ViewportWidth : availableWidth;
+                    double viewportHeight = scrollViewer.ViewportHeight > 0 ? scrollViewer.ViewportHeight : availableHeight;
+                    
+                    // ✅ _workingBitmap의 실제 크기 사용 (EditorCanvas 크기 확인)
                     double scaledWidth = _workingBitmap.Width * _zoomLevel;
                     double scaledHeight = _workingBitmap.Height * _zoomLevel;
                     
-                    // ScrollViewer를 중앙으로 스크롤 (이미지가 중앙에 보이도록)
-                    if (scaledWidth < availableWidth)
+                    // EditorCanvas의 실제 크기 확인 (레이아웃 업데이트 후)
+                    EditorCanvas.UpdateLayout();
+                    if (EditorCanvas.ActualWidth > 0 && EditorCanvas.ActualHeight > 0)
                     {
-                        scrollViewer.ScrollToHorizontalOffset(Math.Max(0, (availableWidth - scaledWidth) / 2));
+                        scaledWidth = EditorCanvas.ActualWidth;
+                        scaledHeight = EditorCanvas.ActualHeight;
                     }
                     else
                     {
-                        scrollViewer.ScrollToHorizontalOffset(0);
+                        // EditorCanvas 크기가 없으면 CanvasContainer 확인
+                        var canvasContainerCheck = this.FindName("CanvasContainer") as Grid;
+                        if (canvasContainerCheck != null)
+                        {
+                            canvasContainerCheck.UpdateLayout();
+                            if (canvasContainerCheck.ActualWidth > 0 && canvasContainerCheck.ActualHeight > 0)
+                            {
+                                scaledWidth = canvasContainerCheck.ActualWidth;
+                                scaledHeight = canvasContainerCheck.ActualHeight;
+                            }
+                        }
                     }
                     
-                    if (scaledHeight < availableHeight)
+                    // ✅ 작은 이미지일 때 여백 추가 (최소 20px 여백)
+                    const double MIN_MARGIN = 20;
+                    var canvasContainer = this.FindName("CanvasContainer") as Grid;
+                    if (canvasContainer != null)
                     {
-                        scrollViewer.ScrollToVerticalOffset(Math.Max(0, (availableHeight - scaledHeight) / 2));
-                    }
-                    else
-                    {
-                        scrollViewer.ScrollToVerticalOffset(0);
+                        if (scaledWidth < viewportWidth - MIN_MARGIN * 2)
+                        {
+                            // 작은 이미지: 좌측 상단에 붙이되 여백 추가
+                            canvasContainer.Margin = new Thickness(MIN_MARGIN, MIN_MARGIN, 0, 0);
+                        }
+                        else
+                        {
+                            // 큰 이미지: 여백 없이 좌측 상단에 붙이기
+                            canvasContainer.Margin = new Thickness(0);
+                        }
+                        canvasContainer.HorizontalAlignment = HorizontalAlignment.Left;
+                        canvasContainer.VerticalAlignment = VerticalAlignment.Top;
+                        canvasContainer.UpdateLayout();
                     }
                     
-                    System.Diagnostics.Debug.WriteLine($"📍 Initial scroll position centered: H={(scaledWidth < availableWidth ? (availableWidth - scaledWidth) / 2 : 0):F0}, V={(scaledHeight < availableHeight ? (availableHeight - scaledHeight) / 2 : 0):F0}");
+                    // ✅ 항상 좌측 상단부터 시작 (스크롤 위치 0, 0)
+                    scrollViewer.ScrollToHorizontalOffset(0);
+                    scrollViewer.ScrollToVerticalOffset(0);
+                    
+                    System.Diagnostics.Debug.WriteLine($"📍 ResetZoomAndPan: WorkingBitmap={_workingBitmap.Width}x{_workingBitmap.Height}, Zoom={_zoomLevel:F4}, Viewport: {viewportWidth}x{viewportHeight}, Scaled: {scaledWidth}x{scaledHeight}, Position: Left-Top");
+                    FileLogger.Log($"📍 ResetZoomAndPan: WorkingBitmap={_workingBitmap.Width}x{_workingBitmap.Height}, Zoom={_zoomLevel:F4}, Viewport: {viewportWidth}x{viewportHeight}, Scaled: {scaledWidth}x{scaledHeight}, Position: Left-Top (small image margin: {scaledWidth < viewportWidth - MIN_MARGIN * 2})");
                 }
             }), System.Windows.Threading.DispatcherPriority.Loaded);
         }
@@ -2977,6 +3087,8 @@ namespace ScreenshotDrag.Windows
         
         private void EditorCanvas_MouseLeftButtonUp(object sender, MouseButtonEventArgs e)
         {
+            FileLogger.Log($"🎨 [MouseUp] 이벤트 발생 - Tool: {_currentTool}, _isDrawing: {_isDrawing}, _isPanning: {_isPanning}");
+            
             // 팬 기능 종료
             if (_isPanning)
             {
@@ -2991,7 +3103,10 @@ namespace ScreenshotDrag.Windows
             
             // 편집 도구 기능
             if (!_isDrawing)
+            {
+                FileLogger.Log($"❌ [MouseUp] _isDrawing이 false이므로 종료. Tool: {_currentTool}");
                 return;
+            }
             
             _isDrawing = false;
             
@@ -3086,6 +3201,7 @@ namespace ScreenshotDrag.Windows
             // 블러/모자이크는 사각형을 캔버스에 추가하지 않고 바로 이미지에 적용
             if (_currentTool == "Mosaic" || _currentTool == "Blur")
             {
+                FileLogger.Log($"✅ [MouseUp] 모자이크/블러 적용 시작 - startPoint: ({_startPoint.X:F1}, {_startPoint.Y:F1}), endPoint: ({_endPoint.X:F1}, {_endPoint.Y:F1})");
                 ApplyEffectToImage();
                 _currentShape = null;
                 return;
@@ -3135,9 +3251,12 @@ namespace ScreenshotDrag.Windows
                 double width = Math.Abs(_endPoint.X - _startPoint.X);
                 double height = Math.Abs(_endPoint.Y - _startPoint.Y);
                 
-                // 최소 크기 보장
-                if (width < 5) width = 5;
-                if (height < 5) height = 5;
+                // ✅ 최소 크기 체크: 10픽셀 미만이면 사각형 생성하지 않음
+                if (width < 10 || height < 10)
+                {
+                    _currentShape = null;
+                    return;
+                }
                 
                 // ✅ 이미지 영역 내부로 제한
                 if (_workingBitmap != null)
@@ -3297,49 +3416,71 @@ namespace ScreenshotDrag.Windows
         
         private UIElement CreateMosaicRect(double x, double y, double width, double height)
         {
+            // ✅ 원본 이미지 좌표를 화면 좌표로 변환
+            Point screenTopLeft = GetScreenPoint(new Point(x, y));
+            Point screenBottomRight = GetScreenPoint(new Point(x + width, y + height));
+            
+            double screenWidth = Math.Abs(screenBottomRight.X - screenTopLeft.X);
+            double screenHeight = Math.Abs(screenBottomRight.Y - screenTopLeft.Y);
+            
             var rect = new System.Windows.Shapes.Rectangle
             {
-                Width = width,
-                Height = height,
+                Width = screenWidth,
+                Height = screenHeight,
                 Stroke = new SolidColorBrush(Colors.Orange),
                 StrokeThickness = 2,
                 StrokeDashArray = new DoubleCollection { 5, 5 },
                 Fill = new SolidColorBrush(Color.FromArgb(50, 255, 165, 0))
             };
             
-            Canvas.SetLeft(rect, x);
-            Canvas.SetTop(rect, y);
+            Canvas.SetLeft(rect, screenTopLeft.X);
+            Canvas.SetTop(rect, screenTopLeft.Y);
             
             return rect;
         }
         
         private UIElement CreateBlurRect(double x, double y, double width, double height)
         {
+            // ✅ 원본 이미지 좌표를 화면 좌표로 변환
+            Point screenTopLeft = GetScreenPoint(new Point(x, y));
+            Point screenBottomRight = GetScreenPoint(new Point(x + width, y + height));
+            
+            double screenWidth = Math.Abs(screenBottomRight.X - screenTopLeft.X);
+            double screenHeight = Math.Abs(screenBottomRight.Y - screenTopLeft.Y);
+            
             var rect = new System.Windows.Shapes.Rectangle
             {
-                Width = width,
-                Height = height,
-                Stroke = new SolidColorBrush(Colors.Blue),
+                Width = screenWidth,
+                Height = screenHeight,
+                Stroke = new SolidColorBrush(Colors.DarkOrange),
                 StrokeThickness = 2,
                 StrokeDashArray = new DoubleCollection { 5, 5 },
-                Fill = new SolidColorBrush(Color.FromArgb(50, 0, 0, 255))
+                Fill = new SolidColorBrush(Color.FromArgb(50, 255, 140, 0))
             };
             
-            Canvas.SetLeft(rect, x);
-            Canvas.SetTop(rect, y);
+            Canvas.SetLeft(rect, screenTopLeft.X);
+            Canvas.SetTop(rect, screenTopLeft.Y);
             
             return rect;
         }
         
         private void ApplyEffectToImage()
         {
+            FileLogger.Log($"🎯 [ApplyEffectToImage] 시작 - Tool: {_currentTool}");
+            
             int x = (int)Math.Min(_startPoint.X, _endPoint.X);
             int y = (int)Math.Min(_startPoint.Y, _endPoint.Y);
             int width = (int)Math.Abs(_endPoint.X - _startPoint.X);
             int height = (int)Math.Abs(_endPoint.Y - _startPoint.Y);
             
-            if (width <= 0 || height <= 0)
+            FileLogger.Log($"🎯 [ApplyEffectToImage] 계산된 크기 - x: {x}, y: {y}, width: {width}, height: {height}");
+            
+            // ✅ 최소 크기 체크: 10픽셀 미만이면 효과 적용하지 않음
+            if (width < 10 || height < 10)
+            {
+                FileLogger.Log($"❌ [ApplyEffectToImage] 크기가 너무 작음 - width: {width}, height: {height} (최소 10픽셀 필요)");
                 return;
+            }
             
             x = Math.Max(0, Math.Min(x, _workingBitmap.Width - 1));
             y = Math.Max(0, Math.Min(y, _workingBitmap.Height - 1));
@@ -3348,38 +3489,128 @@ namespace ScreenshotDrag.Windows
             
             if (_currentTool == "Mosaic")
             {
+                FileLogger.Log($"🎯 [ApplyEffectToImage] 모자이크 적용 시작 - x: {x}, y: {y}, width: {width}, height: {height}");
                 ApplyMosaic(x, y, width, height);
+                FileLogger.Log($"✅ [ApplyEffectToImage] 모자이크 적용 완료");
             }
             else if (_currentTool == "Blur")
             {
+                FileLogger.Log($"🎯 [ApplyEffectToImage] 블러 적용 시작 - x: {x}, y: {y}, width: {width}, height: {height}");
                 ApplyBlur(x, y, width, height);
+                FileLogger.Log($"✅ [ApplyEffectToImage] 블러 적용 완료");
             }
             
-            LoadImage();
+            // ✅ 메모리 비트맵에서 직접 이미지 반영 (파일에서 다시 로드하지 않음)
+            FileLogger.Log($"🔄 [ApplyEffectToImage] 이미지 새로고침 시작");
+            RefreshImageFromWorkingBitmap();
+            FileLogger.Log($"✅ [ApplyEffectToImage] 이미지 새로고침 완료");
+        }
+        
+        /// <summary>
+        /// _workingBitmap을 ImageDisplay에 직접 반영 (파일에서 다시 로드하지 않음)
+        /// </summary>
+        private void RefreshImageFromWorkingBitmap()
+        {
+            if (_workingBitmap == null) return;
+            
+            try
+            {
+                // 원본 이미지 크기 그대로 사용 (리사이즈하지 않음 - 화질 유지)
+                using (var memory = new MemoryStream())
+                {
+                    _workingBitmap.Save(memory, ImageFormat.Png);
+                    memory.Position = 0;
+                    
+                    var bitmapImage = new BitmapImage();
+                    bitmapImage.BeginInit();
+                    bitmapImage.StreamSource = memory;
+                    bitmapImage.CacheOption = BitmapCacheOption.OnLoad;
+                    bitmapImage.EndInit();
+                    bitmapImage.Freeze();
+                    
+                    ImageDisplay.Source = bitmapImage;
+                    // ImageDisplay를 원본 이미지 크기로 설정
+                    ImageDisplay.Width = _workingBitmap.Width;
+                    ImageDisplay.Height = _workingBitmap.Height;
+                    
+                    FileLogger.Log($"✅ [RefreshImageFromWorkingBitmap] 이미지 반영 완료: {_workingBitmap.Width}x{_workingBitmap.Height}");
+                }
+            }
+            catch (Exception ex)
+            {
+                FileLogger.Log($"❌ [RefreshImageFromWorkingBitmap] 오류: {ex.Message}");
+            }
         }
         
         private void ApplyMosaic(int x, int y, int width, int height)
         {
-            if (_workingBitmap == null) return;
+            FileLogger.Log($"🔧 [ApplyMosaic] 시작 - x: {x}, y: {y}, width: {width}, height: {height}");
+            
+            if (_workingBitmap == null)
+            {
+                FileLogger.Log($"❌ [ApplyMosaic] _workingBitmap이 null입니다");
+                return;
+            }
+            
+            FileLogger.Log($"🔧 [ApplyMosaic] _workingBitmap 크기: {_workingBitmap.Width}x{_workingBitmap.Height}, PixelFormat: {_workingBitmap.PixelFormat}");
+            
+            // ✅ 비트맵을 완전히 새로운 비트맵으로 복사 (LockBits 충돌 방지)
+            System.Drawing.Bitmap? workingCopy = null;
+            try
+            {
+                // Clone() 대신 새로운 비트맵 생성 후 Graphics로 복사 (완전한 독립 복사본)
+                workingCopy = new System.Drawing.Bitmap(_workingBitmap.Width, _workingBitmap.Height, _workingBitmap.PixelFormat);
+                using (var graphics = System.Drawing.Graphics.FromImage(workingCopy))
+                {
+                    graphics.DrawImage(_workingBitmap, 0, 0);
+                }
+                FileLogger.Log($"🔧 [ApplyMosaic] 비트맵 복사 완료 (새 비트맵 생성)");
+            }
+            catch (Exception cloneEx)
+            {
+                FileLogger.Log($"❌ [ApplyMosaic] 비트맵 복사 실패: {cloneEx.Message}\n스택: {cloneEx.StackTrace}");
+                return;
+            }
             
             int blockSize = Math.Max(1, _effectIntensity);
+            FileLogger.Log($"🔧 [ApplyMosaic] blockSize: {blockSize}, _effectIntensity: {_effectIntensity}");
             
             // LockBits를 사용하여 성능 향상 (GetPixel/SetPixel보다 훨씬 빠름)
-            var rect = new System.Drawing.Rectangle(0, 0, _workingBitmap.Width, _workingBitmap.Height);
-            var bitmapData = _workingBitmap.LockBits(rect, ImageLockMode.ReadWrite, _workingBitmap.PixelFormat);
+            var rect = new System.Drawing.Rectangle(0, 0, workingCopy.Width, workingCopy.Height);
+            FileLogger.Log($"🔧 [ApplyMosaic] LockBits 시작 - rect: {rect}");
+            
+            System.Drawing.Imaging.BitmapData bitmapData = null;
+            try
+            {
+                bitmapData = workingCopy.LockBits(rect, ImageLockMode.ReadWrite, workingCopy.PixelFormat);
+                FileLogger.Log($"🔧 [ApplyMosaic] LockBits 완료 - bitmapData: {bitmapData != null}");
+            }
+            catch (Exception lockEx)
+            {
+                FileLogger.Log($"❌ [ApplyMosaic] LockBits 실패: {lockEx.Message}\n스택: {lockEx.StackTrace}");
+                workingCopy?.Dispose();
+                return;
+            }
             
             try
             {
+                FileLogger.Log($"🔧 [ApplyMosaic] unsafe 블록 시작");
                 unsafe
                 {
                     byte* ptr = (byte*)bitmapData.Scan0;
-                    int bytesPerPixel = System.Drawing.Image.GetPixelFormatSize(_workingBitmap.PixelFormat) / 8;
+                    int bytesPerPixel = System.Drawing.Image.GetPixelFormatSize(workingCopy.PixelFormat) / 8;
                     int stride = bitmapData.Stride;
+                    
+                    FileLogger.Log($"🔧 [ApplyMosaic] bytesPerPixel: {bytesPerPixel}, stride: {stride}");
+                    
+                    int blockCount = 0;
+                    FileLogger.Log($"🔧 [ApplyMosaic] 반복문 시작 - y: {y} ~ {y + height}, x: {x} ~ {x + width}");
                     
                     for (int i = y; i < y + height; i += blockSize)
                     {
                         for (int j = x; j < x + width; j += blockSize)
                         {
+                            blockCount++;
                             int blockWidth = Math.Min(blockSize, x + width - j);
                             int blockHeight = Math.Min(blockSize, y + height - i);
                             
@@ -3393,7 +3624,7 @@ namespace ScreenshotDrag.Windows
                                     int py = i + by;
                                     int px = j + bx;
                                     
-                                    if (py < _workingBitmap.Height && px < _workingBitmap.Width)
+                                    if (py < workingCopy.Height && px < workingCopy.Width)
                                     {
                                         byte* pixel = ptr + py * stride + px * bytesPerPixel;
                                         b += pixel[0];
@@ -3418,7 +3649,7 @@ namespace ScreenshotDrag.Windows
                                         int py = i + by;
                                         int px = j + bx;
                                         
-                                        if (py < _workingBitmap.Height && px < _workingBitmap.Width)
+                                        if (py < workingCopy.Height && px < workingCopy.Width)
                                         {
                                             byte* pixel = ptr + py * stride + px * bytesPerPixel;
                                             pixel[0] = avgB;
@@ -3430,29 +3661,94 @@ namespace ScreenshotDrag.Windows
                             }
                         }
                     }
+                    
+                    FileLogger.Log($"🔧 [ApplyMosaic] 처리된 블록 수: {blockCount}");
                 }
+                FileLogger.Log($"🔧 [ApplyMosaic] unsafe 블록 완료");
+            }
+            catch (Exception ex)
+            {
+                FileLogger.Log($"❌ [ApplyMosaic] 예외 발생: {ex.Message}\n스택 트레이스: {ex.StackTrace}");
+                throw;
             }
             finally
             {
-                _workingBitmap.UnlockBits(bitmapData);
+                if (bitmapData != null && workingCopy != null)
+                {
+                    try
+                    {
+                        FileLogger.Log($"🔧 [ApplyMosaic] UnlockBits 시작");
+                        workingCopy.UnlockBits(bitmapData);
+                        FileLogger.Log($"✅ [ApplyMosaic] UnlockBits 완료");
+                    }
+                    catch (Exception unlockEx)
+                    {
+                        FileLogger.Log($"❌ [ApplyMosaic] UnlockBits 실패: {unlockEx.Message}");
+                    }
+                }
+                
+                // ✅ 복사본을 원본에 적용
+                if (workingCopy != null)
+                {
+                    try
+                    {
+                        FileLogger.Log($"🔧 [ApplyMosaic] 원본 비트맵 교체 시작");
+                        _workingBitmap?.Dispose();
+                        _workingBitmap = workingCopy;
+                        FileLogger.Log($"✅ [ApplyMosaic] 원본 비트맵 교체 완료");
+                    }
+                    catch (Exception replaceEx)
+                    {
+                        FileLogger.Log($"❌ [ApplyMosaic] 원본 비트맵 교체 실패: {replaceEx.Message}");
+                        workingCopy?.Dispose();
+                    }
+                }
+                
+                FileLogger.Log($"✅ [ApplyMosaic] 완료");
             }
         }
         
         private void ApplyBlur(int x, int y, int width, int height)
         {
-            if (_workingBitmap == null) return;
+            FileLogger.Log($"🔧 [ApplyBlur] 시작 - x: {x}, y: {y}, width: {width}, height: {height}");
+            
+            if (_workingBitmap == null)
+            {
+                FileLogger.Log($"❌ [ApplyBlur] _workingBitmap이 null입니다");
+                return;
+            }
             
             int blurSize = Math.Max(1, _effectIntensity / 3);
+            FileLogger.Log($"🔧 [ApplyBlur] blurSize: {blurSize}, _effectIntensity: {_effectIntensity}");
             
+            // ✅ 비트맵을 완전히 새로운 비트맵으로 복사 (LockBits 충돌 방지)
             System.Drawing.Bitmap? original = null;
+            System.Drawing.Bitmap? workingCopy = null;
             try
             {
-                original = (System.Drawing.Bitmap)_workingBitmap.Clone();
+                // 원본 읽기용 복사본
+                original = new System.Drawing.Bitmap(_workingBitmap.Width, _workingBitmap.Height, _workingBitmap.PixelFormat);
+                using (var graphics = System.Drawing.Graphics.FromImage(original))
+                {
+                    graphics.DrawImage(_workingBitmap, 0, 0);
+                }
+                FileLogger.Log($"🔧 [ApplyBlur] 원본 비트맵 복사 완료");
+                
+                // 작업용 복사본
+                workingCopy = new System.Drawing.Bitmap(_workingBitmap.Width, _workingBitmap.Height, _workingBitmap.PixelFormat);
+                using (var graphics = System.Drawing.Graphics.FromImage(workingCopy))
+                {
+                    graphics.DrawImage(_workingBitmap, 0, 0);
+                }
+                FileLogger.Log($"🔧 [ApplyBlur] 작업 비트맵 복사 완료");
                 
                 // LockBits를 사용하여 성능 향상
-                var rect = new System.Drawing.Rectangle(0, 0, _workingBitmap.Width, _workingBitmap.Height);
+                var rect = new System.Drawing.Rectangle(0, 0, workingCopy.Width, workingCopy.Height);
+                FileLogger.Log($"🔧 [ApplyBlur] LockBits 시작");
+                
                 var originalData = original.LockBits(rect, ImageLockMode.ReadOnly, original.PixelFormat);
-                var workingData = _workingBitmap.LockBits(rect, ImageLockMode.WriteOnly, _workingBitmap.PixelFormat);
+                var workingData = workingCopy.LockBits(rect, ImageLockMode.WriteOnly, workingCopy.PixelFormat);
+                FileLogger.Log($"🔧 [ApplyBlur] LockBits 완료");
             
                 try
                 {
@@ -3460,14 +3756,17 @@ namespace ScreenshotDrag.Windows
                     {
                         byte* originalPtr = (byte*)originalData.Scan0;
                         byte* workingPtr = (byte*)workingData.Scan0;
-                        int bytesPerPixel = System.Drawing.Image.GetPixelFormatSize(_workingBitmap.PixelFormat) / 8;
+                        int bytesPerPixel = System.Drawing.Image.GetPixelFormatSize(workingCopy.PixelFormat) / 8;
                         int stride = originalData.Stride;
+                        
+                        FileLogger.Log($"🔧 [ApplyBlur] bytesPerPixel: {bytesPerPixel}, stride: {stride}");
+                        FileLogger.Log($"🔧 [ApplyBlur] 반복문 시작 - y: {y} ~ {y + height}, x: {x} ~ {x + width}");
                         
                         for (int i = y; i < y + height; i++)
                         {
                             for (int j = x; j < x + width; j++)
                             {
-                                if (i < 0 || i >= _workingBitmap.Height || j < 0 || j >= _workingBitmap.Width)
+                                if (i < 0 || i >= workingCopy.Height || j < 0 || j >= workingCopy.Width)
                                     continue;
                                 
                                 int r = 0, g = 0, b = 0, count = 0;
@@ -3479,7 +3778,7 @@ namespace ScreenshotDrag.Windows
                                         int py = i + ky;
                                         int px = j + kx;
                                         
-                                        if (py >= 0 && py < _workingBitmap.Height && px >= 0 && px < _workingBitmap.Width)
+                                        if (py >= 0 && py < workingCopy.Height && px >= 0 && px < workingCopy.Width)
                                         {
                                             byte* pixel = originalPtr + py * stride + px * bytesPerPixel;
                                             b += pixel[0];
@@ -3503,13 +3802,46 @@ namespace ScreenshotDrag.Windows
                 }
                 finally
                 {
-                    original.UnlockBits(originalData);
-                    _workingBitmap.UnlockBits(workingData);
+                    try
+                    {
+                        FileLogger.Log($"🔧 [ApplyBlur] UnlockBits 시작");
+                        original.UnlockBits(originalData);
+                        workingCopy.UnlockBits(workingData);
+                        FileLogger.Log($"✅ [ApplyBlur] UnlockBits 완료");
+                    }
+                    catch (Exception unlockEx)
+                    {
+                        FileLogger.Log($"❌ [ApplyBlur] UnlockBits 실패: {unlockEx.Message}");
+                    }
                 }
+                
+                // ✅ 작업 복사본을 원본에 적용
+                if (workingCopy != null)
+                {
+                    try
+                    {
+                        FileLogger.Log($"🔧 [ApplyBlur] 원본 비트맵 교체 시작");
+                        _workingBitmap?.Dispose();
+                        _workingBitmap = workingCopy;
+                        workingCopy = null; // Dispose 방지
+                        FileLogger.Log($"✅ [ApplyBlur] 원본 비트맵 교체 완료");
+                    }
+                    catch (Exception replaceEx)
+                    {
+                        FileLogger.Log($"❌ [ApplyBlur] 원본 비트맵 교체 실패: {replaceEx.Message}");
+                        workingCopy?.Dispose();
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                FileLogger.Log($"❌ [ApplyBlur] 예외 발생: {ex.Message}\n스택 트레이스: {ex.StackTrace}");
             }
             finally
             {
                 original?.Dispose();
+                workingCopy?.Dispose(); // 교체되지 않은 경우에만 Dispose
+                FileLogger.Log($"✅ [ApplyBlur] 완료");
             }
         }
         
@@ -5665,6 +5997,36 @@ namespace ScreenshotDrag.Windows
                     FillOpacitySlider.Value = _fillOpacity * 100;
                 }
                 
+                // ✅ 자르기 도구: 미리보기 사각형(_currentShape)의 Fill 업데이트
+                if (_currentTool == "Crop" && _currentShape is System.Windows.Shapes.Rectangle cropRect)
+                {
+                    try
+                    {
+                        if (_currentFillBrush is SolidColorBrush sourceBrush)
+                        {
+                            var clonedBrush = new SolidColorBrush(sourceBrush.Color);
+                            clonedBrush.Opacity = _fillOpacity;
+                            cropRect.Fill = clonedBrush;
+                        }
+                        else if (_currentFillBrush == Brushes.Transparent)
+                        {
+                            cropRect.Fill = Brushes.Transparent;
+                        }
+                        else
+                        {
+                            cropRect.Fill = _currentFillBrush;
+                        }
+                        cropRect.InvalidateVisual();
+                        System.Diagnostics.Debug.WriteLine($"✅ FillColorButton_Click: Applied Fill to crop preview rectangle.");
+                        FileLogger.Log($"✅ FillColorButton_Click: Applied Fill to crop preview rectangle.");
+                    }
+                    catch (Exception ex)
+                    {
+                        System.Diagnostics.Debug.WriteLine($"❌ FillColorButton_Click: Failed to apply Fill to crop preview: {ex.Message}");
+                        FileLogger.Log($"❌ FillColorButton_Click: Failed to apply Fill to crop preview: {ex.Message}");
+                    }
+                }
+                
                 // ✅ (핵심) 활성 도형이 있으면 Fill 색상 직접 적용
                 if (_activeShape != null)
                 {
@@ -5847,6 +6209,36 @@ namespace ScreenshotDrag.Windows
                             if (FillOpacitySlider != null)
                             {
                                 FillOpacitySlider.Value = _fillOpacity * 100;
+                            }
+                            
+                            // ✅ 자르기 도구: 미리보기 사각형(_currentShape)의 Fill 업데이트
+                            if (_currentTool == "Crop" && _currentShape is System.Windows.Shapes.Rectangle cropRect)
+                            {
+                                try
+                                {
+                                    if (_currentFillBrush is SolidColorBrush sourceBrush)
+                                    {
+                                        var clonedBrush = new SolidColorBrush(sourceBrush.Color);
+                                        clonedBrush.Opacity = _fillOpacity;
+                                        cropRect.Fill = clonedBrush;
+                                    }
+                                    else if (_currentFillBrush == Brushes.Transparent)
+                                    {
+                                        cropRect.Fill = Brushes.Transparent;
+                                    }
+                                    else
+                                    {
+                                        cropRect.Fill = _currentFillBrush;
+                                    }
+                                    cropRect.InvalidateVisual();
+                                    System.Diagnostics.Debug.WriteLine($"✅ ColorPicker Fill: Applied Fill to crop preview rectangle.");
+                                    FileLogger.Log($"✅ ColorPicker Fill: Applied Fill to crop preview rectangle.");
+                                }
+                                catch (Exception ex)
+                                {
+                                    System.Diagnostics.Debug.WriteLine($"❌ ColorPicker Fill: Failed to apply Fill to crop preview: {ex.Message}");
+                                    FileLogger.Log($"❌ ColorPicker Fill: Failed to apply Fill to crop preview: {ex.Message}");
+                                }
                             }
                             
                             // ✅ (핵심) 활성 도형이 있으면 Fill 색상 직접 적용
@@ -6269,6 +6661,32 @@ namespace ScreenshotDrag.Windows
                 fillBrush.Opacity = _fillOpacity;
             }
             
+            // ✅ 자르기 도구: 미리보기 사각형(_currentShape)의 Fill 투명도 업데이트
+            if (_currentTool == "Crop" && _currentShape is System.Windows.Shapes.Rectangle cropRect)
+            {
+                try
+                {
+                    if (cropRect.Fill is SolidColorBrush cropFillBrush)
+                    {
+                        cropFillBrush.Opacity = _fillOpacity;
+                    }
+                    else if (_currentFillBrush is SolidColorBrush sourceBrush)
+                    {
+                        var clonedBrush = new SolidColorBrush(sourceBrush.Color);
+                        clonedBrush.Opacity = _fillOpacity;
+                        cropRect.Fill = clonedBrush;
+                    }
+                    cropRect.InvalidateVisual();
+                    System.Diagnostics.Debug.WriteLine($"✅ FillOpacitySlider: Applied opacity to crop preview rectangle.");
+                    FileLogger.Log($"✅ FillOpacitySlider: Applied opacity to crop preview rectangle.");
+                }
+                catch (Exception ex)
+                {
+                    System.Diagnostics.Debug.WriteLine($"❌ FillOpacitySlider: Failed to apply opacity to crop preview: {ex.Message}");
+                    FileLogger.Log($"❌ FillOpacitySlider: Failed to apply opacity to crop preview: {ex.Message}");
+                }
+            }
+            
             // ✅ (핵심) 활성 도형이 있으면 Fill 투명도 직접 적용
             if (_activeShape != null)
             {
@@ -6314,18 +6732,42 @@ namespace ScreenshotDrag.Windows
         /// </summary>
         private void StrokeWidthTextBox_TextChanged(object sender, TextChangedEventArgs e)
         {
-            if (sender is TextBox textBox && PenStrokeWidthSlider != null)
+            if (sender is TextBox textBox)
             {
                 if (int.TryParse(textBox.Text, out int value))
                 {
                     if (value >= 1 && value <= 20)
                     {
-                        // 슬라이더 업데이트 (이벤트 무한 루프 방지)
-                        PenStrokeWidthSlider.ValueChanged -= StrokeWidthSlider_ValueChanged;
-                        PenStrokeWidthSlider.Value = value;
-                        PenStrokeWidthSlider.ValueChanged += StrokeWidthSlider_ValueChanged;
-                        
                         _strokeWidth = value;
+                        
+                        // ✅ 선택된 도형이 있으면 도형의 StrokeThickness 업데이트
+                        if (_selectedRectangle != null)
+                        {
+                            _selectedRectangle.StrokeThickness = _strokeWidth;
+                            System.Diagnostics.Debug.WriteLine($"✅ Selected rectangle stroke thickness updated (from textbox) to: {_strokeWidth}");
+                            FileLogger.Log($"✅ Selected rectangle stroke thickness updated (from textbox) to: {_strokeWidth}");
+                        }
+                        
+                        // 어떤 TextBox인지 확인하여 해당 슬라이더 업데이트
+                        if (textBox.Name == "PenStrokeWidthTextBox" && PenStrokeWidthSlider != null)
+                        {
+                            // 슬라이더 업데이트 (이벤트 무한 루프 방지)
+                            PenStrokeWidthSlider.ValueChanged -= StrokeWidthSlider_ValueChanged;
+                            PenStrokeWidthSlider.Value = value;
+                            PenStrokeWidthSlider.ValueChanged += StrokeWidthSlider_ValueChanged;
+                        }
+                        else if (textBox.Name == "ShapeStrokeWidthTextBox")
+                        {
+                            var shapeWidthSlider = this.FindName("ShapeStrokeWidthSlider") as Slider;
+                            if (shapeWidthSlider != null)
+                            {
+                                // 슬라이더 업데이트 (이벤트 무한 루프 방지)
+                                shapeWidthSlider.ValueChanged -= StrokeWidthSlider_ValueChanged;
+                                shapeWidthSlider.Value = value;
+                                shapeWidthSlider.ValueChanged += StrokeWidthSlider_ValueChanged;
+                            }
+                        }
+                        
                         UpdatePenStrokePreview();
                     }
                     else
@@ -6445,12 +6887,36 @@ namespace ScreenshotDrag.Windows
         {
             _strokeWidth = e.NewValue;
             
+            // ✅ 선택된 도형이 있으면 도형의 StrokeThickness 업데이트
+            if (_selectedRectangle != null)
+            {
+                _selectedRectangle.StrokeThickness = _strokeWidth;
+                System.Diagnostics.Debug.WriteLine($"✅ Selected rectangle stroke thickness updated to: {_strokeWidth}");
+                FileLogger.Log($"✅ Selected rectangle stroke thickness updated to: {_strokeWidth}");
+            }
+            
             // ✅ TextBox 업데이트 (양방향 바인딩)
-            if (PenStrokeWidthTextBox != null)
+            // 어떤 슬라이더인지 확인하여 해당 TextBox 업데이트
+            if (sender == PenStrokeWidthSlider && PenStrokeWidthTextBox != null)
             {
                 PenStrokeWidthTextBox.TextChanged -= StrokeWidthTextBox_TextChanged; // 이벤트 무한 루프 방지
                 PenStrokeWidthTextBox.Text = $"{(int)_strokeWidth}";
                 PenStrokeWidthTextBox.TextChanged += StrokeWidthTextBox_TextChanged;
+            }
+            else
+            {
+                // ShapeStrokeWidthSlider인지 확인
+                var shapeWidthSlider = this.FindName("ShapeStrokeWidthSlider") as Slider;
+                if (sender == shapeWidthSlider || (sender is Slider slider && slider.Name == "ShapeStrokeWidthSlider"))
+                {
+                    var shapeWidthTextBox = this.FindName("ShapeStrokeWidthTextBox") as TextBox;
+                    if (shapeWidthTextBox != null)
+                    {
+                        shapeWidthTextBox.TextChanged -= StrokeWidthTextBox_TextChanged; // 이벤트 무한 루프 방지
+                        shapeWidthTextBox.Text = $"{(int)_strokeWidth}";
+                        shapeWidthTextBox.TextChanged += StrokeWidthTextBox_TextChanged;
+                    }
+                }
             }
             
             // 펜 두께 미리보기 업데이트
@@ -6918,6 +7384,88 @@ namespace ScreenshotDrag.Windows
                     _workingBitmap = previousBitmaps.working;
                     _originalBitmap = previousBitmaps.original;
                     LoadImage();
+                    
+                    // ✅ 자르기 상태 플래그 업데이트 (원본 크기와 비교)
+                    _isCropped = (_initialBitmap != null && _workingBitmap != null) &&
+                                 (_workingBitmap.Width != _initialBitmap.Width || 
+                                  _workingBitmap.Height != _initialBitmap.Height);
+                    
+                    // ✅ 비트맵 복원 후 줌/팬 초기화 및 중앙 정렬
+                    if (_isCropped)
+                    {
+                        // 자르기 상태면 자르기 후 중앙 정렬 로직 적용
+                        if (ImageMatrixTransform != null)
+                        {
+                            ImageMatrixTransform.Matrix = Matrix.Identity;
+                        }
+                        _zoomLevel = 1.0;
+                        _initialZoomLevel = 1.0;
+                        _panOffset = new Point(0, 0);
+                        _zoomCenter = new Point(0, 0);
+                        
+                        EditorCanvas.Width = _workingBitmap.Width;
+                        EditorCanvas.Height = _workingBitmap.Height;
+                        
+                        this.Dispatcher.Invoke(() =>
+                        {
+                            var scrollViewer = this.FindName("ImageScrollViewer") as ScrollViewer;
+                            if (scrollViewer != null)
+                            {
+                                scrollViewer.HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled;
+                                scrollViewer.VerticalScrollBarVisibility = ScrollBarVisibility.Disabled;
+                                scrollViewer.HorizontalContentAlignment = HorizontalAlignment.Center;
+                                scrollViewer.VerticalContentAlignment = VerticalAlignment.Center;
+                                scrollViewer.ScrollToHorizontalOffset(0);
+                                scrollViewer.ScrollToVerticalOffset(0);
+                            }
+                            
+                            var canvasContainer = this.FindName("CanvasContainer") as Grid;
+                            if (canvasContainer != null && _workingBitmap != null)
+                            {
+                                canvasContainer.Width = _workingBitmap.Width;
+                                canvasContainer.Height = _workingBitmap.Height;
+                                canvasContainer.MaxWidth = _workingBitmap.Width;
+                                canvasContainer.MaxHeight = _workingBitmap.Height;
+                                canvasContainer.MinWidth = _workingBitmap.Width;
+                                canvasContainer.MinHeight = _workingBitmap.Height;
+                                canvasContainer.HorizontalAlignment = HorizontalAlignment.Center;
+                                canvasContainer.VerticalAlignment = VerticalAlignment.Center;
+                                
+                                EditorCanvas.HorizontalAlignment = HorizontalAlignment.Left;
+                                EditorCanvas.VerticalAlignment = VerticalAlignment.Top;
+                                Canvas.SetLeft(EditorCanvas, 0);
+                                Canvas.SetTop(EditorCanvas, 0);
+                                
+                                Canvas.SetLeft(ImageDisplay, 0);
+                                Canvas.SetTop(ImageDisplay, 0);
+                            }
+                            
+                            this.UpdateLayout();
+                            if (scrollViewer != null)
+                            {
+                                scrollViewer.UpdateLayout();
+                                scrollViewer.ScrollToHorizontalOffset(0);
+                                scrollViewer.ScrollToVerticalOffset(0);
+                            }
+                            if (canvasContainer != null) canvasContainer.UpdateLayout();
+                            EditorCanvas.UpdateLayout();
+                            
+                            // 한 번 더 레이아웃 업데이트
+                            this.Dispatcher.BeginInvoke(() =>
+                            {
+                                if (scrollViewer != null)
+                                {
+                                    scrollViewer.ScrollToHorizontalOffset(0);
+                                    scrollViewer.ScrollToVerticalOffset(0);
+                                }
+                            }, System.Windows.Threading.DispatcherPriority.Loaded);
+                        }, System.Windows.Threading.DispatcherPriority.Loaded);
+                    }
+                    else
+                    {
+                        // 자르기 전 상태면 일반 초기화
+                        ResetZoomAndPan();
+                    }
                 }
                 
                 StatusText.Text = "실행 취소되었습니다.";
@@ -6963,6 +7511,88 @@ namespace ScreenshotDrag.Windows
                     _workingBitmap = nextBitmaps.working;
                     _originalBitmap = nextBitmaps.original;
                     LoadImage();
+                    
+                    // ✅ 자르기 상태 플래그 업데이트 (원본 크기와 비교)
+                    _isCropped = (_initialBitmap != null && _workingBitmap != null) &&
+                                 (_workingBitmap.Width != _initialBitmap.Width || 
+                                  _workingBitmap.Height != _initialBitmap.Height);
+                    
+                    // ✅ 비트맵 복원 후 줌/팬 초기화 및 중앙 정렬
+                    if (_isCropped)
+                    {
+                        // 자르기 상태면 자르기 후 중앙 정렬 로직 적용
+                        if (ImageMatrixTransform != null)
+                        {
+                            ImageMatrixTransform.Matrix = Matrix.Identity;
+                        }
+                        _zoomLevel = 1.0;
+                        _initialZoomLevel = 1.0;
+                        _panOffset = new Point(0, 0);
+                        _zoomCenter = new Point(0, 0);
+                        
+                        EditorCanvas.Width = _workingBitmap.Width;
+                        EditorCanvas.Height = _workingBitmap.Height;
+                        
+                        this.Dispatcher.Invoke(() =>
+                        {
+                            var scrollViewer = this.FindName("ImageScrollViewer") as ScrollViewer;
+                            if (scrollViewer != null)
+                            {
+                                scrollViewer.HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled;
+                                scrollViewer.VerticalScrollBarVisibility = ScrollBarVisibility.Disabled;
+                                scrollViewer.HorizontalContentAlignment = HorizontalAlignment.Center;
+                                scrollViewer.VerticalContentAlignment = VerticalAlignment.Center;
+                                scrollViewer.ScrollToHorizontalOffset(0);
+                                scrollViewer.ScrollToVerticalOffset(0);
+                            }
+                            
+                            var canvasContainer = this.FindName("CanvasContainer") as Grid;
+                            if (canvasContainer != null && _workingBitmap != null)
+                            {
+                                canvasContainer.Width = _workingBitmap.Width;
+                                canvasContainer.Height = _workingBitmap.Height;
+                                canvasContainer.MaxWidth = _workingBitmap.Width;
+                                canvasContainer.MaxHeight = _workingBitmap.Height;
+                                canvasContainer.MinWidth = _workingBitmap.Width;
+                                canvasContainer.MinHeight = _workingBitmap.Height;
+                                canvasContainer.HorizontalAlignment = HorizontalAlignment.Center;
+                                canvasContainer.VerticalAlignment = VerticalAlignment.Center;
+                                
+                                EditorCanvas.HorizontalAlignment = HorizontalAlignment.Left;
+                                EditorCanvas.VerticalAlignment = VerticalAlignment.Top;
+                                Canvas.SetLeft(EditorCanvas, 0);
+                                Canvas.SetTop(EditorCanvas, 0);
+                                
+                                Canvas.SetLeft(ImageDisplay, 0);
+                                Canvas.SetTop(ImageDisplay, 0);
+                            }
+                            
+                            this.UpdateLayout();
+                            if (scrollViewer != null)
+                            {
+                                scrollViewer.UpdateLayout();
+                                scrollViewer.ScrollToHorizontalOffset(0);
+                                scrollViewer.ScrollToVerticalOffset(0);
+                            }
+                            if (canvasContainer != null) canvasContainer.UpdateLayout();
+                            EditorCanvas.UpdateLayout();
+                            
+                            // 한 번 더 레이아웃 업데이트
+                            this.Dispatcher.BeginInvoke(() =>
+                            {
+                                if (scrollViewer != null)
+                                {
+                                    scrollViewer.ScrollToHorizontalOffset(0);
+                                    scrollViewer.ScrollToVerticalOffset(0);
+                                }
+                            }, System.Windows.Threading.DispatcherPriority.Loaded);
+                        }, System.Windows.Threading.DispatcherPriority.Loaded);
+                    }
+                    else
+                    {
+                        // 자르기 전 상태면 일반 초기화
+                        ResetZoomAndPan();
+                    }
                 }
                 
                 StatusText.Text = "다시 실행되었습니다.";
@@ -7020,7 +7650,137 @@ namespace ScreenshotDrag.Windows
                 _originalBitmap = (System.Drawing.Bitmap)_initialBitmap.Clone();
                 _workingBitmap = (System.Drawing.Bitmap)_initialBitmap.Clone();
                 LoadImage(); // 이미지 다시 로드
+                
+                // ✅ 이미지 로드 후 레이아웃 업데이트 보장 (비동기)
+                this.Dispatcher.BeginInvoke(() =>
+                {
+                    this.UpdateLayout();
+                    EditorCanvas.UpdateLayout();
+                    var canvasContainer = this.FindName("CanvasContainer") as Grid;
+                    if (canvasContainer != null)
+                    {
+                        canvasContainer.UpdateLayout();
+                    }
+                }, System.Windows.Threading.DispatcherPriority.Loaded);
             }
+            
+            // ✅ 자르기 상태 플래그 리셋
+            _isCropped = false;
+            
+            // ✅ 초기화 후 줌/팬 초기화 (원래 화면으로 복원)
+            ResetZoomAndPan();
+            
+            // ✅ 초기화 후 원래 위치(중앙 정렬)로 복원
+            // ResetZoomAndPan()의 Dispatcher.BeginInvoke가 완료된 후 실행되도록 더 낮은 우선순위 사용
+            this.Dispatcher.BeginInvoke(() =>
+            {
+                var scrollViewer = this.FindName("ImageScrollViewer") as ScrollViewer;
+                if (scrollViewer != null)
+                {
+                    // 스크롤바 복원 (자르기 상태에서 Disabled였던 것을 복원)
+                    scrollViewer.HorizontalScrollBarVisibility = ScrollBarVisibility.Auto;
+                    scrollViewer.VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
+                    
+                    // ✅ ScrollViewer의 내용 정렬을 좌측 상단으로 설정
+                    scrollViewer.HorizontalContentAlignment = HorizontalAlignment.Left;
+                    scrollViewer.VerticalContentAlignment = VerticalAlignment.Top;
+                }
+                
+                var canvasContainer = this.FindName("CanvasContainer") as Grid;
+                if (canvasContainer != null)
+                {
+                    // ✅ CanvasContainer도 좌측 상단 정렬로 설정
+                    canvasContainer.HorizontalAlignment = HorizontalAlignment.Left;
+                    canvasContainer.VerticalAlignment = VerticalAlignment.Top;
+                }
+                
+                // 레이아웃 강제 업데이트
+                this.UpdateLayout();
+                if (scrollViewer != null) scrollViewer.UpdateLayout();
+                if (canvasContainer != null) canvasContainer.UpdateLayout();
+                EditorCanvas.UpdateLayout();
+            }, System.Windows.Threading.DispatcherPriority.ContextIdle);
+            
+            // ✅ ResetZoomAndPan() 완료 후 좌측 상단 정렬 재확인
+            this.Dispatcher.BeginInvoke(() =>
+            {
+                var scrollViewer = this.FindName("ImageScrollViewer") as ScrollViewer;
+                if (scrollViewer != null && _workingBitmap != null)
+                {
+                    // ✅ ScrollViewer 내용 정렬을 좌측 상단으로 재확인
+                    scrollViewer.HorizontalContentAlignment = HorizontalAlignment.Left;
+                    scrollViewer.VerticalContentAlignment = VerticalAlignment.Top;
+                    
+                    // 사용 가능한 영역 계산
+                    double windowWidth = this.ActualWidth > 0 ? this.ActualWidth : 900;
+                    double windowHeight = this.ActualHeight > 0 ? this.ActualHeight : 750;
+                    double availableWidth = Math.Max(windowWidth - 56 - 20, 824);
+                    double availableHeight = Math.Max(windowHeight - 110 - 20, 620);
+                    if (availableWidth <= 824 || availableHeight <= 620)
+                    {
+                        availableWidth = 824;
+                        availableHeight = 620;
+                    }
+                    
+                    // ScrollViewer의 실제 뷰포트 크기 가져오기
+                    double viewportWidth = scrollViewer.ViewportWidth > 0 ? scrollViewer.ViewportWidth : availableWidth;
+                    double viewportHeight = scrollViewer.ViewportHeight > 0 ? scrollViewer.ViewportHeight : availableHeight;
+                    
+                    // ✅ EditorCanvas의 실제 크기 확인 (레이아웃 업데이트 후)
+                    EditorCanvas.UpdateLayout();
+                    double containerWidth = _workingBitmap.Width * _zoomLevel;
+                    double containerHeight = _workingBitmap.Height * _zoomLevel;
+                    
+                    if (EditorCanvas.ActualWidth > 0 && EditorCanvas.ActualHeight > 0)
+                    {
+                        containerWidth = EditorCanvas.ActualWidth;
+                        containerHeight = EditorCanvas.ActualHeight;
+                    }
+                    else
+                    {
+                        // EditorCanvas 크기가 없으면 CanvasContainer 확인
+                        var canvasContainer = this.FindName("CanvasContainer") as Grid;
+                        if (canvasContainer != null)
+                        {
+                            canvasContainer.UpdateLayout();
+                            if (canvasContainer.ActualWidth > 0 && canvasContainer.ActualHeight > 0)
+                            {
+                                containerWidth = canvasContainer.ActualWidth;
+                                containerHeight = canvasContainer.ActualHeight;
+                            }
+                        }
+                    }
+                    
+                    // ✅ 작은 이미지일 때 여백 추가 (최소 20px 여백)
+                    const double MIN_MARGIN = 20;
+                    var canvasContainer2 = this.FindName("CanvasContainer") as Grid;
+                    if (canvasContainer2 != null)
+                    {
+                        if (containerWidth < viewportWidth - MIN_MARGIN * 2)
+                        {
+                            // 작은 이미지: 좌측 상단에 붙이되 여백 추가
+                            canvasContainer2.Margin = new Thickness(MIN_MARGIN, MIN_MARGIN, 0, 0);
+                        }
+                        else
+                        {
+                            // 큰 이미지: 여백 없이 좌측 상단에 붙이기
+                            canvasContainer2.Margin = new Thickness(0);
+                        }
+                        canvasContainer2.HorizontalAlignment = HorizontalAlignment.Left;
+                        canvasContainer2.VerticalAlignment = VerticalAlignment.Top;
+                        canvasContainer2.UpdateLayout();
+                    }
+                    
+                    // ✅ 항상 좌측 상단부터 시작 (스크롤 위치 0, 0)
+                    scrollViewer.ScrollToHorizontalOffset(0);
+                    scrollViewer.ScrollToVerticalOffset(0);
+                    
+                    scrollViewer.UpdateLayout();
+                    this.UpdateLayout();
+                    
+                    FileLogger.Log($"📍 Clear: WorkingBitmap={_workingBitmap.Width}x{_workingBitmap.Height}, Zoom={_zoomLevel:F4}, Viewport: {viewportWidth}x{viewportHeight}, Container: {containerWidth}x{containerHeight}, Position: Left-Top (small image margin: {containerWidth < viewportWidth - MIN_MARGIN * 2})");
+                }
+            }, System.Windows.Threading.DispatcherPriority.Loaded);
             
             // ✅ 도구 선택도 기본값으로 리셋 (Pen 도구로, 기본 색상/두께로)
             SetDefaultToolAndColor();
@@ -7467,36 +8227,50 @@ namespace ScreenshotDrag.Windows
         
         private UIElement CreateCropRect(double x, double y, double width, double height)
         {
+            // ✅ 원본 이미지 좌표를 화면 좌표로 변환
+            Point screenTopLeft = GetScreenPoint(new Point(x, y));
+            Point screenBottomRight = GetScreenPoint(new Point(x + width, y + height));
+            
+            double screenWidth = Math.Abs(screenBottomRight.X - screenTopLeft.X);
+            double screenHeight = Math.Abs(screenBottomRight.Y - screenTopLeft.Y);
+            
             var rect = new System.Windows.Shapes.Rectangle
             {
-                Width = width,
-                Height = height,
-                Stroke = new SolidColorBrush(Colors.Blue),
+                Width = screenWidth,
+                Height = screenHeight,
+                Stroke = new SolidColorBrush(Colors.Red), // 붉은 계열로 변경
                 StrokeThickness = 2,
                 StrokeDashArray = new DoubleCollection { 5, 5 },
-                Fill = new SolidColorBrush(Color.FromArgb(30, 0, 0, 255))
+                Fill = new SolidColorBrush(Color.FromArgb(30, 255, 0, 0)) // 붉은 계열 반투명
             };
             
-            Canvas.SetLeft(rect, x);
-            Canvas.SetTop(rect, y);
+            Canvas.SetLeft(rect, screenTopLeft.X);
+            Canvas.SetTop(rect, screenTopLeft.Y);
             
             return rect;
         }
         
         private UIElement CreateTextRect(double x, double y, double width, double height)
         {
+            // ✅ 원본 이미지 좌표를 화면 좌표로 변환
+            Point screenTopLeft = GetScreenPoint(new Point(x, y));
+            Point screenBottomRight = GetScreenPoint(new Point(x + width, y + height));
+            
+            double screenWidth = Math.Abs(screenBottomRight.X - screenTopLeft.X);
+            double screenHeight = Math.Abs(screenBottomRight.Y - screenTopLeft.Y);
+            
             var rect = new System.Windows.Shapes.Rectangle
             {
-                Width = width,
-                Height = height,
+                Width = screenWidth,
+                Height = screenHeight,
                 Stroke = new SolidColorBrush(Color.FromArgb(150, 59, 130, 246)), // 반투명 파란색
                 StrokeThickness = 2,
                 StrokeDashArray = new DoubleCollection { 5, 5 },
                 Fill = new SolidColorBrush(Color.FromArgb(20, 59, 130, 246)) // 매우 연한 파란색
             };
             
-            Canvas.SetLeft(rect, x);
-            Canvas.SetTop(rect, y);
+            Canvas.SetLeft(rect, screenTopLeft.X);
+            Canvas.SetTop(rect, screenTopLeft.Y);
             
             return rect;
         }
@@ -7506,33 +8280,32 @@ namespace ScreenshotDrag.Windows
         {
             try
             {
-                // 캔버스 좌표를 이미지 좌표로 변환
-                double canvasX = Math.Min(_startPoint.X, _endPoint.X);
-                double canvasY = Math.Min(_startPoint.Y, _endPoint.Y);
-                double canvasWidth = Math.Abs(_endPoint.X - _startPoint.X);
-                double canvasHeight = Math.Abs(_endPoint.Y - _startPoint.Y);
+                // ✅ _startPoint와 _endPoint는 이미 원본 이미지 좌표로 변환된 상태
+                // (GetImagePoint()를 통해 변환됨)
+                double imageX = Math.Min(_startPoint.X, _endPoint.X);
+                double imageY = Math.Min(_startPoint.Y, _endPoint.Y);
+                double imageWidth = Math.Abs(_endPoint.X - _startPoint.X);
+                double imageHeight = Math.Abs(_endPoint.Y - _startPoint.Y);
                 
-                if (canvasWidth <= 10 || canvasHeight <= 10)
+                if (imageWidth <= 10 || imageHeight <= 10)
                 {
                     if (StatusText != null)
                         StatusText.Text = "자르기 영역이 너무 작습니다.";
                     return;
                 }
                 
-                // 캔버스 크기와 이미지 크기의 비율 계산 (_workingBitmap 기준)
-                double scaleX = _workingBitmap.Width / EditorCanvas.Width;
-                double scaleY = _workingBitmap.Height / EditorCanvas.Height;
+                // 정수 좌표로 변환 (픽셀 단위 정확도)
+                int x = (int)Math.Round(imageX);
+                int y = (int)Math.Round(imageY);
+                int width = (int)Math.Round(imageWidth);
+                int height = (int)Math.Round(imageHeight);
                 
-                // 이미지 좌표로 변환
-                int x = (int)(canvasX * scaleX);
-                int y = (int)(canvasY * scaleY);
-                int width = (int)(canvasWidth * scaleX);
-                int height = (int)(canvasHeight * scaleY);
+                FileLogger.Log($"✂️ Crop: StartPoint({_startPoint.X:F2},{_startPoint.Y:F2}), EndPoint({_endPoint.X:F2},{_endPoint.Y:F2})");
+                FileLogger.Log($"✂️ Crop: Image coordinates ({imageX:F2},{imageY:F2} {imageWidth:F2}x{imageHeight:F2}) -> Pixel ({x},{y} {width}x{height})");
+                FileLogger.Log($"✂️ Working bitmap size: {_workingBitmap.Width}x{_workingBitmap.Height}");
+                FileLogger.Log($"✂️ Crop bounds check: x={x}, y={y}, width={width}, height={height}, maxX={_workingBitmap.Width}, maxY={_workingBitmap.Height}");
                 
-                FileLogger.Log($"✂️ Crop: Canvas ({canvasX:F0},{canvasY:F0} {canvasWidth:F0}x{canvasHeight:F0}) -> Image ({x},{y} {width}x{height})");
-                FileLogger.Log($"✂️ Scale: {scaleX:F3}x{scaleY:F3}, Working: {_workingBitmap.Width}x{_workingBitmap.Height}, Canvas: {EditorCanvas.Width:F0}x{EditorCanvas.Height:F0}");
-                
-                // 범위 확인
+                // 범위 확인 및 클리핑
                 x = Math.Max(0, Math.Min(x, _workingBitmap.Width - 1));
                 y = Math.Max(0, Math.Min(y, _workingBitmap.Height - 1));
                 width = Math.Min(width, _workingBitmap.Width - x);
@@ -7596,13 +8369,119 @@ namespace ScreenshotDrag.Windows
                     bitmapImage.Freeze();
                     
                     ImageDisplay.Source = bitmapImage;
+                    ImageDisplay.Width = _workingBitmap.Width;
+                    ImageDisplay.Height = _workingBitmap.Height;
                 }
                 
-                // 캔버스 크기 조정
+                // ✅ 자르기 상태 플래그 설정
+                _isCropped = true;
+                
+                // ✅ 자르기 후 줌/팬 완전 초기화
+                if (ImageMatrixTransform != null)
+                {
+                    ImageMatrixTransform.Matrix = Matrix.Identity;
+                }
+                _zoomLevel = 1.0;
+                _initialZoomLevel = 1.0;
+                _panOffset = new Point(0, 0);
+                _zoomCenter = new Point(0, 0);
+                
+                // ✅ 캔버스 크기 조정 및 중앙 정렬
                 EditorCanvas.Width = _workingBitmap.Width;
                 EditorCanvas.Height = _workingBitmap.Height;
                 
-                UpdateCanvasSize();
+                // 즉시 레이아웃 업데이트
+                this.Dispatcher.Invoke(() =>
+                {
+                    // 창 크기에서 사용 가능한 영역 계산
+                    double windowWidth = this.ActualWidth > 0 ? this.ActualWidth : 900;
+                    double windowHeight = this.ActualHeight > 0 ? this.ActualHeight : 750;
+                    const double MARGIN_RIGHT = 56;
+                    const double MARGIN_TOP = 50;
+                    const double MARGIN_BOTTOM = 60;
+                    const double MARGIN_PADDING = 10;
+                    
+                    double availableWidth = windowWidth - MARGIN_RIGHT - MARGIN_PADDING;
+                    double availableHeight = windowHeight - MARGIN_TOP - MARGIN_BOTTOM - MARGIN_PADDING;
+                    
+                    // ✅ 스크롤 완전 비활성화
+                    var scrollViewer = this.FindName("ImageScrollViewer") as ScrollViewer;
+                    if (scrollViewer != null)
+                    {
+                        scrollViewer.HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled;
+                        scrollViewer.VerticalScrollBarVisibility = ScrollBarVisibility.Disabled;
+                        scrollViewer.HorizontalContentAlignment = HorizontalAlignment.Center;
+                        scrollViewer.VerticalContentAlignment = VerticalAlignment.Center;
+                        scrollViewer.ScrollToHorizontalOffset(0);
+                        scrollViewer.ScrollToVerticalOffset(0);
+                    }
+                    
+                    // CanvasContainer를 이미지 크기로 설정하고 중앙 정렬
+                    var canvasContainer = this.FindName("CanvasContainer") as Grid;
+                    if (canvasContainer != null && _workingBitmap != null)
+                    {
+                        // CanvasContainer를 명확하게 중앙 정렬
+                        canvasContainer.Width = _workingBitmap.Width;
+                        canvasContainer.Height = _workingBitmap.Height;
+                        canvasContainer.MaxWidth = _workingBitmap.Width;
+                        canvasContainer.MaxHeight = _workingBitmap.Height;
+                        canvasContainer.MinWidth = _workingBitmap.Width;
+                        canvasContainer.MinHeight = _workingBitmap.Height;
+                        canvasContainer.HorizontalAlignment = HorizontalAlignment.Center;
+                        canvasContainer.VerticalAlignment = VerticalAlignment.Center;
+                        
+                        // EditorCanvas도 명확하게 위치 설정
+                        EditorCanvas.HorizontalAlignment = HorizontalAlignment.Left;
+                        EditorCanvas.VerticalAlignment = VerticalAlignment.Top;
+                        Canvas.SetLeft(EditorCanvas, 0);
+                        Canvas.SetTop(EditorCanvas, 0);
+                        
+                        // ImageDisplay도 명확하게 위치 설정
+                        Canvas.SetLeft(ImageDisplay, 0);
+                        Canvas.SetTop(ImageDisplay, 0);
+                    }
+                    
+                    // 레이아웃 강제 업데이트 (여러 번 호출하여 확실히 적용)
+                    this.UpdateLayout();
+                    if (scrollViewer != null)
+                    {
+                        scrollViewer.UpdateLayout();
+                        scrollViewer.ScrollToHorizontalOffset(0);
+                        scrollViewer.ScrollToVerticalOffset(0);
+                    }
+                    if (canvasContainer != null)
+                    {
+                        canvasContainer.UpdateLayout();
+                    }
+                    EditorCanvas.UpdateLayout();
+                    
+                    // 한 번 더 레이아웃 업데이트 (중앙 정렬 확실히 적용)
+                    this.Dispatcher.BeginInvoke(() =>
+                    {
+                        if (scrollViewer != null)
+                        {
+                            scrollViewer.ScrollToHorizontalOffset(0);
+                            scrollViewer.ScrollToVerticalOffset(0);
+                            
+                            // ScrollViewer의 내용 정렬 재확인
+                            scrollViewer.HorizontalContentAlignment = HorizontalAlignment.Center;
+                            scrollViewer.VerticalContentAlignment = VerticalAlignment.Center;
+                        }
+                        
+                        if (canvasContainer != null && _workingBitmap != null)
+                        {
+                            // CanvasContainer 정렬 재확인
+                            canvasContainer.HorizontalAlignment = HorizontalAlignment.Center;
+                            canvasContainer.VerticalAlignment = VerticalAlignment.Center;
+                            canvasContainer.UpdateLayout();
+                        }
+                        
+                        // 최종 레이아웃 업데이트
+                        this.UpdateLayout();
+                    }, System.Windows.Threading.DispatcherPriority.Loaded);
+                    
+                    FileLogger.Log($"✅ Crop: Image centered, scroll disabled. Size: {_workingBitmap.Width}x{_workingBitmap.Height}");
+                }, System.Windows.Threading.DispatcherPriority.Loaded);
                 
                 if (ImageSizeText != null)
                 {
@@ -7613,12 +8492,49 @@ namespace ScreenshotDrag.Windows
                     StatusText.Text = $"이미지가 {width}x{height}로 잘렸습니다.";
                 
                 FileLogger.Log($"✅ Image cropped successfully to {width}x{height}");
+                
+                // ✅ 자르기 완료 후 도구 자동 해제 (1회용)
+                this.Dispatcher.BeginInvoke(() =>
+                {
+                    // 모든 도구 버튼 하이라이트 제거
+                    UnhighlightAllTools();
+                    
+                    // 기본 도구(Pen)로 변경
+                    _currentTool = "Pen";
+                    
+                    // Pen 도구 버튼 하이라이트
+                    if (PenGroupButton != null)
+                    {
+                        PenGroupButton.Background = new SolidColorBrush(Color.FromRgb(227, 242, 253));
+                        PenGroupButton.BorderBrush = new SolidColorBrush(Color.FromRgb(59, 130, 246));
+                        PenGroupButton.BorderThickness = new Thickness(3);
+                    }
+                    
+                    // 속성 패널 업데이트
+                    UpdatePropertiesPanel();
+                    
+                    FileLogger.Log($"✅ Crop tool automatically deselected after crop completion");
+                }, System.Windows.Threading.DispatcherPriority.Loaded);
             }
             catch (Exception ex)
             {
                 FileLogger.Log($"❌ Crop error: {ex.Message}\n{ex.StackTrace}");
                 if (StatusText != null)
                     StatusText.Text = "자르기 중 오류가 발생했습니다.";
+                    
+                // ✅ 오류 발생 시에도 도구 해제
+                this.Dispatcher.BeginInvoke(() =>
+                {
+                    UnhighlightAllTools();
+                    _currentTool = "Pen";
+                    if (PenGroupButton != null)
+                    {
+                        PenGroupButton.Background = new SolidColorBrush(Color.FromRgb(227, 242, 253));
+                        PenGroupButton.BorderBrush = new SolidColorBrush(Color.FromRgb(59, 130, 246));
+                        PenGroupButton.BorderThickness = new Thickness(3);
+                    }
+                    UpdatePropertiesPanel();
+                }, System.Windows.Threading.DispatcherPriority.Loaded);
             }
         }
         
