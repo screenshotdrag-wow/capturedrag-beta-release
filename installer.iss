@@ -2,7 +2,7 @@
 ; 베타 테스트용 설치 프로그램
 
 #define MyAppName "ScreenshotDrag"
-#define MyAppVersion "beta 1.0"
+#define MyAppVersion "beta 1.1"
 #define MyAppPublisher "ScreenshotDrag Team"
 #define MyAppURL "https://screenshotdrag.com"
 #define MyAppExeName "CaptureDrag.exe"
@@ -24,7 +24,7 @@ AllowNoIcons=yes
 LicenseFile=LICENSE.txt
 InfoBeforeFile=INSTALL_INFO.txt
 OutputDir=installer
-OutputBaseFilename=ScreenshotDrag-Setup-Beta-1.0
+OutputBaseFilename=ScreenshotDrag-Setup-Beta-1.1
 SetupIconFile=appicon10.ico
 Compression=lzma
 SolidCompression=yes
@@ -37,6 +37,9 @@ VersionInfoVersion={#MyAppVersion}
 VersionInfoCompany={#MyAppPublisher}
 VersionInfoDescription={#MyAppName} 설치 프로그램
 VersionInfoCopyright=Copyright (C) 2024 {#MyAppPublisher}
+
+; 이전 버전 자동 제거
+UninstallPreviousVersion=true
 
 ; 설치 로그 파일 생성
 SetupLogging=yes
@@ -90,7 +93,67 @@ var
   OSVersionCheckPage: TOutputProgressPage;
   DiskSpaceCheckPage: TOutputProgressPage;
 
-// 설치 시작 시 로그 파일 생성
+// 이전 버전 감지 및 제거
+function UninstallPreviousVersion(): Boolean;
+var
+  UninstallString: string;
+  UninstallExe: string;
+  ResultCode: Integer;
+begin
+  Result := False;
+  
+  // 레지스트리에서 이전 버전의 언인스톨 경로 확인
+  if RegQueryStringValue(HKLM, 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{#MyAppId}', 'UninstallString', UninstallString) then
+  begin
+    WriteLog('이전 버전 감지됨: ' + UninstallString);
+    
+    // 언인스톨 프로그램 경로 추출 (따옴표 제거)
+    UninstallExe := RemoveQuotes(UninstallString);
+    
+    if FileExists(UninstallExe) then
+    begin
+      WriteLog('이전 버전 제거 시작...');
+      
+      // 이전 버전 언인스톨 실행 (조용히 자동 제거)
+      if Exec(UninstallExe, '/SILENT /NORESTART', '', SW_HIDE, ewWaitUntilTerminated, ResultCode) then
+      begin
+        WriteLog(Format('이전 버전 제거 완료 (종료 코드: %d)', [ResultCode]));
+        
+        // 잠시 대기 (파일이 완전히 해제될 때까지)
+        Sleep(2000);
+        
+        // 설치 디렉토리가 완전히 제거되었는지 확인
+        if not DirExists(ExpandConstant('{app}')) then
+        begin
+          WriteLog('이전 버전이 완전히 제거되었습니다.');
+          Result := True;
+        end
+        else
+        begin
+          WriteLog('경고: 설치 디렉토리가 아직 남아있습니다.');
+          Result := True; // 계속 진행
+        end;
+      end
+      else
+      begin
+        WriteLog('이전 버전 제거 실패 - 계속 진행합니다.');
+        Result := True; // 실패해도 계속 진행
+      end;
+    end
+    else
+    begin
+      WriteLog('경고: 언인스톨 프로그램을 찾을 수 없습니다.');
+      Result := True;
+    end;
+  end
+  else
+  begin
+    WriteLog('이전 버전이 감지되지 않았습니다. 새 설치로 진행합니다.');
+    Result := True;
+  end;
+end;
+
+// 설치 시작 시 로그 파일 생성 및 이전 버전 제거
 function InitializeSetup(): Boolean;
 var
   LogFile: string;
@@ -108,6 +171,14 @@ begin
     FileWrite(LogHandle, Format('사용자: %s' + #13#10, [ExpandConstant('{username}')]));
     FileWrite(LogHandle, Format('설치 경로: %s' + #13#10, [ExpandConstant('{app}')]));
     FileClose(LogHandle);
+  end;
+  
+  // 이전 버전 제거
+  if not UninstallPreviousVersion() then
+  begin
+    WriteLog('이전 버전 제거 실패 또는 취소됨');
+    Result := False;
+    Exit;
   end;
   
   Result := True;
@@ -228,7 +299,7 @@ begin
   Result := True;
 end;
 
-// 설치 진행 중
+// 설치 진행 중 및 완료
 procedure CurStepChanged(CurStep: TSetupStep);
 begin
   if CurStep = ssInstall then
@@ -238,13 +309,8 @@ begin
   else if CurStep = ssPostInstall then
   begin
     WriteLog('설치 후 작업 시작');
-  end;
-end;
-
-// 설치 완료
-procedure CurStepChanged(CurStep: TSetupStep);
-begin
-  if CurStep = ssDone then
+  end
+  else if CurStep = ssDone then
   begin
     WriteLog('설치 완료');
     WriteLog(Format('설치 경로: %s', [ExpandConstant('{app}')]));
