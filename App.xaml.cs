@@ -183,6 +183,17 @@ namespace ScreenshotDrag
             }), System.Windows.Threading.DispatcherPriority.ApplicationIdle);
             
             HandleCommandLineArguments(e.Args);
+            
+            // 자동 업데이트 확인 (백그라운드에서 비동기로 실행)
+            if (ScreenshotDrag.Utils.AutoUpdater.IsAutoUpdateEnabled())
+            {
+                System.Threading.Tasks.Task.Run(async () =>
+                {
+                    // 앱 시작 후 3초 대기 (UI 초기화 완료 후)
+                    await System.Threading.Tasks.Task.Delay(3000);
+                    await ScreenshotDrag.Utils.AutoUpdater.CheckAndApplyUpdateAsync();
+                });
+            }
         }
         
         private void HandleCommandLineArguments(string[] args)

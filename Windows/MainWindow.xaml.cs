@@ -199,6 +199,9 @@ namespace ScreenshotDrag.Windows
             
             InitializeComponent();
             
+            // Set window title with version from assembly
+            SetWindowTitleWithVersion();
+            
             // Set window position immediately after InitializeComponent
             this.WindowStartupLocation = WindowStartupLocation.Manual;
             SetWindowPositionImmediate();
@@ -286,6 +289,9 @@ namespace ScreenshotDrag.Windows
             
             // Update license badge
             UpdateLicenseBadge(licenseType);
+            
+            // Update beta button visibility
+            UpdateBetaButtonVisibility(licenseType);
             
             // Initialize capture count display
             UpdateCaptureCountDisplay();
@@ -7554,6 +7560,34 @@ namespace ScreenshotDrag.Windows
 
         #region Window Position Methods
         
+        /// <summary>
+        /// Sets the window title with version information from assembly.
+        /// </summary>
+        private void SetWindowTitleWithVersion()
+        {
+            try
+            {
+                var assembly = System.Reflection.Assembly.GetExecutingAssembly();
+                var version = assembly.GetName().Version;
+                if (version != null)
+                {
+                    // Format: "Capture Drag beta 1.0" or "Capture Drag v1.0.0"
+                    var versionString = $"beta {version.Major}.{version.Minor}";
+                    this.Title = $"Capture Drag {versionString}";
+                    System.Diagnostics.Debug.WriteLine($"📌 Window title set to: {this.Title}");
+                }
+                else
+                {
+                    this.Title = "Capture Drag";
+                }
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"⚠️ Failed to set window title with version: {ex.Message}");
+                this.Title = "Capture Drag";
+            }
+        }
+
         private void SetWindowPositionImmediate()
         {
             // Set position immediately in constructor using both WPF properties and Windows API
@@ -8659,6 +8693,7 @@ namespace ScreenshotDrag.Windows
                 // Update UI elements
                 UpdateAppTitleStyle(licenseType);
                 UpdateLicenseBadge(licenseType);
+                UpdateBetaButtonVisibility(licenseType);
                 
                 // If upgraded to Pro, remove watermarks from existing images
                 if (licenseType == LicenseType.Pro)
@@ -8671,6 +8706,314 @@ namespace ScreenshotDrag.Windows
             catch (Exception ex)
             {
                 System.Diagnostics.Debug.WriteLine($"⚠️ Failed to refresh license status: {ex.Message}");
+            }
+        }
+        
+        /// <summary>
+        /// Beta 버튼 클릭: 라이선스 키 입력 다이얼로그 표시
+        /// </summary>
+        private void BetaButton_Click(object sender, RoutedEventArgs e)
+        {
+            try
+            {
+                // 라이선스 키 입력 다이얼로그 생성 (Pro 여부와 관계없이 항상 표시)
+                var inputDialog = new Window
+                {
+                    Title = "Activate Pro License",
+                    Width = 500,
+                    Height = 320,
+                    WindowStartupLocation = WindowStartupLocation.CenterOwner,
+                    Owner = this,
+                    ResizeMode = ResizeMode.NoResize,
+                    Background = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(250, 250, 250))
+                };
+
+                var stackPanel = new System.Windows.Controls.StackPanel
+                {
+                    Margin = new Thickness(25, 25, 25, 25)
+                };
+
+                // 제목과 초기화 버튼을 같은 줄에 배치
+                var titlePanel = new System.Windows.Controls.Grid
+                {
+                    Margin = new Thickness(0, 0, 0, 5)
+                };
+                titlePanel.ColumnDefinitions.Add(new System.Windows.Controls.ColumnDefinition { Width = new System.Windows.GridLength(1, System.Windows.GridUnitType.Star) });
+                titlePanel.ColumnDefinitions.Add(new System.Windows.Controls.ColumnDefinition { Width = System.Windows.GridLength.Auto });
+
+                var titleLabel = new System.Windows.Controls.TextBlock
+                {
+                    Text = "Enter License Key",
+                    FontSize = 16,
+                    FontWeight = FontWeights.Bold,
+                    VerticalAlignment = VerticalAlignment.Center
+                };
+                System.Windows.Controls.Grid.SetColumn(titleLabel, 0);
+
+                var resetButton = new System.Windows.Controls.Button
+                {
+                    Content = "🔄 Reset License",
+                    FontSize = 11,
+                    FontWeight = FontWeights.Medium,
+                    Padding = new Thickness(12, 6, 12, 6),
+                    Height = 30,
+                    Background = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(239, 68, 68)),
+                    Foreground = System.Windows.Media.Brushes.White,
+                    BorderThickness = new Thickness(0),
+                    Cursor = System.Windows.Input.Cursors.Hand,
+                    ToolTip = "Reset to Free version"
+                };
+                System.Windows.Controls.Grid.SetColumn(resetButton, 1);
+
+                // 초기화 버튼 클릭 이벤트
+                resetButton.Click += (s, args) =>
+                {
+                    var result = MessageBox.Show(
+                        "Reset license to Free version?\n\n" +
+                        "Pro license will be deactivated and watermark will appear again.",
+                        "Reset to Free",
+                        MessageBoxButton.YesNo,
+                        MessageBoxImage.Question);
+                    
+                    if (result == MessageBoxResult.Yes)
+                    {
+                        LicenseManager.ResetToFree();
+                        LicenseManager.ClearCache();
+                        
+                        MessageBox.Show(
+                            "Reset to Free version complete! 🔄\n\n" +
+                            "License has been reset to Free version.",
+                            "Reset Complete",
+                            MessageBoxButton.OK,
+                            MessageBoxImage.Information);
+                        
+                        // 라이선스 상태 새로고침
+                        RefreshLicenseStatus();
+                        
+                        inputDialog.Close();
+                    }
+                };
+
+                // 초기화 버튼 호버 효과
+                resetButton.MouseEnter += (s, args) => resetButton.Background = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(220, 38, 38));
+                resetButton.MouseLeave += (s, args) => resetButton.Background = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(239, 68, 68));
+
+                titlePanel.Children.Add(titleLabel);
+                titlePanel.Children.Add(resetButton);
+
+                var label = new System.Windows.Controls.TextBlock
+                {
+                    Text = "Format: XXXX-XXXX-XXXX-XXXX",
+                    FontSize = 12,
+                    Foreground = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(107, 114, 128)),
+                    Margin = new Thickness(0, 0, 0, 10)
+                };
+
+                var textBox = new System.Windows.Controls.TextBox
+                {
+                    FontFamily = new System.Windows.Media.FontFamily("Consolas"),
+                    FontSize = 14,
+                    Padding = new Thickness(10, 8, 10, 8),
+                    MaxLength = 20, // TRIAL-XXXX-XXXX-XXXX (20자) 또는 XXXX-XXXX-XXXX-XXXX (19자)
+                    Margin = new Thickness(0, 0, 0, 15)
+                };
+
+                // 텍스트 포맷팅 (TRIAL-XXXX-XXXX-XXXX 또는 XXXX-XXXX-XXXX-XXXX)
+                textBox.TextChanged += (s, args) =>
+                {
+                    var text = textBox.Text.Replace("-", "").ToUpper();
+                    bool isTrialKey = text.StartsWith("TRIAL");
+                    
+                    // TRIAL 키: 최대 17자리, 영구 키: 최대 16자리
+                    int maxLength = isTrialKey ? 17 : 16;
+                    if (text.Length > maxLength) text = text.Substring(0, maxLength);
+                    
+                    var formatted = "";
+                    if (isTrialKey && text.Length >= 5)
+                    {
+                        // TRIAL-XXXX-XXXX-XXXX 형식 (5-4-4-4)
+                        formatted = text.Substring(0, 5); // TRIAL
+                        for (int i = 5; i < text.Length; i++)
+                        {
+                            if ((i - 5) % 4 == 0) formatted += "-";
+                            formatted += text[i];
+                        }
+                    }
+                    else
+                    {
+                        // XXXX-XXXX-XXXX-XXXX 형식 (4-4-4-4)
+                        for (int i = 0; i < text.Length; i++)
+                        {
+                            if (i > 0 && i % 4 == 0) formatted += "-";
+                            formatted += text[i];
+                        }
+                    }
+                    
+                    if (textBox.Text != formatted)
+                    {
+                        var selection = textBox.SelectionStart;
+                        textBox.Text = formatted;
+                        textBox.SelectionStart = Math.Min(selection, formatted.Length);
+                    }
+                };
+
+                var buttonPanel = new System.Windows.Controls.StackPanel
+                {
+                    Orientation = System.Windows.Controls.Orientation.Horizontal,
+                    HorizontalAlignment = HorizontalAlignment.Right,
+                    Margin = new Thickness(0, 10, 0, 0)
+                };
+
+                var okButton = new System.Windows.Controls.Button
+                {
+                    Content = "Activate",
+                    Width = 100,
+                    Height = 35,
+                    Margin = new Thickness(0, 0, 10, 0),
+                    Background = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(59, 130, 246)),
+                    Foreground = System.Windows.Media.Brushes.White,
+                    FontWeight = FontWeights.SemiBold,
+                    BorderThickness = new Thickness(0),
+                    Cursor = System.Windows.Input.Cursors.Hand
+                };
+
+                var cancelButton = new System.Windows.Controls.Button
+                {
+                    Content = "Cancel",
+                    Width = 100,
+                    Height = 35,
+                    Background = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(243, 244, 246)),
+                    Foreground = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(107, 114, 128)),
+                    BorderThickness = new Thickness(0),
+                    Cursor = System.Windows.Input.Cursors.Hand
+                };
+
+                okButton.Click += (s, args) =>
+                {
+                    string licenseKeyInput = textBox.Text.Trim().Replace("-", "").ToUpper();
+                    bool isTrialKey = licenseKeyInput.StartsWith("TRIAL");
+                    
+                    // TRIAL 키: 17자리, 영구 키: 16자리
+                    if (isTrialKey && licenseKeyInput.Length != 17)
+                    {
+                        MessageBox.Show(
+                            "Please enter a valid trial license key.\nFormat: TRIAL-XXXX-XXXX-XXXX",
+                            "Invalid Format",
+                            MessageBoxButton.OK,
+                            MessageBoxImage.Warning);
+                        return;
+                    }
+                    else if (!isTrialKey && licenseKeyInput.Length != 16)
+                    {
+                        MessageBox.Show(
+                            "Please enter a valid license key.\nFormat: XXXX-XXXX-XXXX-XXXX\nOr: TRIAL-XXXX-XXXX-XXXX",
+                            "Invalid Format",
+                            MessageBoxButton.OK,
+                            MessageBoxImage.Warning);
+                        return;
+                    }
+                    
+                    // 하이픈 추가하여 검증
+                    string formattedKey;
+                    if (isTrialKey)
+                    {
+                        // TRIAL-XXXX-XXXX-XXXX 형식
+                        formattedKey = "TRIAL-" + licenseKeyInput.Substring(5, 4) + "-" + 
+                                      licenseKeyInput.Substring(9, 4) + "-" + 
+                                      licenseKeyInput.Substring(13, 4);
+                    }
+                    else
+                    {
+                        // XXXX-XXXX-XXXX-XXXX 형식
+                        formattedKey = "";
+                        for (int i = 0; i < licenseKeyInput.Length; i++)
+                        {
+                            if (i > 0 && i % 4 == 0) formattedKey += "-";
+                            formattedKey += licenseKeyInput[i];
+                        }
+                    }
+                    
+                    if (LicenseManager.ActivateLicense(formattedKey))
+                    {
+                        string message;
+                        string title;
+                        
+                        if (isTrialKey)
+                        {
+                            message = "🎉 Trial license activated!\n\n" +
+                                     "You now have a 20-day Pro license.\n" +
+                                     "New captures will be saved without a watermark.\n\n" +
+                                     "This license will automatically expire after 20 days.";
+                            title = "Trial License Activated";
+                        }
+                        else
+                        {
+                            message = "🎉 Pro activated!\n\n" +
+                                     "You now have a lifetime Pro license.\n" +
+                                     "New captures will be saved without a watermark.\n\n" +
+                                     "Note: Existing saved images keep their current watermark.";
+                            title = "Pro Activation – Lifetime";
+                        }
+                        
+                        MessageBox.Show(
+                            message,
+                            title,
+                            MessageBoxButton.OK,
+                            MessageBoxImage.Information);
+                        
+                        // 라이선스 상태 새로고침
+                        RefreshLicenseStatus();
+                        
+                        inputDialog.Close();
+                    }
+                    else
+                    {
+                        MessageBox.Show(
+                            "License activation failed.\n\n" +
+                            "Please check your license key and try again.",
+                            "Activation Failed",
+                            MessageBoxButton.OK,
+                            MessageBoxImage.Error);
+                    }
+                };
+
+                cancelButton.Click += (s, args) => inputDialog.Close();
+
+                // 버튼 호버 효과
+                okButton.MouseEnter += (s, args) => okButton.Background = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(37, 99, 235));
+                okButton.MouseLeave += (s, args) => okButton.Background = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(59, 130, 246));
+                cancelButton.MouseEnter += (s, args) => cancelButton.Background = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(229, 231, 235));
+                cancelButton.MouseLeave += (s, args) => cancelButton.Background = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(243, 244, 246));
+
+                buttonPanel.Children.Add(okButton);
+                buttonPanel.Children.Add(cancelButton);
+
+                stackPanel.Children.Add(titlePanel);
+                stackPanel.Children.Add(label);
+                stackPanel.Children.Add(textBox);
+                stackPanel.Children.Add(buttonPanel);
+
+                inputDialog.Content = stackPanel;
+                
+                // Enter 키로 활성화
+                textBox.KeyDown += (s, args) =>
+                {
+                    if (args.Key == System.Windows.Input.Key.Enter)
+                    {
+                        okButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    }
+                };
+                
+                inputDialog.ShowDialog();
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show(
+                    $"Failed to open license activation dialog: {ex.Message}",
+                    "Error",
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Error);
+                System.Diagnostics.Debug.WriteLine($"❌ BetaButton_Click error: {ex.Message}");
             }
         }
         
@@ -8812,6 +9155,49 @@ namespace ScreenshotDrag.Windows
             catch (Exception ex)
             {
                 System.Diagnostics.Debug.WriteLine($"⚠️ Failed to update license badge: {ex.Message}");
+            }
+        }
+        
+        /// <summary>
+        /// Beta 버튼 표시 여부 업데이트 (Pro 라이선스일 때 숨김)
+        /// </summary>
+        private void UpdateBetaButtonVisibility(LicenseType licenseType)
+        {
+            try
+            {
+                if (BetaButton == null) return;
+                
+                // Beta 버튼은 항상 표시 및 "BETA" 텍스트 유지 (Pro로 전환되어도)
+                var button = BetaButton as System.Windows.Controls.Button;
+                if (button != null)
+                {
+                    button.Visibility = Visibility.Visible;
+                    // 항상 "BETA"로 유지 (Pro로 전환되어도 변경하지 않음)
+                    button.Content = "BETA";
+                    
+                    if (licenseType == LicenseType.Pro)
+                    {
+                        // Pro 활성화 시 스타일은 보라색 유지 (BETA 마크 유지)
+                        button.Background = new System.Windows.Media.SolidColorBrush(
+                            (System.Windows.Media.Color)System.Windows.Media.ColorConverter.ConvertFromString("#9C27B0"));
+                        button.BorderBrush = new System.Windows.Media.SolidColorBrush(
+                            (System.Windows.Media.Color)System.Windows.Media.ColorConverter.ConvertFromString("#7B1FA2"));
+                        button.ToolTip = "Pro license activated - Enter license key to manage";
+                    }
+                    else
+                    {
+                        button.Background = new System.Windows.Media.SolidColorBrush(
+                            (System.Windows.Media.Color)System.Windows.Media.ColorConverter.ConvertFromString("#9C27B0"));
+                        button.BorderBrush = new System.Windows.Media.SolidColorBrush(
+                            (System.Windows.Media.Color)System.Windows.Media.ColorConverter.ConvertFromString("#7B1FA2"));
+                        button.ToolTip = "Enter license key to activate Pro";
+                    }
+                    System.Diagnostics.Debug.WriteLine($"🔘 Beta button updated: Content={button.Content} for {licenseType} license");
+                }
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"⚠️ Failed to update beta button visibility: {ex.Message}");
             }
         }
 

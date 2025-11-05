@@ -258,7 +258,7 @@
     "C:\\Program Files (x86)\\Microsoft Visual Studio\\Shared\\NuGetPackages": {}
   },
   "project": {
-    "version": "1.8.5",
+    "version": "1.8.9",
     "restore": {
       "projectUniqueName": "C:\\Users\\USER\\Desktop\\screenshotdrag\\CaptureDrag.csproj",
       "projectName": "CaptureDrag",

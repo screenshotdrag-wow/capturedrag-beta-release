@@ -990,7 +990,7 @@ namespace ScreenshotDrag.Windows
         private void UpdateLicenseStatus()
         {
             var info = LicenseManager.GetLicenseInfo();
-            LicenseStatusText.Text = info;
+            // LicenseStatusText is removed - no longer needed
             if (LicenseBannerText != null)
             {
                 var type = LicenseManager.GetLicenseType();
@@ -1159,36 +1159,6 @@ namespace ScreenshotDrag.Windows
 
             inputDialog.Content = stackPanel;
             inputDialog.ShowDialog();
-        }
-
-        private void GenerateTestKeyButton_Click(object sender, RoutedEventArgs e)
-        {
-            // 테스트 키 생성
-            string testKey = LicenseKeyGenerator.GenerateValidKey();
-            
-            // 클립보드에 복사
-            try
-            {
-                Clipboard.SetText(testKey);
-            }
-            catch (Exception ex)
-            {
-                System.Diagnostics.Debug.WriteLine($"⚠️ Failed to copy test key to clipboard: {ex.Message}");
-            }
-            
-            // 화면에 표시
-            TestKeyText.Text = $"테스트 키 생성됨 (클립보드에 복사됨):\n{testKey}\n\n" +
-                              "이 키를 위의 'Activate Pro License' 버튼으로 활성화할 수 있습니다.";
-            TestKeyText.Visibility = Visibility.Visible;
-            
-            MessageBox.Show(
-                $"테스트 라이선스 키가 생성되었습니다!\n\n" +
-                $"키: {testKey}\n\n" +
-                "클립보드에 복사되었습니다.\n" +
-                "'Activate Pro License' 버튼을 눌러 활성화하세요.",
-                "테스트 키 생성",
-                MessageBoxButton.OK,
-                MessageBoxImage.Information);
         }
 
         private void ResetToFreeButton_Click(object sender, RoutedEventArgs e)
