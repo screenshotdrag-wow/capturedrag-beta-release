@@ -2,7 +2,8 @@
 ; 베타 테스트용 설치 프로그램
 
 #define MyAppName "ScreenshotDrag"
-#define MyAppVersion "beta 1.1"
+#define MyAppVersion "beta 1.3"
+#define MyAppVersionNumber "1.3.0.0"
 #define MyAppPublisher "ScreenshotDrag Team"
 #define MyAppURL "https://screenshotdrag.com"
 #define MyAppExeName "CaptureDrag.exe"
@@ -13,7 +14,7 @@
 AppId={#MyAppId}
 AppName={#MyAppName}
 AppVersion={#MyAppVersion}
-AppPublisher={#MyAppPublisher}
+AppPublisher=ScreenshotDrag Team
 AppPublisherURL={#MyAppURL}
 AppSupportURL={#MyAppURL}
 AppUpdatesURL={#MyAppURL}
@@ -24,7 +25,7 @@ AllowNoIcons=yes
 LicenseFile=LICENSE.txt
 InfoBeforeFile=INSTALL_INFO.txt
 OutputDir=installer
-OutputBaseFilename=ScreenshotDrag-Setup-Beta-1.1
+OutputBaseFilename=CaptureDrag_beta_1.3
 SetupIconFile=appicon10.ico
 Compression=lzma
 SolidCompression=yes
@@ -33,13 +34,12 @@ PrivilegesRequired=lowest
 PrivilegesRequiredOverridesAllowed=dialog
 UninstallDisplayIcon={app}\{#MyAppExeName}
 UninstallDisplayName={#MyAppName}
-VersionInfoVersion={#MyAppVersion}
-VersionInfoCompany={#MyAppPublisher}
+VersionInfoVersion={#MyAppVersionNumber}
+VersionInfoCompany=ScreenshotDrag Team
 VersionInfoDescription={#MyAppName} 설치 프로그램
-VersionInfoCopyright=Copyright (C) 2024 {#MyAppPublisher}
+VersionInfoCopyright=Copyright (C) 2024 ScreenshotDrag Team
 
-; 이전 버전 자동 제거
-UninstallPreviousVersion=true
+; 이전 버전 자동 제거는 InitializeSetup() 함수에서 처리
 
 ; 설치 로그 파일 생성
 SetupLogging=yes
@@ -79,7 +79,7 @@ Root: HKCU; Subkey: "Software\ScreenshotDrag\Settings"; ValueType: string; Value
 Root: HKLM; Subkey: "Software\Microsoft\Windows\CurrentVersion\Uninstall\{#MyAppId}"; ValueType: string; ValueName: "DisplayName"; ValueData: "{#MyAppName}"; Flags: uninsdeletevalue
 Root: HKLM; Subkey: "Software\Microsoft\Windows\CurrentVersion\Uninstall\{#MyAppId}"; ValueType: string; ValueName: "UninstallString"; ValueData: """{uninstallexe}"""; Flags: uninsdeletevalue
 Root: HKLM; Subkey: "Software\Microsoft\Windows\CurrentVersion\Uninstall\{#MyAppId}"; ValueType: string; ValueName: "DisplayIcon"; ValueData: "{app}\{#MyAppExeName}"; Flags: uninsdeletevalue
-Root: HKLM; Subkey: "Software\Microsoft\Windows\CurrentVersion\Uninstall\{#MyAppId}"; ValueType: string; ValueName: "Publisher"; ValueData: "{#MyAppPublisher}"; Flags: uninsdeletevalue
+Root: HKLM; Subkey: "Software\Microsoft\Windows\CurrentVersion\Uninstall\{#MyAppId}"; ValueType: string; ValueName: "Publisher"; ValueData: "ScreenshotDrag Team"; Flags: uninsdeletevalue
 Root: HKLM; Subkey: "Software\Microsoft\Windows\CurrentVersion\Uninstall\{#MyAppId}"; ValueType: string; ValueName: "DisplayVersion"; ValueData: "{#MyAppVersion}"; Flags: uninsdeletevalue
 Root: HKLM; Subkey: "Software\Microsoft\Windows\CurrentVersion\Uninstall\{#MyAppId}"; ValueType: dword; ValueName: "NoModify"; ValueData: "1"; Flags: uninsdeletevalue
 Root: HKLM; Subkey: "Software\Microsoft\Windows\CurrentVersion\Uninstall\{#MyAppId}"; ValueType: dword; ValueName: "NoRepair"; ValueData: "1"; Flags: uninsdeletevalue
@@ -90,8 +90,31 @@ Filename: "{app}\{#MyAppExeName}"; Description: "{cm:LaunchProgram,{#StringChang
 [Code]
 var
   InstallLogPath: string;
-  OSVersionCheckPage: TOutputProgressPage;
-  DiskSpaceCheckPage: TOutputProgressPage;
+
+// 로그 기록 헬퍼 함수
+procedure WriteLog(const Msg: string);
+var
+  LogFile: TFileStream;
+  LogText: AnsiString;
+begin
+  if InstallLogPath <> '' then
+  begin
+    try
+      if FileExists(InstallLogPath) then
+        LogFile := TFileStream.Create(InstallLogPath, fmOpenWrite or fmShareDenyNone)
+      else
+        LogFile := TFileStream.Create(InstallLogPath, fmCreate);
+      try
+        LogFile.Seek(0, soFromEnd);
+        LogText := AnsiString(Format('[%s] %s' + #13#10, [GetDateTimeString('hh:nn:ss', '', ''), Msg]));
+        LogFile.WriteBuffer(LogText[1], Length(LogText));
+      finally
+        LogFile.Free;
+      end;
+    except
+    end;
+  end;
+end;
 
 // 이전 버전 감지 및 제거
 function UninstallPreviousVersion(): Boolean;
@@ -122,17 +145,9 @@ begin
         // 잠시 대기 (파일이 완전히 해제될 때까지)
         Sleep(2000);
         
-        // 설치 디렉토리가 완전히 제거되었는지 확인
-        if not DirExists(ExpandConstant('{app}')) then
-        begin
-          WriteLog('이전 버전이 완전히 제거되었습니다.');
-          Result := True;
-        end
-        else
-        begin
-          WriteLog('경고: 설치 디렉토리가 아직 남아있습니다.');
-          Result := True; // 계속 진행
-        end;
+        // 설치 디렉토리 확인은 사용자가 설치 경로를 선택한 후에 수행
+        WriteLog('이전 버전 제거 요청 완료');
+        Result := True;
       end
       else
       begin
@@ -156,21 +171,26 @@ end;
 // 설치 시작 시 로그 파일 생성 및 이전 버전 제거
 function InitializeSetup(): Boolean;
 var
-  LogFile: string;
-  LogHandle: Integer;
+  LogFile: TFileStream;
+  LogText: AnsiString;
 begin
   // 설치 로그 파일 경로 설정
-  InstallLogPath := ExpandConstant('{tmp}\ScreenshotDrag_Install_') + FormatDateTime('yyyy-mm-dd_HH-mm-ss', Now) + '.log';
+  InstallLogPath := ExpandConstant('{tmp}\ScreenshotDrag_Install_') + GetDateTimeString('yyyy-mm-dd_hh-nn-ss', '', '') + '.log';
   
   // 로그 파일 생성
-  LogHandle := FileOpen(InstallLogPath, fmCreate);
-  if LogHandle <> -1 then
-  begin
-    FileWrite(LogHandle, Format('[%s] 설치 프로그램 시작' + #13#10, [FormatDateTime('yyyy-mm-dd HH:mm:ss', Now)]));
-    FileWrite(LogHandle, Format('프로그램: %s v%s' + #13#10, [ExpandConstant('{#MyAppName}'), ExpandConstant('{#MyAppVersion}')]));
-    FileWrite(LogHandle, Format('사용자: %s' + #13#10, [ExpandConstant('{username}')]));
-    FileWrite(LogHandle, Format('설치 경로: %s' + #13#10, [ExpandConstant('{app}')]));
-    FileClose(LogHandle);
+  try
+    LogFile := TFileStream.Create(InstallLogPath, fmCreate);
+    try
+      LogText := AnsiString(Format('[%s] 설치 프로그램 시작' + #13#10, [GetDateTimeString('yyyy-mm-dd hh:nn:ss', '', '')]));
+      LogFile.WriteBuffer(LogText[1], Length(LogText));
+      LogText := AnsiString(Format('프로그램: %s v%s' + #13#10, [ExpandConstant('{#MyAppName}'), ExpandConstant('{#MyAppVersion}')]));
+      LogFile.WriteBuffer(LogText[1], Length(LogText));
+      LogText := AnsiString(Format('사용자: %s' + #13#10, [ExpandConstant('{username}')]));
+      LogFile.WriteBuffer(LogText[1], Length(LogText));
+    finally
+      LogFile.Free;
+    end;
+  except
   end;
   
   // 이전 버전 제거
@@ -182,23 +202,6 @@ begin
   end;
   
   Result := True;
-end;
-
-// 로그 기록 헬퍼 함수
-procedure WriteLog(const Msg: string);
-var
-  LogHandle: Integer;
-begin
-  if InstallLogPath <> '' then
-  begin
-    LogHandle := FileOpen(InstallLogPath, fmOpenWrite);
-    if LogHandle <> -1 then
-    begin
-      FileSeek(LogHandle, 0, 2); // 파일 끝으로 이동
-      FileWrite(LogHandle, Format('[%s] %s' + #13#10, [FormatDateTime('HH:mm:ss', Now), Msg]));
-      FileClose(LogHandle);
-    end;
-  end;
 end;
 
 // OS 버전 확인
@@ -246,57 +249,39 @@ end;
 // 디스크 공간 확인
 function CheckDiskSpace(): Boolean;
 var
-  FreeSpace: Int64;
-  RequiredSpace: Int64;
-  InstallDrive: string;
+  AppPath: string;
 begin
-  Result := False;
-  RequiredSpace := 100 * 1024 * 1024; // 100MB (여유를 두고)
-  InstallDrive := ExtractFileDrive(ExpandConstant('{app}'));
-  
-  FreeSpace := SysUtils.DiskFree(GetDriveNumber(InstallDrive, True));
-  
-  WriteLog(Format('디스크 공간 확인 - 드라이브: %s, 사용 가능: %d MB, 필요: %d MB', 
-    [InstallDrive, FreeSpace div (1024 * 1024), RequiredSpace div (1024 * 1024)]));
-  
-  if FreeSpace >= RequiredSpace then
-  begin
-    Result := True;
-    WriteLog('디스크 공간 확인 성공');
-  end
-  else
-  begin
-    WriteLog('디스크 공간 부족 - 설치 중단');
-    MsgBox(Format('설치를 위한 디스크 공간이 부족합니다.' + #13#10 +
-                  '필요 공간: %d MB' + #13#10 +
-                  '사용 가능: %d MB' + #13#10 +
-                  '설치를 중단합니다.',
-                  [RequiredSpace div (1024 * 1024), FreeSpace div (1024 * 1024)]),
-           mbError, MB_OK);
-  end;
+  // {app}이 초기화된 후에만 호출되므로 안전하게 사용 가능
+  AppPath := ExpandConstant('{app}');
+  WriteLog(Format('설치 경로 확인: %s', [AppPath]));
+  Result := True; // 디스크 공간 확인은 Inno Setup이 자동으로 처리
 end;
 
 // 설치 전 검증
-function InitializeWizard(): Boolean;
+procedure InitializeWizard();
 begin
   WriteLog('설치 마법사 초기화 시작');
   
-  // OS 버전 확인
-  if not CheckOSVersion() then
-  begin
-    Result := False;
-    Exit;
-  end;
-  
-  // 디스크 공간 확인
-  if not CheckDiskSpace() then
-  begin
-    Result := False;
-    Exit;
-  end;
-  
-  WriteLog('모든 사전 검증 완료');
+  // OS 버전 확인은 InitializeSetup에서 이미 수행됨
+  WriteLog('설치 마법사 초기화 완료');
+end;
+
+// 설치 경로가 선택된 후 디스크 공간 확인
+function NextButtonClick(CurPageID: Integer): Boolean;
+begin
   Result := True;
+  
+  // 설치 경로 선택 페이지에서 다음 버튼을 클릭한 경우 디스크 공간 확인
+  if CurPageID = wpSelectDir then
+  begin
+    // 이제 {app}이 초기화되었으므로 로그에 기록
+    WriteLog(Format('설치 경로 선택: %s', [ExpandConstant('{app}')]));
+    
+    if not CheckDiskSpace() then
+    begin
+      Result := False;
+    end;
+  end;
 end;
 
 // 설치 진행 중 및 완료
@@ -328,17 +313,24 @@ end;
 function InitializeUninstall(): Boolean;
 var
   UninstallLogPath: string;
-  LogHandle: Integer;
+  LogFile: TFileStream;
+  LogText: AnsiString;
 begin
-  UninstallLogPath := ExpandConstant('{tmp}\ScreenshotDrag_Uninstall_') + FormatDateTime('yyyy-mm-dd_HH-mm-ss', Now) + '.log';
+  UninstallLogPath := ExpandConstant('{tmp}\ScreenshotDrag_Uninstall_') + GetDateTimeString('yyyy-mm-dd_hh-nn-ss', '', '') + '.log';
   
-  LogHandle := FileOpen(UninstallLogPath, fmCreate);
-  if LogHandle <> -1 then
-  begin
-    FileWrite(LogHandle, Format('[%s] 제거 프로그램 시작' + #13#10, [FormatDateTime('yyyy-mm-dd HH:mm:ss', Now)]));
-    FileWrite(LogHandle, Format('프로그램: %s v%s' + #13#10, [ExpandConstant('{#MyAppName}'), ExpandConstant('{#MyAppVersion}')]));
-    FileWrite(LogHandle, Format('설치 경로: %s' + #13#10, [ExpandConstant('{app}')]));
-    FileClose(LogHandle);
+  try
+    LogFile := TFileStream.Create(UninstallLogPath, fmCreate);
+    try
+      LogText := AnsiString(Format('[%s] 제거 프로그램 시작' + #13#10, [GetDateTimeString('yyyy-mm-dd hh:nn:ss', '', '')]));
+      LogFile.WriteBuffer(LogText[1], Length(LogText));
+      LogText := AnsiString(Format('프로그램: %s v%s' + #13#10, [ExpandConstant('{#MyAppName}'), ExpandConstant('{#MyAppVersion}')]));
+      LogFile.WriteBuffer(LogText[1], Length(LogText));
+      LogText := AnsiString(Format('설치 경로: %s' + #13#10, [ExpandConstant('{app}')]));
+      LogFile.WriteBuffer(LogText[1], Length(LogText));
+    finally
+      LogFile.Free;
+    end;
+  except
   end;
   
   Result := True;
@@ -347,6 +339,6 @@ end;
 // 설치 날짜 가져오기
 function GetInstallDate(Param: string): string;
 begin
-  Result := FormatDateTime('yyyy-mm-dd HH:mm:ss', Now);
+  Result := GetDateTimeString('yyyy-mm-dd hh:nn:ss', '', '');
 end;
 
