@@ -5,8 +5,8 @@
 ; Basic Settings
 
 !define APP_NAME "CaptureDrag"
-!define APP_VERSION "beta 2.3"
-!define APP_VERSION_NUMBER "2.3.0.0"
+!define APP_VERSION "beta 2.5"
+!define APP_VERSION_NUMBER "2.5.0.0"
 !define APP_PUBLISHER "CaptureDrag Team"
 !define APP_URL "https://screenshotdrag.com"
 !define APP_EXE_NAME "CaptureDrag.exe"
@@ -14,7 +14,7 @@
 
 ; Installer Information
 Name "${APP_NAME}"
-OutFile "installer\CaptureDrag_beta_2.3.exe"
+OutFile "installer\CaptureDrag_beta_2.5.exe"
 InstallDir "$PROGRAMFILES\${APP_NAME}"
 RequestExecutionLevel admin
 
@@ -71,6 +71,10 @@ FunctionEnd
 Section "Main Program" SecMain
     SectionIn RO
     
+    ; CRITICAL: Use 'all users' context for desktop shortcuts
+    ; This ensures desktop shortcut is created even when running as administrator
+    SetShellVarContext all
+    
     ; Remove previous installation if exists
     IfFileExists "$INSTDIR\${APP_EXE_NAME}" 0 +3
         RMDir /r "$INSTDIR"
@@ -90,16 +94,10 @@ Section "Main Program" SecMain
     CreateShortcut "$SMPROGRAMS\${APP_NAME}\${APP_NAME}.lnk" "$INSTDIR\${APP_EXE_NAME}" "" "$INSTDIR\${APP_EXE_NAME}" 0
     CreateShortcut "$SMPROGRAMS\${APP_NAME}\Uninstall.lnk" "$INSTDIR\Uninstall.exe" "" "$INSTDIR\Uninstall.exe" 0
     
-    ; Desktop shortcut (always create) - get desktop path from registry
-    Call GetDesktopPath
-    Pop $0
-    CreateShortcut "$0\${APP_NAME}.lnk" "$INSTDIR\${APP_EXE_NAME}" "" "$INSTDIR\${APP_EXE_NAME}" 0
-    
-    ; Also try standard DESKTOP variable
-    CreateShortcut "$DESKTOP\${APP_NAME}.lnk" "$INSTDIR\${APP_EXE_NAME}" "" "$INSTDIR\${APP_EXE_NAME}" 0
-    
-    ; Try user profile desktop path
-    CreateShortcut "$PROFILE\Desktop\${APP_NAME}.lnk" "$INSTDIR\${APP_EXE_NAME}" "" "$INSTDIR\${APP_EXE_NAME}" 0
+    ; Desktop shortcut (always create)
+    ; Using DESKTOP variable with SetShellVarContext all (creates in current user's desktop)
+    DetailPrint "Creating desktop shortcut at: $DESKTOP"
+    CreateShortcut "$DESKTOP\${APP_NAME}.lnk" "$INSTDIR\${APP_EXE_NAME}" "" "$INSTDIR\${APP_EXE_NAME}" 0 SW_SHOWNORMAL "" "Launch ${APP_NAME}"
     
     ; Registry settings
     WriteRegStr HKCU "Software\CaptureDrag\Settings" "InstallPath" "$INSTDIR"
