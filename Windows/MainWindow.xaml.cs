@@ -5638,6 +5638,13 @@ namespace ScreenshotDrag.Windows
             {
                 System.Diagnostics.Debug.WriteLine("📦 Window minimized - remains in taskbar");
                 
+                // Ensure the window stays visible in the taskbar when minimized
+                if (!this.ShowInTaskbar)
+                {
+                    this.ShowInTaskbar = true;
+                    System.Diagnostics.Debug.WriteLine("📦 Restored ShowInTaskbar while minimized");
+                }
+                
                 // EditorWindow도 함께 숨기기
                 if (_editorWindow != null)
                 {
@@ -5828,6 +5835,7 @@ namespace ScreenshotDrag.Windows
             
             // X 버튼을 눌러도 트레이로 최소화 (완전 종료하지 않음)
             e.Cancel = true;
+            this.ShowInTaskbar = false;
             this.Hide();
             
             // EditorWindow도 함께 숨기기
