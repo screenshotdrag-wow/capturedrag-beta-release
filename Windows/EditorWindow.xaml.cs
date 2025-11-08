@@ -462,11 +462,19 @@ namespace ScreenshotDrag.Windows
         {
             try
             {
+                var workingBitmap = _workingBitmap;
+                var imageDisplay = ImageDisplay;
+                if (workingBitmap == null || imageDisplay == null)
+                {
+                    FileLogger.Log("[LoadImage] Working bitmap or ImageDisplay is null. Abort.");
+                    return;
+                }
+                
                 // ★★★ 이 로그를 확인하세요. "null"이라고 뜰 겁니다. ★★★
                 System.Diagnostics.Debug.WriteLine($"[LoadImage] 시도. 경로: '{_currentEditingFilePath}'");
                 FileLogger.Log($"[LoadImage] 시도. 경로: '{_currentEditingFilePath}'");
                 
-            System.Diagnostics.Debug.WriteLine($"🖼️ LoadImage: Working bitmap size: {_workingBitmap?.Width}x{_workingBitmap?.Height}");
+            System.Diagnostics.Debug.WriteLine($"🖼️ LoadImage: Working bitmap size: {workingBitmap.Width}x{workingBitmap.Height}");
                 
                 // ★★★★★★★★★★★★★★★★★★★★★★★
                 // ★ 파일 잠금 방지: _currentEditingFilePath가 있으면 파일에서 직접 로드 ★
@@ -491,7 +499,7 @@ namespace ScreenshotDrag.Windows
             // 원본 이미지 크기 그대로 사용 (리사이즈하지 않음 - 화질 유지)
             using (var memory = new MemoryStream())
             {
-                _workingBitmap.Save(memory, ImageFormat.Png);
+                workingBitmap.Save(memory, ImageFormat.Png);
                 memory.Position = 0;
                 
                         bitmapImage = new BitmapImage();
@@ -501,14 +509,14 @@ namespace ScreenshotDrag.Windows
                 bitmapImage.EndInit();
                 bitmapImage.Freeze();
                 
-                ImageDisplay.Source = bitmapImage;
+                imageDisplay.Source = bitmapImage;
                 // ImageDisplay를 원본 이미지 크기로 설정
-                        imageWidth = _workingBitmap.Width;
-                        imageHeight = _workingBitmap.Height;
-                        ImageDisplay.Width = imageWidth;
-                        ImageDisplay.Height = imageHeight;
+                        imageWidth = workingBitmap.Width;
+                        imageHeight = workingBitmap.Height;
+                        imageDisplay.Width = imageWidth;
+                        imageDisplay.Height = imageHeight;
                 
-                System.Diagnostics.Debug.WriteLine($"🖼️ ImageDisplay size set to: {ImageDisplay.Width}x{ImageDisplay.Height}");
+                System.Diagnostics.Debug.WriteLine($"🖼️ ImageDisplay size set to: {imageDisplay.Width}x{imageDisplay.Height}");
                 System.Diagnostics.Debug.WriteLine($"🖼️ BitmapImage size: {bitmapImage.PixelWidth}x{bitmapImage.PixelHeight}");
                     }
                 }
@@ -535,15 +543,15 @@ namespace ScreenshotDrag.Windows
                     }
                     
                     // 3. 이제 파일 핸들이 해제된 비트맵을 Image 소스로 사용
-                    ImageDisplay.Source = bitmapImage;
+                    imageDisplay.Source = bitmapImage;
                     
                     // ImageDisplay를 원본 이미지 크기로 설정
                     imageWidth = bitmapImage.PixelWidth;
                     imageHeight = bitmapImage.PixelHeight;
-                    ImageDisplay.Width = imageWidth;
-                    ImageDisplay.Height = imageHeight;
+                    imageDisplay.Width = imageWidth;
+                    imageDisplay.Height = imageHeight;
                     
-                    System.Diagnostics.Debug.WriteLine($"🖼️ ImageDisplay size set to: {ImageDisplay.Width}x{ImageDisplay.Height}");
+                    System.Diagnostics.Debug.WriteLine($"🖼️ ImageDisplay size set to: {imageDisplay.Width}x{imageDisplay.Height}");
                     System.Diagnostics.Debug.WriteLine($"🖼️ BitmapImage size: {bitmapImage.PixelWidth}x{bitmapImage.PixelHeight}");
                     
                     FileLogger.Log($"✅ [Load Success] 파일 잠금 없이 로드 완료: {_currentEditingFilePath}");
@@ -3546,23 +3554,24 @@ namespace ScreenshotDrag.Windows
         {
             FileLogger.Log($"🔧 [ApplyMosaic] 시작 - x: {x}, y: {y}, width: {width}, height: {height}");
             
-            if (_workingBitmap == null)
+            var workingBitmap = _workingBitmap;
+            if (workingBitmap == null)
             {
-                FileLogger.Log($"❌ [ApplyMosaic] _workingBitmap이 null입니다");
+                FileLogger.Log("❌ [ApplyMosaic] _workingBitmap is null");
                 return;
             }
             
-            FileLogger.Log($"🔧 [ApplyMosaic] _workingBitmap 크기: {_workingBitmap.Width}x{_workingBitmap.Height}, PixelFormat: {_workingBitmap.PixelFormat}");
+            FileLogger.Log($"🔧 [ApplyMosaic] _workingBitmap 크기: {workingBitmap.Width}x{workingBitmap.Height}, PixelFormat: {workingBitmap.PixelFormat}");
             
             // ✅ 비트맵을 완전히 새로운 비트맵으로 복사 (LockBits 충돌 방지)
             System.Drawing.Bitmap? workingCopy = null;
             try
             {
                 // Clone() 대신 새로운 비트맵 생성 후 Graphics로 복사 (완전한 독립 복사본)
-                workingCopy = new System.Drawing.Bitmap(_workingBitmap.Width, _workingBitmap.Height, _workingBitmap.PixelFormat);
+                workingCopy = new System.Drawing.Bitmap(workingBitmap.Width, workingBitmap.Height, workingBitmap.PixelFormat);
                 using (var graphics = System.Drawing.Graphics.FromImage(workingCopy))
                 {
-                    graphics.DrawImage(_workingBitmap, 0, 0);
+                    graphics.DrawImage(workingBitmap, 0, 0);
                 }
                 FileLogger.Log($"🔧 [ApplyMosaic] 비트맵 복사 완료 (새 비트맵 생성)");
             }
@@ -3579,7 +3588,7 @@ namespace ScreenshotDrag.Windows
             var rect = new System.Drawing.Rectangle(0, 0, workingCopy.Width, workingCopy.Height);
             FileLogger.Log($"🔧 [ApplyMosaic] LockBits 시작 - rect: {rect}");
             
-            System.Drawing.Imaging.BitmapData bitmapData = null;
+            System.Drawing.Imaging.BitmapData? bitmapData = null;
             try
             {
                 bitmapData = workingCopy.LockBits(rect, ImageLockMode.ReadWrite, workingCopy.PixelFormat);
@@ -3592,14 +3601,23 @@ namespace ScreenshotDrag.Windows
                 return;
             }
             
+            if (bitmapData == null)
+            {
+                FileLogger.Log("❌ [ApplyMosaic] bitmapData is null after LockBits.");
+                workingCopy.Dispose();
+                return;
+            }
+            
+            var lockedData = bitmapData;
+            
             try
             {
                 FileLogger.Log($"🔧 [ApplyMosaic] unsafe 블록 시작");
                 unsafe
                 {
-                    byte* ptr = (byte*)bitmapData.Scan0;
+                    byte* ptr = (byte*)lockedData.Scan0;
                     int bytesPerPixel = System.Drawing.Image.GetPixelFormatSize(workingCopy.PixelFormat) / 8;
-                    int stride = bitmapData.Stride;
+                    int stride = lockedData.Stride;
                     
                     FileLogger.Log($"🔧 [ApplyMosaic] bytesPerPixel: {bytesPerPixel}, stride: {stride}");
                     
@@ -3673,12 +3691,12 @@ namespace ScreenshotDrag.Windows
             }
             finally
             {
-                if (bitmapData != null && workingCopy != null)
+                if (lockedData != null && workingCopy != null)
                 {
                     try
                     {
                         FileLogger.Log($"🔧 [ApplyMosaic] UnlockBits 시작");
-                        workingCopy.UnlockBits(bitmapData);
+                        workingCopy.UnlockBits(lockedData);
                         FileLogger.Log($"✅ [ApplyMosaic] UnlockBits 완료");
                     }
                     catch (Exception unlockEx)
@@ -3693,7 +3711,7 @@ namespace ScreenshotDrag.Windows
                     try
                     {
                         FileLogger.Log($"🔧 [ApplyMosaic] 원본 비트맵 교체 시작");
-                        _workingBitmap?.Dispose();
+                        workingBitmap.Dispose();
                         _workingBitmap = workingCopy;
                         FileLogger.Log($"✅ [ApplyMosaic] 원본 비트맵 교체 완료");
                     }
@@ -4265,9 +4283,12 @@ namespace ScreenshotDrag.Windows
         /// <summary>
         /// 텍스트 박스 아이콘 위치 업데이트
         /// </summary>
-        private void UpdateTextBoxIconsPosition(TextBox textBox, TextBlock rotationIcon, TextBlock deleteButton)
+        private void UpdateTextBoxIconsPosition(TextBox textBox, TextBlock? rotationIcon, TextBlock? deleteButton)
         {
-            if (textBox == null || deleteButton == null) return;
+            if (deleteButton == null)
+            {
+                return;
+            }
             
             // Layout이 완료된 후 위치 계산
             Dispatcher.InvokeAsync(() =>
@@ -7386,9 +7407,11 @@ namespace ScreenshotDrag.Windows
                     LoadImage();
                     
                     // ✅ 자르기 상태 플래그 업데이트 (원본 크기와 비교)
-                    _isCropped = (_initialBitmap != null && _workingBitmap != null) &&
-                                 (_workingBitmap.Width != _initialBitmap.Width || 
-                                  _workingBitmap.Height != _initialBitmap.Height);
+                    var restoredRedoBitmap = _workingBitmap;
+                    var initialBitmap = _initialBitmap;
+                    _isCropped = initialBitmap != null && restoredRedoBitmap != null &&
+                                 (restoredRedoBitmap.Width != initialBitmap.Width ||
+                                  restoredRedoBitmap.Height != initialBitmap.Height);
                     
                     // ✅ 비트맵 복원 후 줌/팬 초기화 및 중앙 정렬
                     if (_isCropped)
@@ -7403,8 +7426,12 @@ namespace ScreenshotDrag.Windows
                         _panOffset = new Point(0, 0);
                         _zoomCenter = new Point(0, 0);
                         
-                        EditorCanvas.Width = _workingBitmap.Width;
-                        EditorCanvas.Height = _workingBitmap.Height;
+                        var restoredWorkingBitmap = _workingBitmap;
+                        if (restoredWorkingBitmap != null)
+                        {
+                            EditorCanvas.Width = restoredWorkingBitmap.Width;
+                            EditorCanvas.Height = restoredWorkingBitmap.Height;
+                        }
                         
                         this.Dispatcher.Invoke(() =>
                         {
@@ -7420,14 +7447,14 @@ namespace ScreenshotDrag.Windows
                             }
                             
                             var canvasContainer = this.FindName("CanvasContainer") as Grid;
-                            if (canvasContainer != null && _workingBitmap != null)
+                            if (canvasContainer != null && restoredWorkingBitmap != null)
                             {
-                                canvasContainer.Width = _workingBitmap.Width;
-                                canvasContainer.Height = _workingBitmap.Height;
-                                canvasContainer.MaxWidth = _workingBitmap.Width;
-                                canvasContainer.MaxHeight = _workingBitmap.Height;
-                                canvasContainer.MinWidth = _workingBitmap.Width;
-                                canvasContainer.MinHeight = _workingBitmap.Height;
+                                canvasContainer.Width = restoredWorkingBitmap.Width;
+                                canvasContainer.Height = restoredWorkingBitmap.Height;
+                                canvasContainer.MaxWidth = restoredWorkingBitmap.Width;
+                                canvasContainer.MaxHeight = restoredWorkingBitmap.Height;
+                                canvasContainer.MinWidth = restoredWorkingBitmap.Width;
+                                canvasContainer.MinHeight = restoredWorkingBitmap.Height;
                                 canvasContainer.HorizontalAlignment = HorizontalAlignment.Center;
                                 canvasContainer.VerticalAlignment = VerticalAlignment.Center;
                                 
@@ -7436,8 +7463,12 @@ namespace ScreenshotDrag.Windows
                                 Canvas.SetLeft(EditorCanvas, 0);
                                 Canvas.SetTop(EditorCanvas, 0);
                                 
-                                Canvas.SetLeft(ImageDisplay, 0);
-                                Canvas.SetTop(ImageDisplay, 0);
+                                var imageDisplay = ImageDisplay;
+                                if (imageDisplay != null)
+                                {
+                                    Canvas.SetLeft(imageDisplay, 0);
+                                    Canvas.SetTop(imageDisplay, 0);
+                                }
                             }
                             
                             this.UpdateLayout();
@@ -7512,10 +7543,12 @@ namespace ScreenshotDrag.Windows
                     _originalBitmap = nextBitmaps.original;
                     LoadImage();
                     
+                    var restoredRedoBitmap = _workingBitmap;
+                    var initialRedoBitmap = _initialBitmap;
                     // ✅ 자르기 상태 플래그 업데이트 (원본 크기와 비교)
-                    _isCropped = (_initialBitmap != null && _workingBitmap != null) &&
-                                 (_workingBitmap.Width != _initialBitmap.Width || 
-                                  _workingBitmap.Height != _initialBitmap.Height);
+                    _isCropped = initialRedoBitmap != null && restoredRedoBitmap != null &&
+                                 (restoredRedoBitmap.Width != initialRedoBitmap.Width ||
+                                  restoredRedoBitmap.Height != initialRedoBitmap.Height);
                     
                     // ✅ 비트맵 복원 후 줌/팬 초기화 및 중앙 정렬
                     if (_isCropped)
@@ -7530,8 +7563,11 @@ namespace ScreenshotDrag.Windows
                         _panOffset = new Point(0, 0);
                         _zoomCenter = new Point(0, 0);
                         
-                        EditorCanvas.Width = _workingBitmap.Width;
-                        EditorCanvas.Height = _workingBitmap.Height;
+                        if (restoredRedoBitmap != null)
+                        {
+                            EditorCanvas.Width = restoredRedoBitmap.Width;
+                            EditorCanvas.Height = restoredRedoBitmap.Height;
+                        }
                         
                         this.Dispatcher.Invoke(() =>
                         {
@@ -7547,14 +7583,14 @@ namespace ScreenshotDrag.Windows
                             }
                             
                             var canvasContainer = this.FindName("CanvasContainer") as Grid;
-                            if (canvasContainer != null && _workingBitmap != null)
+                            if (canvasContainer != null && restoredRedoBitmap != null)
                             {
-                                canvasContainer.Width = _workingBitmap.Width;
-                                canvasContainer.Height = _workingBitmap.Height;
-                                canvasContainer.MaxWidth = _workingBitmap.Width;
-                                canvasContainer.MaxHeight = _workingBitmap.Height;
-                                canvasContainer.MinWidth = _workingBitmap.Width;
-                                canvasContainer.MinHeight = _workingBitmap.Height;
+                                canvasContainer.Width = restoredRedoBitmap.Width;
+                                canvasContainer.Height = restoredRedoBitmap.Height;
+                                canvasContainer.MaxWidth = restoredRedoBitmap.Width;
+                                canvasContainer.MaxHeight = restoredRedoBitmap.Height;
+                                canvasContainer.MinWidth = restoredRedoBitmap.Width;
+                                canvasContainer.MinHeight = restoredRedoBitmap.Height;
                                 canvasContainer.HorizontalAlignment = HorizontalAlignment.Center;
                                 canvasContainer.VerticalAlignment = VerticalAlignment.Center;
                                 
@@ -7563,8 +7599,12 @@ namespace ScreenshotDrag.Windows
                                 Canvas.SetLeft(EditorCanvas, 0);
                                 Canvas.SetTop(EditorCanvas, 0);
                                 
-                                Canvas.SetLeft(ImageDisplay, 0);
-                                Canvas.SetTop(ImageDisplay, 0);
+                                var imageDisplay = ImageDisplay;
+                                if (imageDisplay != null)
+                                {
+                                    Canvas.SetLeft(imageDisplay, 0);
+                                    Canvas.SetTop(imageDisplay, 0);
+                                }
                             }
                             
                             this.UpdateLayout();
@@ -7790,7 +7830,7 @@ namespace ScreenshotDrag.Windows
         }
         
         // Save 버튼 클릭 이벤트 핸들러
-        private async void Save_Click(object sender, RoutedEventArgs e)
+        private void Save_Click(object sender, RoutedEventArgs e)
         {
             try
             {
@@ -8181,7 +8221,7 @@ namespace ScreenshotDrag.Windows
                     }
                     
                     // 저장 성공 시 에디터 창 자동으로 닫기
-                    Dispatcher.BeginInvoke(new Action(() =>
+                    _ = Dispatcher.BeginInvoke(new Action(() =>
                     {
                         FileLogger.Log("💾 Closing editor window after save");
                     
@@ -8280,6 +8320,14 @@ namespace ScreenshotDrag.Windows
         {
             try
             {
+                var workingBitmap = _workingBitmap;
+                var originalBitmap = _originalBitmap;
+                if (workingBitmap == null || originalBitmap == null)
+                {
+                    FileLogger.Log("❌ [ApplyCrop] Working or original bitmap is null.");
+                    return;
+                }
+                
                 // ✅ _startPoint와 _endPoint는 이미 원본 이미지 좌표로 변환된 상태
                 // (GetImagePoint()를 통해 변환됨)
                 double imageX = Math.Min(_startPoint.X, _endPoint.X);
@@ -8302,14 +8350,14 @@ namespace ScreenshotDrag.Windows
                 
                 FileLogger.Log($"✂️ Crop: StartPoint({_startPoint.X:F2},{_startPoint.Y:F2}), EndPoint({_endPoint.X:F2},{_endPoint.Y:F2})");
                 FileLogger.Log($"✂️ Crop: Image coordinates ({imageX:F2},{imageY:F2} {imageWidth:F2}x{imageHeight:F2}) -> Pixel ({x},{y} {width}x{height})");
-                FileLogger.Log($"✂️ Working bitmap size: {_workingBitmap.Width}x{_workingBitmap.Height}");
-                FileLogger.Log($"✂️ Crop bounds check: x={x}, y={y}, width={width}, height={height}, maxX={_workingBitmap.Width}, maxY={_workingBitmap.Height}");
+                FileLogger.Log($"✂️ Working bitmap size: {workingBitmap.Width}x{workingBitmap.Height}");
+                FileLogger.Log($"✂️ Crop bounds check: x={x}, y={y}, width={width}, height={height}, maxX={workingBitmap.Width}, maxY={workingBitmap.Height}");
                 
                 // 범위 확인 및 클리핑
-                x = Math.Max(0, Math.Min(x, _workingBitmap.Width - 1));
-                y = Math.Max(0, Math.Min(y, _workingBitmap.Height - 1));
-                width = Math.Min(width, _workingBitmap.Width - x);
-                height = Math.Min(height, _workingBitmap.Height - y);
+                x = Math.Max(0, Math.Min(x, workingBitmap.Width - 1));
+                y = Math.Max(0, Math.Min(y, workingBitmap.Height - 1));
+                width = Math.Min(width, workingBitmap.Width - x);
+                height = Math.Min(height, workingBitmap.Height - y);
                 
                 if (width <= 0 || height <= 0)
                 {
@@ -8320,22 +8368,22 @@ namespace ScreenshotDrag.Windows
                 }
                 
                 // 새로운 자른 이미지 생성 (_workingBitmap에서 자르기 - 블러/모자이크 포함)
-                System.Drawing.Bitmap croppedWorkingBitmap = new System.Drawing.Bitmap(width, height, _workingBitmap.PixelFormat);
+                System.Drawing.Bitmap croppedWorkingBitmap = new System.Drawing.Bitmap(width, height, workingBitmap.PixelFormat);
                 using (Graphics g = Graphics.FromImage(croppedWorkingBitmap))
                 {
                     BitmapHelper.SetHighQualityGraphics(g);
-                    g.DrawImage(_workingBitmap, 
+                    g.DrawImage(workingBitmap, 
                         new System.Drawing.Rectangle(0, 0, width, height),
                         new System.Drawing.Rectangle(x, y, width, height),
                         GraphicsUnit.Pixel);
                 }
                 
                 // _originalBitmap도 같은 영역에서 자르기
-                System.Drawing.Bitmap croppedOriginalBitmap = new System.Drawing.Bitmap(width, height, _originalBitmap.PixelFormat);
+                System.Drawing.Bitmap croppedOriginalBitmap = new System.Drawing.Bitmap(width, height, originalBitmap.PixelFormat);
                 using (Graphics g = Graphics.FromImage(croppedOriginalBitmap))
                 {
                     BitmapHelper.SetHighQualityGraphics(g);
-                    g.DrawImage(_originalBitmap, 
+                    g.DrawImage(originalBitmap, 
                         new System.Drawing.Rectangle(0, 0, width, height),
                         new System.Drawing.Rectangle(x, y, width, height),
                         GraphicsUnit.Pixel);
@@ -8344,10 +8392,10 @@ namespace ScreenshotDrag.Windows
                 FileLogger.Log($"✂️ Cropped bitmap created: {croppedWorkingBitmap.Width}x{croppedWorkingBitmap.Height}");
                 
                 // 기존 비트맵 교체
-                _originalBitmap?.Dispose();
+                originalBitmap.Dispose();
                 _originalBitmap = croppedOriginalBitmap;
                 
-                _workingBitmap?.Dispose();
+                workingBitmap.Dispose();
                 _workingBitmap = croppedWorkingBitmap;
                 
                 // 캔버스 모든 요소 제거 (이미지는 유지)
@@ -8358,7 +8406,7 @@ namespace ScreenshotDrag.Windows
                 // 이미지 다시 표시
                 using (var memory = new MemoryStream())
                 {
-                    _workingBitmap.Save(memory, ImageFormat.Png);
+                    croppedWorkingBitmap.Save(memory, ImageFormat.Png);
                     memory.Position = 0;
                     
                     var bitmapImage = new BitmapImage();
@@ -8480,10 +8528,13 @@ namespace ScreenshotDrag.Windows
                         this.UpdateLayout();
                     }, System.Windows.Threading.DispatcherPriority.Loaded);
                     
-                    FileLogger.Log($"✅ Crop: Image centered, scroll disabled. Size: {_workingBitmap.Width}x{_workingBitmap.Height}");
+                    if (_workingBitmap != null)
+                    {
+                        FileLogger.Log($"✅ Crop: Image centered, scroll disabled. Size: {_workingBitmap.Width}x{_workingBitmap.Height}");
+                    }
                 }, System.Windows.Threading.DispatcherPriority.Loaded);
                 
-                if (ImageSizeText != null)
+                if (ImageSizeText != null && _workingBitmap != null)
                 {
                     ImageSizeText.Text = $"{_workingBitmap.Width} x {_workingBitmap.Height} px";
                 }

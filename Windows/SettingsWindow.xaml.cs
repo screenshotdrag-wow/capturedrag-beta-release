@@ -463,7 +463,11 @@ namespace ScreenshotDrag.Windows
                 // 숫자 박스 배경과 테두리
                 MaxCapturesValueBorder.Background = new SolidColorBrush(currentLight);
                 MaxCapturesValueBorder.BorderBrush = new SolidColorBrush(currentBorder);
-                MaxCapturesValue.Foreground = new SolidColorBrush(currentColor);
+                
+                if (MaxCapturesValue != null)
+                {
+                    MaxCapturesValue.Foreground = new SolidColorBrush(currentColor);
+                }
                 
                 // +/- 버튼 색상 (그라데이션 배경)
                 var buttonGradient = new LinearGradientBrush();

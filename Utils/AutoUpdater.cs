@@ -157,6 +157,7 @@ namespace ScreenshotDrag.Utils
         /// </summary>
         private static async Task ApplyUpdateAsync(string updateFile)
         {
+            await Task.Yield();
             try
             {
                 var currentExe = Assembly.GetExecutingAssembly().Location;

@@ -1579,25 +1579,42 @@ namespace ScreenshotDrag.Windows
                         try
                         {
                             // Bitmap dispose
-                            if (i < _thumbnailBitmaps.Count && _thumbnailBitmaps[i] != null)
+                            if (i < _thumbnailBitmaps.Count)
                             {
-                                _thumbnailBitmaps[i].Dispose();
+                                var bitmap = _thumbnailBitmaps[i];
+                                if (bitmap != null)
+                                {
+                                    bitmap.Dispose();
+                                    _thumbnailBitmaps[i] = null;
+                                }
                             }
                             
                             // Border 제거
-                            if (i < _thumbnailBorders.Count && _thumbnailBorders[i] != null)
+                            if (i < _thumbnailBorders.Count)
                             {
-                                CapturedImagesPanel.Children.Remove(_thumbnailBorders[i]);
+                                var border = _thumbnailBorders[i];
+                                if (border != null)
+                                {
+                                    CapturedImagesPanel.Children.Remove(border);
+                                }
                             }
                             
                             // Edit/Delete 버튼 제거
-                            if (i < _thumbnailEditButtons.Count && _thumbnailEditButtons[i] != null)
+                            if (i < _thumbnailEditButtons.Count)
                             {
-                                CapturedImagesPanel.Children.Remove(_thumbnailEditButtons[i]);
+                                var editButton = _thumbnailEditButtons[i];
+                                if (editButton != null)
+                                {
+                                    CapturedImagesPanel.Children.Remove(editButton);
+                                }
                             }
-                            if (i < _thumbnailDeleteButtons.Count && _thumbnailDeleteButtons[i] != null)
+                            if (i < _thumbnailDeleteButtons.Count)
                             {
-                                CapturedImagesPanel.Children.Remove(_thumbnailDeleteButtons[i]);
+                                var deleteButton = _thumbnailDeleteButtons[i];
+                                if (deleteButton != null)
+                                {
+                                    CapturedImagesPanel.Children.Remove(deleteButton);
+                                }
                             }
                         }
                         catch (Exception ex)
@@ -2978,10 +2995,14 @@ namespace ScreenshotDrag.Windows
                             Bitmap? tempBitmap = null;
                             try
                             {
-                                if (idx < _thumbnailBitmaps.Count && _thumbnailBitmaps[idx] != null)
+                                System.Drawing.Bitmap? thumbnailBitmap = idx < _thumbnailBitmaps.Count
+                                    ? _thumbnailBitmaps[idx]
+                                    : null;
+
+                                if (thumbnailBitmap != null)
                                 {
                                     // 썸네일 비트맵 사용 (파일 경로가 있으면 EditorWindow가 파일에서 직접 로드하므로 사용 안 됨)
-                                    tempBitmap = (System.Drawing.Bitmap)_thumbnailBitmaps[idx].Clone();
+                                    tempBitmap = (System.Drawing.Bitmap)thumbnailBitmap.Clone();
                                 }
                                 else
                                 {
@@ -3005,7 +3026,9 @@ namespace ScreenshotDrag.Windows
                                 if (tempBitmap != null)
                                 {
                                     tempBitmap.Dispose();
+                                    tempBitmap = null;
                                 }
+                                FileLogger.Log($"❌ Failed to prepare temp bitmap: {ex.Message}");
                                 throw;
                             }
                         }
@@ -5813,11 +5836,7 @@ namespace ScreenshotDrag.Windows
                 _editorWindow.Hide();
             }
             
-            // 트레이 아이콘에 알림 표시
-            if (Application.Current is App app && app._trayIcon != null)
-            {
-                app._trayIcon.ShowNotification("ScreenshotDrag", "앱이 트레이로 최소화되었습니다. 트레이 아이콘을 더블클릭하여 다시 열 수 있습니다.");
-            }
+            // 트레이 아이콘 알림 생략
         }
 
         /// <summary>
@@ -6558,8 +6577,14 @@ namespace ScreenshotDrag.Windows
             }
 
             // Remove from UI
-            var borderToRemove = _thumbnailBorders[index];
-            CapturedImagesPanel.Children.Remove(borderToRemove);
+            if (index < _thumbnailBorders.Count)
+            {
+                var borderToRemove = _thumbnailBorders[index];
+                if (borderToRemove != null)
+                {
+                    CapturedImagesPanel.Children.Remove(borderToRemove);
+                }
+            }
             
             // Remove buttons from Canvas
             if (index < _thumbnailEditButtons.Count)
@@ -6598,19 +6623,20 @@ namespace ScreenshotDrag.Windows
             }
             
             // Dispose 썸네일 비트맵
-            if (index < _thumbnailBitmaps.Count && _thumbnailBitmaps[index] != null)
+            if (index < _thumbnailBitmaps.Count)
             {
-                _thumbnailBitmaps[index].Dispose();
+                var bitmap = _thumbnailBitmaps[index];
+                bitmap?.Dispose();
             }
             
             // Remove from lists
-            _thumbnailBorders.RemoveAt(index);
-            _thumbnailFilePaths.RemoveAt(index);
-            _thumbnailBitmaps.RemoveAt(index);
-            _selectionNumberBackgrounds.RemoveAt(index);
-            _selectionNumbers.RemoveAt(index);
-            _thumbnailEditButtons.RemoveAt(index);
-            _thumbnailDeleteButtons.RemoveAt(index);
+            if (index < _thumbnailBorders.Count) _thumbnailBorders.RemoveAt(index);
+            if (index < _thumbnailFilePaths.Count) _thumbnailFilePaths.RemoveAt(index);
+            if (index < _thumbnailBitmaps.Count) _thumbnailBitmaps.RemoveAt(index);
+            if (index < _selectionNumberBackgrounds.Count) _selectionNumberBackgrounds.RemoveAt(index);
+            if (index < _selectionNumbers.Count) _selectionNumbers.RemoveAt(index);
+            if (index < _thumbnailEditButtons.Count) _thumbnailEditButtons.RemoveAt(index);
+            if (index < _thumbnailDeleteButtons.Count) _thumbnailDeleteButtons.RemoveAt(index);
 
             // 호버 타이머 인덱스 업데이트 (삭제된 인덱스보다 큰 타이머들의 키를 1씩 감소)
             // 표시 타이머 업데이트
@@ -7383,21 +7409,30 @@ namespace ScreenshotDrag.Windows
                                 }
                                 
                                 // Dispose 썸네일 비트맵
-                                if (index < _thumbnailBitmaps.Count && _thumbnailBitmaps[index] != null)
+                                if (index < _thumbnailBitmaps.Count)
                                 {
-                                    _thumbnailBitmaps[index].Dispose();
+                                    var bitmap = _thumbnailBitmaps[index];
+                                    bitmap?.Dispose();
                                 }
                                 
                                 // Remove from UI
-                                var borderToRemove = _thumbnailBorders[index];
-                                CapturedImagesPanel.Children.Remove(borderToRemove);
-
+                                if (index < _thumbnailBorders.Count)
+                                {
+                                    var borderToRemove = _thumbnailBorders[index];
+                                    if (borderToRemove != null)
+                                    {
+                                        CapturedImagesPanel.Children.Remove(borderToRemove);
+                                    }
+                                }
+                                
                                 // Remove from lists
-                                _thumbnailBorders.RemoveAt(index);
-                                _thumbnailFilePaths.RemoveAt(index);
-                                _thumbnailBitmaps.RemoveAt(index);
-                                _selectionNumberBackgrounds.RemoveAt(index);
-                                _selectionNumbers.RemoveAt(index);
+                                if (index < _thumbnailBorders.Count) _thumbnailBorders.RemoveAt(index);
+                                if (index < _thumbnailFilePaths.Count) _thumbnailFilePaths.RemoveAt(index);
+                                if (index < _thumbnailBitmaps.Count) _thumbnailBitmaps.RemoveAt(index);
+                                if (index < _selectionNumberBackgrounds.Count) _selectionNumberBackgrounds.RemoveAt(index);
+                                if (index < _selectionNumbers.Count) _selectionNumbers.RemoveAt(index);
+                                if (index < _thumbnailEditButtons.Count) _thumbnailEditButtons.RemoveAt(index);
+                                if (index < _thumbnailDeleteButtons.Count) _thumbnailDeleteButtons.RemoveAt(index);
 
                                 System.Diagnostics.Debug.WriteLine($"🗑️ Deleted thumbnail at index {index}");
                             }
