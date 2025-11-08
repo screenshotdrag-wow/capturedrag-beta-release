@@ -1,27 +1,27 @@
-ScreenshotDrag 설치 안내
-======================
+ScreenshotDrag Installation Guide
+===============================
 
-필수 요구사항
+Requirements
 ------------
-✓ 운영체제: Windows 10 (버전 1809 이상) 또는 Windows 11
-✓ 디스크 공간: 최소 100MB 여유 공간
-✓ .NET Runtime: 별도 설치 불필요 (Self-Contained 빌드)
+✓ Operating System: Windows 10 (version 1809 or later) or Windows 11  
+✓ Disk Space: At least 100 MB of free space  
+✓ .NET Runtime: Not required (self-contained build)
 
-특징
-----
-✓ .NET Runtime 포함: 별도 설치 없이 바로 실행 가능
-✓ 고해상도 지원: PerMonitorV2 DPI 인식 모드로 고해상도/다중 모니터 환경 지원
-✓ 관리자 권한 불필요: 일반 사용자 권한으로 실행
+Highlights
+----------
+✓ Self-contained: Runs without installing a separate .NET runtime  
+✓ High-DPI support: PerMonitorV2 mode for high-resolution and multi-monitor setups  
+✓ No administrator rights required: Runs with standard user privileges
 
-베타 테스트
------------
-이 버전은 베타 테스트 단계입니다. 문제가 발생하면:
-1. 설치 로그 파일을 확인하세요
-2. 개발팀에 피드백을 제공해주세요
+Beta Notes
+----------
+This build is part of the beta test program. If you encounter any issues:
+1. Review the installation log file.
+2. Send detailed feedback to the development team.
 
-설치 후
--------
-- 바탕화면에 바로가기가 생성됩니다
-- 시작 메뉴에 프로그램이 추가됩니다
-- Win + Shift + S로 캡처 모드를 시작할 수 있습니다
+After Installation
+------------------
+- A desktop shortcut is created automatically.  
+- The program appears in the Start menu.  
+- Use `Win + Shift + S` to start capture mode.
 
