@@ -94,7 +94,7 @@ if ($LASTEXITCODE -ne 0) {
 }
 
 # Step 5: Verify result
-$installerPath = "installer\CaptureDrag_beta_3.3_installer.exe"
+$installerPath = "installer\CaptureDrag_beta_3.4_installer.exe"
 if (Test-Path $installerPath) {
     $fileSize = (Get-Item $installerPath).Length / 1MB
     Write-Host ""

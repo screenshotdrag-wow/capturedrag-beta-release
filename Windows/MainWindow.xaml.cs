@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Drawing;
 using System.Drawing.Imaging;
 using System.IO;
@@ -99,6 +100,12 @@ namespace ScreenshotDrag.Windows
         
         // Track selection order (click order)
         private readonly List<int> _selectionOrder = new List<int>(8);
+
+        [Conditional("DEBUG")]
+        private static void LogDebug(string message)
+        {
+            FileLogger.Log(message);
+        }
         
         // Range selection
         private bool _isRangeSelecting = false;
@@ -3761,6 +3768,7 @@ namespace ScreenshotDrag.Windows
                 System.DateTime? mouseDownTime = null;
                 bool dragStarted = false; // Track if drag was started
                 bool isDoubleClick = false; // Track if this is a double-click
+                bool ctrlSelectionHandledOnMouseDown = false; // Track if Ctrl selection was already toggled during mouse down
                 
                 // Add click event handler for thumbnail selection
                 borderContainer.PreviewMouseLeftButtonDown += (s, e) => {
@@ -3774,6 +3782,9 @@ namespace ScreenshotDrag.Windows
                     
                     var pos = e.GetPosition(borderContainer);
                     System.Diagnostics.Debug.WriteLine($"📷 BorderContainer PreviewMouseLeftButtonDown - Position: ({pos.X:F0}, {pos.Y:F0}), OriginalSource: {e.OriginalSource?.GetType().Name}");
+                    
+                    // Reset per-click flags
+                    ctrlSelectionHandledOnMouseDown = false;
                     
                     // Check if click is on delete button, edit button, or rename button or any of their child elements
                     var source = e.OriginalSource as System.Windows.DependencyObject;
@@ -3806,11 +3817,11 @@ namespace ScreenshotDrag.Windows
                     }
                     
                     // 드래그를 위해 이벤트를 처리하지 않음 (Preview 이벤트에서)
-                    System.Diagnostics.Debug.WriteLine("📷 Thumbnail clicked - allowing drag to work");
+                    LogDebug("📷 Thumbnail clicked - allowing drag to work");
                     // e.Handled = false; // 드래그가 작동하도록 허용
                     
                     int index = _thumbnailBorders.IndexOf(borderContainer);
-                    System.Diagnostics.Debug.WriteLine($"📷 Handling thumbnail selection for index: {index}");
+                    LogDebug($"📷 Handling thumbnail selection for index: {index}");
                     
                     // Track mouse position and time
                     mouseDownPosition = e.GetPosition(this);
@@ -3818,7 +3829,7 @@ namespace ScreenshotDrag.Windows
                     dragStarted = false; // Reset drag flag
                     isDoubleClick = false; // Reset double-click flag
                     
-                    System.Diagnostics.Debug.WriteLine($"📷 Thumbnail clicked - Index: {index}, ClickCount: {e.ClickCount}, Time: {mouseDownTime}, Selected count: {_selectedThumbnailIndices.Count}, SelectionOrder: [{string.Join(", ", _selectionOrder)}]");
+                    LogDebug($"📷 Thumbnail clicked - Index: {index}, ClickCount: {e.ClickCount}, Time: {mouseDownTime}, Selected count: {_selectedThumbnailIndices.Count}, SelectionOrder: [{string.Join(", ", _selectionOrder)}]");
                     
                     // Handle double-click for zoom
                     if (e.ClickCount == 2)
@@ -3950,6 +3961,7 @@ namespace ScreenshotDrag.Windows
                     {
                         // Multi-selection mode - 즉시 토글
                         ToggleThumbnailSelection(index);
+                        ctrlSelectionHandledOnMouseDown = true;
                         mouseDownTime = null; // Don't track time for multi-selection
                         // Don't set e.Handled - allow MouseMove for drag to work
                     }
@@ -4188,7 +4200,7 @@ namespace ScreenshotDrag.Windows
                         isTimedClick = true;
                     }
                     
-                    System.Diagnostics.Debug.WriteLine($"🖱️ MouseUp - Index: {index}, Duration: {clickDuration}ms, TimedClick: {isTimedClick}, dragStarted: {dragStarted}, isDoubleClick: {isDoubleClick}, Selected: {_selectedThumbnailIndices.Contains(index)}");
+                    LogDebug($"🖱️ MouseUp - Index: {index}, Duration: {clickDuration}ms, TimedClick: {isTimedClick}, dragStarted: {dragStarted}, isDoubleClick: {isDoubleClick}, Selected: {_selectedThumbnailIndices.Contains(index)}");
                     
                     // 드래그가 시작되지 않았고 더블클릭이 아닐 때만 처리
                     if (!dragStarted && !isDoubleClick)
@@ -4236,9 +4248,16 @@ namespace ScreenshotDrag.Windows
                         // Ctrl 키가 눌린 경우 멀티 선택 토글
                         else if (System.Windows.Input.Keyboard.Modifiers == System.Windows.Input.ModifierKeys.Control)
                         {
-                            // Ctrl + 클릭 - 멀티 선택 토글
-                            ToggleThumbnailSelection(index);
-                            System.Diagnostics.Debug.WriteLine($"✅ Ctrl + Click - toggling selection for index {index}");
+                            if (!ctrlSelectionHandledOnMouseDown)
+                            {
+                                // Ctrl + 클릭 - 멀티 선택 토글 (MouseDown에서 처리되지 않은 경우)
+                                ToggleThumbnailSelection(index);
+                                System.Diagnostics.Debug.WriteLine($"✅ Ctrl + Click - toggling selection for index {index}");
+                            }
+                            else
+                            {
+                                LogDebug($"⏭️ Ctrl selection already handled on MouseDown - skipping toggle for index {index}");
+                            }
                             e.Handled = true;
                         }
                     }
@@ -4248,122 +4267,14 @@ namespace ScreenshotDrag.Windows
                     mouseDownTime = null;
                     dragStarted = false;
                     isDoubleClick = false;
+                    ctrlSelectionHandledOnMouseDown = false;
                 };
 
-                // Add right-click context menu
-                var contextMenu = new System.Windows.Controls.ContextMenu();
-                
-                var deleteMenuItem = new System.Windows.Controls.MenuItem
+                borderContainer.PreviewMouseRightButtonDown += (s, e) =>
                 {
-                    Header = "삭제 (Delete)",
-                    Icon = new System.Windows.Controls.TextBlock 
-                    { 
-                        Text = "🗑️", 
-                        FontSize = 14 
-                    }
+                    LogDebug($"🚫 Right-click suppressed on thumbnail index {_thumbnailBorders.IndexOf(borderContainer)}");
+                    e.Handled = true;
                 };
-                
-                deleteMenuItem.Click += (s, e) => 
-                {
-                    // ✅ 에디터 창이 열려있으면 삭제 차단 (무시)
-                    if (_editorWindow != null && _editorWindow.IsVisible)
-                    {
-                        e.Handled = true;
-                        return;
-                    }
-                    
-                    var idx = _thumbnailBorders.IndexOf(borderContainer);
-                    if (idx >= 0)
-                    {
-                        DeleteThumbnail(idx);
-                    }
-                };
-                
-                contextMenu.Items.Add(deleteMenuItem);
-                
-                // Add "Deselect" menu item (only show if selected)
-                var deselectMenuItem = new System.Windows.Controls.MenuItem
-                {
-                    Header = "선택 취소",
-                    Icon = new System.Windows.Controls.TextBlock 
-                    { 
-                        Text = "❌", 
-                        FontSize = 14 
-                    }
-                };
-                
-                deselectMenuItem.Click += (s, e) => 
-                {
-                    // ✅ 에디터 창이 열려있으면 선택 해제 차단 (무시)
-                    if (_editorWindow != null && _editorWindow.IsVisible)
-                    {
-                        e.Handled = true;
-                        return;
-                    }
-                    
-                    var idx = _thumbnailBorders.IndexOf(borderContainer);
-                    if (idx >= 0 && _selectedThumbnailIndices.Contains(idx))
-                    {
-                        ToggleThumbnailSelection(idx);
-                        System.Diagnostics.Debug.WriteLine($"✅ Right-click deselect - deselecting index {idx}");
-                    }
-                };
-                
-                contextMenu.Items.Add(deselectMenuItem);
-                
-                // Add separator
-                contextMenu.Items.Add(new System.Windows.Controls.Separator());
-                
-                // Add "Copy" menu item
-                var copyMenuItem = new System.Windows.Controls.MenuItem
-                {
-                    Header = "복사 (Ctrl+C)",
-                    Icon = new System.Windows.Controls.TextBlock 
-                    { 
-                        Text = "📋", 
-                        FontSize = 14 
-                    }
-                };
-                
-                copyMenuItem.Click += (s, e) => 
-                {
-                    // ✅ 에디터 창이 열려있으면 복사 차단 (무시)
-                    if (_editorWindow != null && _editorWindow.IsVisible)
-                    {
-                        e.Handled = true;
-                        return;
-                    }
-                    
-                    var idx = _thumbnailBorders.IndexOf(borderContainer);
-                    // ✅ 메모리 최적화: 원본 파일에서 비트맵 로드
-                    if (idx >= 0 && idx < _thumbnailFilePaths.Count)
-                    {
-                        try
-                        {
-                            string? originalFilePath = _thumbnailFilePaths[idx];
-                            if (!string.IsNullOrEmpty(originalFilePath) && File.Exists(originalFilePath))
-                            {
-                                using (var originalBitmap = new Bitmap(originalFilePath))
-                                {
-                                    CopyBitmapToClipboard(originalBitmap);
-                                }
-                            }
-                            else
-                            {
-                                // ✅ 메모리 최적화: 원본 파일이 없으면 클립보드 복사 불가 (원본 비트맵은 메모리에 없음)
-                                System.Diagnostics.Debug.WriteLine($"⚠️ Cannot copy to clipboard - original file not found for index {idx}");
-                            }
-                        }
-                        catch (Exception ex)
-                        {
-                            System.Diagnostics.Debug.WriteLine($"❌ Error copying to clipboard: {ex.Message}");
-                        }
-                    }
-                };
-                
-                contextMenu.Items.Add(copyMenuItem);
-                
-                borderContainer.ContextMenu = contextMenu;
 
                 // Add to the canvas with proper positioning (최신 캡처가 왼쪽 상단에 오도록 맨 앞에 추가)
                 CapturedImagesPanel.Children.Insert(0, borderContainer);
@@ -4815,7 +4726,7 @@ namespace ScreenshotDrag.Windows
             {
                 // 드래그 시작 - 호버 기능 비활성화
                 _isDraggingThumbnail = true;
-                System.Diagnostics.Debug.WriteLine("🖱️ Drag started - hover disabled");
+                LogDebug("🖱️ Drag started - hover disabled");
                 
                 // 이전 드롭에서 예약된 SelectTextInTargetWindow 작업 취소 (새로운 드래그 시작 시)
                 if (_selectTextCancellationTokenSource != null)
@@ -4824,7 +4735,7 @@ namespace ScreenshotDrag.Windows
                     _selectTextCancellationTokenSource.Dispose();
                     _selectTextCancellationTokenSource = null;
 #if DEBUG
-                    System.Diagnostics.Debug.WriteLine("🚫 Cancelled previous SelectTextInTargetWindow operation");
+                    LogDebug("🚫 Cancelled previous SelectTextInTargetWindow operation");
 #endif
                 }
                 
@@ -4837,7 +4748,7 @@ namespace ScreenshotDrag.Windows
                 {
                     // 원본 파일을 직접 사용
                     tempFile = originalFilePath;
-                    System.Diagnostics.Debug.WriteLine($"✅ Using original file for drag: {originalFilePath}");
+                    LogDebug($"✅ Using original file for drag: {originalFilePath}");
                 }
                 else
                 {
@@ -4862,9 +4773,13 @@ namespace ScreenshotDrag.Windows
                 dataObject.SetData(System.Windows.DataFormats.Bitmap, _currentBitmap);
                 
                 // Start drag operation
+                LogDebug($"📦 Drag data prepared - File: {tempFile}, BitmapPresent: {_currentBitmap != null}");
+                
                 var effects = DragDrop.DoDragDrop(this, dataObject, 
                     System.Windows.DragDropEffects.Copy | 
                     System.Windows.DragDropEffects.Move);
+                
+                LogDebug($"📤 DragDrop completed - Effects: {effects}");
                 
                 // 드롭 완료 직후 포그라운드 창 저장 (ShowAllWindowsAfterDrag() 호출 전에)
                 IntPtr dropTargetWindow = GetForegroundWindow();
@@ -4872,6 +4787,7 @@ namespace ScreenshotDrag.Windows
                 
                 // Show all windows after drag completes (타겟 창을 파라미터로 전달하여 다시 포그라운드로 복원)
                 ShowAllWindowsAfterDrag(dropTargetWindow);
+                LogDebug($"🪟 Windows restored after drag. DropTargetWindow: 0x{dropTargetWindow.ToInt64():X}");
                 
                 // Schedule temp file cleanup after a delay (allows target app to read the file)
                 System.Threading.Tasks.Task.Run(async () =>
@@ -4907,6 +4823,7 @@ namespace ScreenshotDrag.Windows
                     // 드롭 성공 시 Tab 키만 전송 (클립보드는 캡처 직후에 이미 복사됨)
                     if (dropTargetWindow != IntPtr.Zero && dropTargetWindow != mainWindowHandle)
                     {
+                        LogDebug($"⌨️ Sending selection command to drop target window 0x{dropTargetWindow.ToInt64():X}");
                         SelectTextInTargetWindow(dropTargetWindow);
                     }
                     
@@ -4942,7 +4859,7 @@ namespace ScreenshotDrag.Windows
                 
 #if DEBUG
                 // 디버깅: 다중 드래그 시작 상태 출력
-                System.Diagnostics.Debug.WriteLine($"🚀 StartMultiDragDrop - SelectedCount: {_selectedThumbnailIndices.Count}, SelectionOrder: [{string.Join(", ", _selectionOrder)}], SelectedIndices: [{string.Join(", ", _selectedThumbnailIndices)}]");
+                LogDebug($"🚀 StartMultiDragDrop - SelectedCount: {_selectedThumbnailIndices.Count}, SelectionOrder: [{string.Join(", ", _selectionOrder)}], SelectedIndices: [{string.Join(", ", _selectedThumbnailIndices)}]");
 #endif
                 
                 // Hide all windows before drag starts
@@ -5940,6 +5857,8 @@ namespace ScreenshotDrag.Windows
                         {
 #if DEBUG
                             System.Diagnostics.Debug.WriteLine($"❌ Failed to send key on attempt {attempt + 1}: {ex.Message}");
+#else
+                            _ = ex;
 #endif
                         }
                         }
@@ -6286,11 +6205,14 @@ namespace ScreenshotDrag.Windows
         {
             if (index < 0 || index >= _thumbnailBorders.Count) return;
 
+            LogDebug($"🔀 ToggleThumbnailSelection called - Index: {index}, CtrlPressed: {System.Windows.Input.Keyboard.Modifiers.HasFlag(System.Windows.Input.ModifierKeys.Control)}, SelectedBefore: {_selectedThumbnailIndices.Count}, SelectionOrderBefore: [{string.Join(", ", _selectionOrder)}]");
+
             if (_selectedThumbnailIndices.Contains(index))
             {
                 // Deselect
                 _selectedThumbnailIndices.Remove(index);
                 _thumbnailBorders[index].Style = _cachedThumbnailBorderStyle;
+                LogDebug($"⬜ Deselect thumbnail {index} - RemainingSelected: {_selectedThumbnailIndices.Count}");
                 
                 // Remove from selection order
                 _selectionOrder.Remove(index);
@@ -6299,6 +6221,7 @@ namespace ScreenshotDrag.Windows
                 if (_selectedThumbnailIndex == index)
                 {
                     _selectedThumbnailIndex = _selectedThumbnailIndices.Count > 0 ? _selectedThumbnailIndices.First() : -1;
+                    LogDebug($"🎯 _selectedThumbnailIndex updated to {_selectedThumbnailIndex}");
                 }
                 
                 // 선택 해제 후 버튼 즉시 숨김
@@ -6327,6 +6250,7 @@ namespace ScreenshotDrag.Windows
             {
                 // Select
                 _selectedThumbnailIndices.Add(index);
+                LogDebug($"🟦 Select thumbnail {index} - SelectedIndices: [{string.Join(", ", _selectedThumbnailIndices)}]");
                 
                 // ✅ BorderBrush와 BorderThickness를 명시적으로 설정 (SelectThumbnail과 동일하게)
                 _thumbnailBorders[index].BorderBrush = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(30, 58, 138)); // Dark blue (#1E3A8A - multi-capture color)
@@ -6337,6 +6261,7 @@ namespace ScreenshotDrag.Windows
                 if (!_selectionOrder.Contains(index))
                 {
                     _selectionOrder.Add(index);
+                    LogDebug($"#️⃣ Selection order updated: [{string.Join(", ", _selectionOrder)}]");
                 }
                 
                 // Update single selection index
@@ -6368,11 +6293,11 @@ namespace ScreenshotDrag.Windows
             UpdateSelectionNumbers();
             
             // 디버깅: 다중 선택 상태 출력
-            System.Diagnostics.Debug.WriteLine($"🔄 ToggleThumbnailSelection - Index: {index}, SelectedCount: {_selectedThumbnailIndices.Count}, SelectionOrder: [{string.Join(", ", _selectionOrder)}], SelectedIndices: [{string.Join(", ", _selectedThumbnailIndices)}]");
+            LogDebug($"🔄 ToggleThumbnailSelection complete - Index: {index}, SelectedCount: {_selectedThumbnailIndices.Count}, SelectionOrder: [{string.Join(", ", _selectionOrder)}], SelectedIndices: [{string.Join(", ", _selectedThumbnailIndices)}]");
             
             // Open editor window based on selection (only if capture toolbar is not active AND not in continuous mode)
             // ✅ 에디터는 이제 편집 버튼(🎨)으로만 수동으로 열림
-            System.Diagnostics.Debug.WriteLine("🎨 Thumbnail toggled - use Edit button (🎨) to open editor");
+            LogDebug("🎨 Thumbnail toggled - use Edit button (🎨) to open editor");
 
             // Ensure focus for keyboard input
             this.Focus();
