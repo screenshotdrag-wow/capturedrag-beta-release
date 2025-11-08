@@ -5,8 +5,8 @@
 ; Basic Settings
 
 !define APP_NAME "CaptureDrag"
-!define APP_VERSION "beta 3.1"
-!define APP_VERSION_NUMBER "3.1.0.0"
+!define APP_VERSION "beta 3.2"
+!define APP_VERSION_NUMBER "3.2.0.0"
 !define APP_PUBLISHER "CaptureDrag Team"
 !define APP_URL "https://screenshotdrag.com"
 !define APP_EXE_NAME "CaptureDrag.exe"
@@ -14,7 +14,7 @@
 
 ; Installer Information
 Name "${APP_NAME}"
-OutFile "installer\CaptureDrag_beta_3.1_installer.exe"
+OutFile "installer\CaptureDrag_beta_3.2_installer.exe"
 InstallDir "$PROGRAMFILES\${APP_NAME}"
 RequestExecutionLevel admin
 

@@ -2,8 +2,8 @@
 ; Beta test build
 
 #define MyAppName "ScreenshotDrag"
-#define MyAppVersion "beta 3.1"
-#define MyAppVersionNumber "3.1.0.0"
+#define MyAppVersion "beta 3.2"
+#define MyAppVersionNumber "3.2.0.0"
 #define MyAppPublisher "ScreenshotDrag Team"
 #define MyAppURL "https://screenshotdrag.com"
 #define MyAppExeName "CaptureDrag.exe"
@@ -25,7 +25,7 @@ AllowNoIcons=yes
 LicenseFile=LICENSE.txt
 InfoBeforeFile=INSTALL_INFO.txt
 OutputDir=installer
-OutputBaseFilename=CaptureDrag_beta_3.1
+OutputBaseFilename=CaptureDrag_beta_3.2
 SetupIconFile=appicon10.ico
 Compression=lzma
 SolidCompression=yes
